@@ -1,5 +1,7 @@
 # Okto Nexus
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-oktolabsai-okto-nexus-cd0ae201/badge.svg)](https://www.tensorblock.co/mcp/servers/github-oktolabsai-okto-nexus-cd0ae201)
+
 **Local-first coordination for teams of AI agents.**
 
 Okto Nexus is an MCP server and operator hub for agents working in the same
