@@ -11,14 +11,14 @@ from typing import Any
 
 from ..domain.base import iso_plus, iso_to_epoch
 
-# Silence and expiry notices and containment notices are sent in the name of the
-# claimant. Read receipts ("message.read_receipt") are also sent in its name. The
-# server writes all of them, so they are not progress. Plain text and agent JSON are.
-_NOT_PROGRESS = ("m.message_id NOT LIKE 'msg\\_claimant\\_contained\\_%' ESCAPE '\\' "
-                 "AND COALESCE(CASE WHEN json_valid(m.body) THEN json_extract(m.body,'$.kind') END,'') "
-                 "NOT LIKE 'handoff.%' "
-                 "AND COALESCE(CASE WHEN json_valid(m.body) THEN json_extract(m.body,'$.kind') END,'') "
-                 "NOT LIKE 'message.%'")
+# The server sends notices and receipts in an agent's name. They count as
+# neither progress nor an explicit reply. Both queries alias messages as m.
+NON_NOTICE_MESSAGE_SQL = (
+    "m.message_id NOT LIKE 'msg\\_claimant\\_contained\\_%' ESCAPE '\\' "
+    "AND COALESCE(CASE WHEN json_valid(m.body) THEN json_extract(m.body,'$.kind') END,'') "
+    "NOT LIKE 'handoff.%' "
+    "AND COALESCE(CASE WHEN json_valid(m.body) THEN json_extract(m.body,'$.kind') END,'') "
+    "NOT LIKE 'message.%'")
 
 
 def lease_start(lease_expires_at: str, ttl_seconds: int) -> str:
@@ -30,7 +30,7 @@ def last_progress_at(conn, *, claimant: str, creator: str, since: str) -> str | 
     """Return the time of the last claimant message to the creator after ``since``."""
     row = conn.execute(
         "SELECT MAX(m.created_at) FROM messages m JOIN message_deliveries d USING(message_id) "
-        "WHERE m.from_agent_id=? AND d.recipient_agent_id=? AND m.created_at>=? AND " + _NOT_PROGRESS,
+        "WHERE m.from_agent_id=? AND d.recipient_agent_id=? AND m.created_at>=? AND " + NON_NOTICE_MESSAGE_SQL,
         (claimant, creator, since)).fetchone()
     return row[0] if row else None
 

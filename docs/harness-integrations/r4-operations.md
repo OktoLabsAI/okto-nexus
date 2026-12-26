@@ -572,6 +572,11 @@ This enables a managed harness to activate another runtime through a private
 message. Its captured reply targets the original sender's inbox. Sending that
 reply into another runtime turn additionally requires the endpoint's existing
 `relay_results` policy; inbox publication alone does not imply that policy.
+If the agent already sent the original sender a message during the turn,
+Nexus stores the final answer without waking the sender again. Automatic
+notices such as `handoff.completed` and read receipts do not count as replies,
+even when they name the agent as sender.
+
 Pi exposes the same domain operation as `nexus_message_create`. Pass
 `message={subject,body,target:{strategy:"direct",agent_id:"recipient"}}`, with
 optional channel, parent-message and artifact references. The Server supplies

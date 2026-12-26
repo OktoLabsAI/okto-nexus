@@ -9,11 +9,12 @@ import hashlib
 from ..errors import ErrorCode, OktoNexusError
 from ..domain.runtime_context import RuntimeRequestContext
 from ..domain.inbox import requires_known_recipient
-from ..domain.messages import GENERIC_RUNTIME_SUBJECT, READ_RECEIPT_KIND, derive_subject, is_lifecycle_notice
+from ..domain.messages import GENERIC_RUNTIME_SUBJECT, derive_subject, is_lifecycle_notice
 from ..domain.tag_selector import reachable
 from ..domain.targets import target_strategy
 from .permissions import permission_set_for
 from .execution_results import canonical_result_matches
+from .handoff_lease_watch import NON_NOTICE_MESSAGE_SQL
 from .runtime_actor_authority import valid_actor_binding
 
 
@@ -180,16 +181,17 @@ class RuntimeResultService:
         if source and is_lifecycle_notice(source[0]):
             return "SKIPPED_SYSTEM_NOTICE", "The turn answered a system notice."
         # The agent already answered the sender with message_create during this turn.
-        # Receipts and runtime publications never count as a direct answer.
+        # Server notices, receipts and runtime publications never count as a direct answer.
         direct = uow.connection.execute(
             "SELECT 1 FROM messages m JOIN message_deliveries d ON d.message_id=m.message_id "
             "JOIN delivery_outbox o ON o.operation_id=? "
-            "WHERE instr(COALESCE(m.body,''), ?)=0 AND m.from_agent_id=? AND d.recipient_agent_id=? AND m.message_id<>? "
+            "WHERE m.from_agent_id=? AND d.recipient_agent_id=? AND m.message_id<>? "
             "AND m.created_at>=o.created_at AND m.created_at<=? "
+            f"AND {NON_NOTICE_MESSAGE_SQL} "
             "AND NOT EXISTS (SELECT 1 FROM runtime_results r WHERE r.publication_message_id=m.message_id) "
             "AND NOT EXISTS (SELECT 1 FROM runtime_message_causality c WHERE c.message_id=m.message_id "
             "AND c.source_result_id IS NOT NULL) LIMIT 1",
-            (row["operation_id"], READ_RECEIPT_KIND, row["recipient_agent_id"], delivery.recipient_agent_id,
+            (row["operation_id"], row["recipient_agent_id"], delivery.recipient_agent_id,
              message.message_id, now)).fetchone()
         if direct:
             return "SKIPPED_EXPLICIT_REPLY", "The turn already sent message_create to the sender."
