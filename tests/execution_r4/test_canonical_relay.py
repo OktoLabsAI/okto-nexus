@@ -449,13 +449,48 @@ def test_turn_that_answers_a_lifecycle_notice_is_not_relayed(relay_pair, monkeyp
         assert uow.connection.execute('SELECT COUNT(*) FROM runtime_relay_decisions').fetchone()[0] == 0
 
 
-def test_explicit_message_create_to_sender_skips_relay(relay_pair, monkeypatch):
+def test_verifier_reply_is_relayed_despite_automatic_completion_notice(relay_pair, monkeypatch):
+    from test_agent_recovery_isolation import eventually
+    from test_canonical_handoff_regressions import call
+    setup, _, _, _, factory = relay_pair
+    setup[0].config.feature_verification = True
+    setup[0].config.max_relay_depth = 1
+    setup[3]['worker'] = create_agent(setup, 'worker')[3]['subject']
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
+    setup[2].headers['host'] = '127.0.0.1:8000'
+    created = call(relay_pair, 'handoff_create', from_agent_id='caller', visibility='public',
+        target={'strategy': 'direct', 'agent_id': 'worker'}, acceptance_criteria=['works'],
+        verify_by={'kind': 'agent', 'agent_id': 'subject'})
+    assert created['ok'], created
+    hid = created['data']['handoff_id']
+    assert call(relay_pair, 'handoff_claim', actor='worker', agent_id='worker', handoff_id=hid)['ok']
+    assert call(relay_pair, 'handoff_complete', actor='worker', agent_id='worker', handoff_id=hid, result='done')['ok']
+
+    def verify():
+        factory.before_result = None
+        out = call(relay_pair, 'handoff_verify', actor='subject', agent_id='subject', handoff_id=hid, verdict='pass')
+        assert out['ok'] and out['data']['notified'], out
+    factory.before_result = verify
+    assert send(setup, monkeypatch)['ok']
+
+    # The notice and the verdict can reach the caller in either order.
+    def decisions():
+        with setup[0].connection_factory.unit_of_work(write=False) as uow:
+            return sorted(tuple(r) for r in uow.connection.execute(
+                'SELECT o.recipient_agent_id, r.relay_state, o.source_result_id IS NOT NULL '
+                'FROM runtime_results r JOIN delivery_outbox o USING(operation_id)'))
+    eventually(lambda: decisions() == [
+        ('caller', 'BLOCKED', True), ('caller', 'SKIPPED_SYSTEM_NOTICE', False), ('subject', 'ENQUEUED', False)])
+
+
+@pytest.mark.parametrize('body', ['answer', '{"answer": "ok"}', 'See message.read_receipt'])
+def test_explicit_message_create_to_sender_skips_relay(relay_pair, monkeypatch, body):
     setup, _, _, peers, factory = relay_pair
     monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
     from test_pr34_remediation import tool
     def reply_directly():
         out = tool(setup[2], setup[3]['subject']['Authorization'].removeprefix('Bearer '), 'message_create',
-            dict(project_root=str(setup[-1]), from_agent_id='subject', subject='Direct answer', body='answer',
+            dict(project_root=str(setup[-1]), from_agent_id='subject', subject='Direct answer', body=body,
                  no_reply=True, target=dict(strategy='direct', agent_id='caller')))
         assert out['ok'], out
     factory.before_result = reply_directly
