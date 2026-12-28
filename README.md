@@ -935,11 +935,11 @@ The other flags gate live behavior.
 | `okto-nexus admin issue-keys` | Add keys to legacy keyless identities |
 | `okto-nexus admin export` | Export a workspace replay stream as NDJSON |
 | `okto-nexus admin migrate-mcp-entry` | Migrate one selected Nexus stdio config entry to HTTP |
-| `okto-nexus provider-credentials <set|remove>` | Manage agent-scoped provider secrets |
+| `okto-nexus provider-credentials <set|remove>` | Manage provider secrets |
 | `okto-nexus admin backup` | Create a consistent database backup before migration |
 | `okto-nexus admin migrate-execution` | Backfill one legacy catalog batch without activating execution |
-| `okto-nexus admin shutdown` | Request server shutdown |
-| `okto-nexus admin shutdown-status` | Inspect server shutdown |
+| `okto-nexus admin shutdown` | Request or inspect Server shutdown |
+| `okto-nexus admin shutdown-status` | Request or inspect Server shutdown |
 
 Use `--help` on every command for the full argument grammar.
 
