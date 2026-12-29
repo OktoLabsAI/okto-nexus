@@ -247,6 +247,8 @@ class HandoffService:
         self._workspaces = workspaces
         self._sessions, self._origins, self._capabilities = sessions, origins, capabilities
         self._coordination_requests = coordination_requests
+        # Claims of closed sessions that the last lease sweep saw (#102).
+        self._stranded_claims: set[tuple[str, int]] = set()
         # Blocking seam for the list_available long-poll: an injected Waiter
         # (deterministic in tests), or the store's own change waiter.
         self._waiter = (
@@ -2171,10 +2173,58 @@ class HandoffService:
             if handoff is None:
                 continue
             released.add(handoff.handoff_id)
-            self._emit(uow, handoff=handoff, event_type=EVENT_RECOVERED, actor_agent_id=None,
-                payload={"handoff_id": handoff.handoff_id, "workspace_id": handoff.workspace_id,
-                    "status": handoff.status, "previous_claimed_by": agent_id, "claim_epoch": handoff.claim_epoch,
-                    "session_id": session_id, "reason": "claimant_contained", "containment_reason": reason})
+            self._emit_claim_released(uow, handoff=handoff, claimant=agent_id, session_id=session_id,
+                reason="claimant_contained", containment_reason=reason)
+        return released
+
+    def _emit_claim_released(self, uow, *, handoff, claimant, session_id, reason, **extra) -> None:
+        self._emit(uow, handoff=handoff, event_type=EVENT_RECOVERED, actor_agent_id=None,
+            payload={"handoff_id": handoff.handoff_id, "workspace_id": handoff.workspace_id,
+                "status": handoff.status, "previous_claimed_by": claimant, "claim_epoch": handoff.claim_epoch,
+                "session_id": session_id, "reason": reason, **extra})
+
+    def _release_stranded_claims(self, uow: UnitOfWork, *, now: str) -> int:
+        """Reopen the claims whose session ended without finishing them (#102).
+
+        This covers every end with a proof of stop: a normal close, a hub
+        restart, and a Connector session. A contained local session releases its
+        claims at once, with its reason (``release_session_claims``). A claim is
+        released here only when two sweeps see it, so that path goes first.
+        """
+        from . import handoff_lease_watch as watch
+        rows = watch.stranded_claims(uow.connection)
+        seen = self._stranded_claims
+        self._stranded_claims = {(row["handoff_id"], row["claim_epoch"]) for row in rows}
+        released = 0
+        for row in rows:
+            if (row["handoff_id"], row["claim_epoch"]) not in seen:
+                continue
+            handoff = self._handoffs.reopen_expired(uow, workspace_id=row["workspace_id"],
+                handoff_id=row["handoff_id"], updated_at=now)
+            if handoff is None:
+                continue
+            released += 1
+            claimant, creator = row["claimed_by"], handoff.from_agent_id
+            self._emit_claim_released(uow, handoff=handoff, claimant=claimant, session_id=row["session_id"],
+                reason="claimant_session_ended")
+            if not (_is_nonempty_str(claimant) and _is_nonempty_str(creator)) or claimant == creator:
+                continue
+            # Only the creator gets a notice. A notice that starts a turn of the
+            # claimant could make it claim, stop and claim again without end.
+            self._notify_inbox(uow, workspace_id=handoff.workspace_id, recipient_agent_id=creator,
+                from_agent_id=claimant,
+                subject=f"handoff {handoff.handoff_id}: the session of {claimant} ended",
+                body={
+                    "kind": "handoff.claim_released",
+                    "handoff_id": handoff.handoff_id,
+                    "status": handoff.status,
+                    "previous_claimed_by": claimant,
+                    "claim_epoch": row["claim_epoch"],
+                    "session_id": row["session_id"],
+                    "next_step": "The session ended before it completed the handoff. Work in progress may be lost. "
+                                 "The handoff is OPEN again: an eligible agent can claim it now, or you can call "
+                                 "handoff_cancel.",
+                }, now=now, trace_id=handoff.trace_id)
         return released
 
     def _expire_old_leases(
@@ -2251,21 +2301,25 @@ class HandoffService:
                 trace_id=getattr(handoff, "trace_id", None))
 
     def watch_leases(self, uow: UnitOfWork, *, now_iso: str | None = None) -> int:
-        """Expire due leases and warn about silent claimants (one scheduler sweep).
+        """Release dead claims, expire due leases and warn about silent claimants.
 
-        With no CLAIMED handoff due, the cost is one probe of the partial index
-        of migration 156. Only workspaces with a lapsed lease run the expiry.
-        Returns the number of reopened handoffs.
+        This is one scheduler sweep. With no CLAIMED handoff, the cost is one
+        probe of the partial index of migration 156. Only workspaces with a
+        lapsed lease run the expiry. Returns the number of reopened handoffs.
         """
         from . import handoff_lease_watch as watch
         now = now_iso or self._clock.now_iso()
         ttl = int(self._config.handoff_lease_ttl_seconds)
         fraction = float(getattr(self._config, "handoff_silence_warn_fraction", 0.0))
         conn = uow.connection
-        horizon = iso_plus(now, ttl * (1 - fraction)) if fraction > 0 else now
-        due = watch.earliest_due(conn, horizon)
+        due = watch.earliest_lease(conn)
         if due is None:
+            self._stranded_claims = set()
             return 0
+        released = self._release_stranded_claims(uow, now=now)
+        horizon = iso_plus(now, ttl * (1 - fraction)) if fraction > 0 else now
+        if due > horizon:
+            return released
         expired = 0
         # INDEXED BY keeps this read on the partial index. Without it SQLite
         # scans every handoff for the DISTINCT.
@@ -2275,7 +2329,7 @@ class HandoffService:
             expired += len(self._expire_old_leases(uow, workspace_id=row[0], now_iso=now))
         if fraction > 0:
             self._warn_silent_claimants(uow, now=now, ttl=ttl, fraction=fraction)
-        return expired
+        return released + expired
 
     def _warn_silent_claimants(self, uow: UnitOfWork, *, now: str, ttl: int, fraction: float,
                                limit: int = 50) -> int:

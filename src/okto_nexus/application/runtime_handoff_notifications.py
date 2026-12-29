@@ -16,7 +16,8 @@ PREFIX = 'handoff-notification-v1:'
 # Lifecycle notices go to the creator or to the previous claimant. They stay
 # valid after the handoff leaves OPEN.
 OUTCOME_KINDS = frozenset({'handoff.completed', 'handoff.rejected', 'handoff.cancelled',
-    'handoff.lease_expired', 'handoff.claimant_silent', 'handoff.claimant_contained'})
+    'handoff.lease_expired', 'handoff.claimant_silent', 'handoff.claimant_contained',
+    'handoff.claim_released'})
 
 
 class HandoffNotificationRepository(Protocol):

@@ -92,15 +92,35 @@ def previous_claim(conn, *, workspace_id: str, handoff_id: str, creator: str,
                                               since=row['created_at']) or row['created_at'])
 
 
-def earliest_due(conn, horizon: str) -> str | None:
-    """Return the earliest claimed lease end when it is at or before ``horizon``.
+def earliest_lease(conn) -> str | None:
+    """Return the earliest claimed lease end, or None when no handoff is claimed.
 
-    One probe of the partial index of migration 156. It returns None when no
-    claimed handoff exists or none is due.
+    One probe of the partial index of migration 156.
     """
     row = conn.execute("SELECT MIN(lease_expires_at) FROM handoffs WHERE status='CLAIMED'").fetchone()
-    value = row[0] if row else None
-    return value if value is not None and value <= horizon else None
+    return row[0] if row else None
+
+
+def stranded_claims(conn, *, limit: int = 50) -> list[Any]:
+    """Return claims that only a closed session could finish (#102).
+
+    A claim made inside a managed session is bound to that session. Nexus
+    writes ``lease_state='CLOSED'`` only with a proof that the process stopped,
+    for a local session and for a Connector session. INDEXED BY keeps the read
+    on the claimed handoffs.
+    """
+    return conn.execute(
+        "SELECT h.handoff_id,h.workspace_id,h.claim_epoch,h.claimed_by,t.session_id "
+        "FROM handoffs h INDEXED BY idx_handoffs_claimed_lease "
+        "CROSS JOIN execution_tool_claims t ON t.handoff_id=h.handoff_id AND t.claim_epoch=h.claim_epoch "
+        "CROSS JOIN execution_sessions s ON s.server_id=t.server_id AND s.executor_id=t.executor_id "
+        "AND s.session_id=t.session_id "
+        "WHERE h.status='CLAIMED' AND h.lease_expires_at>='' AND s.lease_state='CLOSED' "
+        "AND s.lifecycle_state IN ('CLOSED','FAILED') "
+        # A managed delivery with an unknown outcome needs a reconciliation.
+        "AND NOT EXISTS (SELECT 1 FROM runtime_handoff_bindings b JOIN delivery_outbox o ON o.operation_id=b.operation_id "
+        "WHERE b.handoff_id=h.handoff_id AND b.claim_epoch=h.claim_epoch AND o.reconciliation_id IS NULL) "
+        "ORDER BY h.lease_expires_at,h.handoff_id LIMIT ?", (limit,)).fetchall()
 
 
 def silence_marked(conn, handoff_id: str, claim_epoch: int) -> bool:
