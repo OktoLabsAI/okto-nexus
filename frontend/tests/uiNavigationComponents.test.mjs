@@ -33,11 +33,11 @@ function buttons(tree,result=[]) {
   React.Children.forEach(tree.props.children,child=>buttons(child,result));return result;
 }
 
-test('actual sidebar renders only three everyday destinations plus Settings, preserving legacy IDs and unread badge',()=>{
+test('actual sidebar renders only three everyday destinations plus Advanced, preserving legacy IDs and unread badge',()=>{
   const markup=html(NavigationSidebar,{view:'Home',unread:7,onNavigate(){}});
   assert.equal((markup.match(/<button/g)||[]).length,4);
-  assert.deepEqual([...markup.matchAll(/data-view="([^"]+)"/g)].map(x=>x[1]),['Consoles','Meta-harness','Artifacts','Advanced']);
-  assert.match(markup,/Conversations/);assert.match(markup,/unread-badge-Meta-harness/);
+  assert.deepEqual([...markup.matchAll(/data-view="([^"]+)"/g)].map(x=>x[1]),['Consoles','Chat','Artifacts','Advanced']);
+  assert.match(markup,/Conversations/);assert.match(markup,/unread-badge/);
   assert.doesNotMatch(markup,/data-view="(?:Messages|Attention|Agents|Runtimes|Settings)"/);
 });
 
@@ -45,7 +45,7 @@ test('nested advanced destination selects Advanced and navigation callbacks rece
   const calls=[],tree=NavigationSidebar({view:'Runtimes',unread:0,onNavigate:id=>calls.push(id)});
   const actual=buttons(tree);assert.equal(actual.filter(x=>x.props['aria-current']==='page').length,1);
   assert.equal(actual.find(x=>x.props['aria-current']==='page').props['data-view'],'Advanced');
-  actual.find(x=>x.props['data-view']==='Meta-harness').props.onClick();assert.deepEqual(calls,['Meta-harness']);
+  actual.find(x=>x.props['data-view']==='Chat').props.onClick();assert.deepEqual(calls,['Chat']);
   assert.doesNotMatch(html(NavigationSidebar,{view:'Runtimes',unread:0,onNavigate(){}}),/unread-badge/);
 });
 

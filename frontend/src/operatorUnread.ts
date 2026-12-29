@@ -10,7 +10,7 @@ export const BROWSER_NOTIFY_KEY = "okto-nexus-operator-notify";
 
 // The views that show operator messages. Opening one of them marks the
 // unread messages as seen.
-export const OPERATOR_VIEWS: readonly string[] = ["Messages", "Meta-harness"];
+export const OPERATOR_VIEWS: readonly string[] = ["Chat", "Messages", "Meta-harness"];
 
 export interface OperatorUnreadItem {
   message_id: string;

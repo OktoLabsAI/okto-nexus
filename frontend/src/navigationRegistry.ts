@@ -1,5 +1,5 @@
 /** Presentation only. Existing API authorization and feature checks remain authoritative. */
-export const VIEW_IDS = ['Home', 'Consoles', 'Attention', 'Graph', 'Messages', 'Handoffs', 'Meta-harness',
+export const VIEW_IDS = ['Home', 'Consoles', 'Chat', 'Attention', 'Graph', 'Messages', 'Handoffs', 'Meta-harness',
   'Events', 'Artifacts', 'Memory', 'Workspaces', 'Agents', 'Registry', 'Policies', 'Guardrails',
   'Communication', 'Approvals', 'Runtimes', 'Execution log', 'Settings', 'Advanced'] as const;
 export type ViewId = typeof VIEW_IDS[number];
@@ -15,16 +15,16 @@ export interface NavigationEntry {
   readonly feature?: 'memory';
 }
 export const ADVANCED_GROUPS: readonly { readonly id: AdvancedGroupId; readonly label: string; readonly description: string }[] = [
+  {id: 'history-diagnostics', label: 'Activity', description: 'See how agents work together, and what happened.'},
   {id: 'agents-execution', label: 'Agents and execution', description: 'Configure agents, capabilities and runtime connections.'},
   {id: 'policies-control', label: 'Policies and control', description: 'Review policies, safeguards and approval history.'},
-  {id: 'history-diagnostics', label: 'History and diagnostics', description: 'Inspect messages, work history and project health.'},
   {id: 'system-data', label: 'System and data', description: 'Manage shared data and system configuration.'},
 ];
 export const NAVIGATION_REGISTRY: readonly NavigationEntry[] = [
   {id: 'Consoles', label: 'Agents', section: 'primary', description: 'Create agents and work in their terminal.'},
-  {id: 'Meta-harness', label: 'Conversations', section: 'primary', description: 'Talk to agents and continue a conversation.'},
+  {id: 'Chat', label: 'Conversations', section: 'primary', description: 'Talk to one agent.'},
   {id: 'Artifacts', label: 'Files', section: 'primary', description: 'Find the files that agents delivered.'},
-  {id: 'Advanced', label: 'Settings', section: 'secondary', description: 'Open settings, administration, history and diagnostics.'},
+  {id: 'Advanced', label: 'Advanced', section: 'secondary', description: 'See the graph, handoffs, statistics, history and administration.'},
   {id: 'Attention', label: 'Needs attention', section: 'utility', description: 'Review questions, approvals and issues requiring attention.'},
   {id: 'Agents', label: 'Agent administration', section: 'advanced', group: 'agents-execution', description: 'Inspect agent identities and configure their connections.'},
   {id: 'Runtimes', label: 'Runtime administration', section: 'advanced', group: 'agents-execution', description: 'Inspect runtime connections and diagnose execution.'},
@@ -33,13 +33,14 @@ export const NAVIGATION_REGISTRY: readonly NavigationEntry[] = [
   {id: 'Policies', label: 'Policies', section: 'advanced', group: 'policies-control', description: 'Inspect and configure policy definitions.'},
   {id: 'Guardrails', label: 'Guardrails', section: 'advanced', group: 'policies-control', description: 'Inspect and configure protective rules.'},
   {id: 'Approvals', label: 'Approval history', section: 'advanced', group: 'policies-control', description: 'Review approval history and administration.'},
+  {id: 'Graph', label: 'Graph', section: 'advanced', group: 'history-diagnostics', description: 'See the agents and what moves between them.'},
+  {id: 'Handoffs', label: 'Handoffs', section: 'advanced', group: 'history-diagnostics', description: 'Follow the work that one agent gave to another.'},
+  {id: 'Workspaces', label: 'Workspace statistics', section: 'advanced', group: 'history-diagnostics', description: 'See the activity and the health of each project.'},
   {id: 'Home', label: 'Work overview', section: 'advanced', group: 'history-diagnostics', description: 'Follow requested work and the state of each connection.'},
-  {id: 'Graph', label: 'Activity map', section: 'advanced', group: 'history-diagnostics', description: 'Explore relationships, messages and work visually.'},
+  {id: 'Meta-harness', label: 'Message console', section: 'advanced', group: 'history-diagnostics', description: 'Send broadcasts and work requests, and follow every delivery.'},
   {id: 'Messages', label: 'Message history', section: 'advanced', group: 'history-diagnostics', description: 'Inspect the technical history of messages and deliveries.'},
-  {id: 'Handoffs', label: 'Work delegations', section: 'advanced', group: 'history-diagnostics', description: 'Inspect delegated work and its full history.'},
   {id: 'Events', label: 'Events', section: 'advanced', group: 'history-diagnostics', description: 'Inspect recorded events and their details.'},
   {id: 'Execution log', label: 'Execution records', section: 'advanced', group: 'history-diagnostics', description: 'Diagnose execution receipts, errors and authorization decisions.'},
-  {id: 'Workspaces', label: 'Project health', section: 'advanced', group: 'history-diagnostics', description: 'Inspect project health and activity.'},
   {id: 'Memory', label: 'Shared memory', section: 'advanced', group: 'system-data', feature: 'memory', description: 'Inspect shared memory when enabled on this Server.'},
   {id: 'Settings', label: 'System settings', section: 'advanced', group: 'system-data', description: 'Manage system configuration and data settings.'},
 ];

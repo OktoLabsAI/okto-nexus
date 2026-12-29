@@ -7,8 +7,8 @@ export function AdvancedView({memoryEnabled, onNavigate}: {
   const groups = getAdvancedGroups({memoryEnabled});
   return <PageContainer testId="advanced-view" className="space-y-6">
     <header>
-      <h1 className="text-xl font-semibold">Settings</h1>
-      <p className="mt-1 text-sm text-surface-500">Configuration, administration, history and diagnostics.</p>
+      <h1 className="text-xl font-semibold">Advanced</h1>
+      <p className="mt-1 text-sm text-surface-500">Everything else: the graph, handoffs, statistics, history and administration.</p>
     </header>
     <div className="grid gap-6 md:grid-cols-2">
       {groups.map(group => <section key={group.id} aria-labelledby={`advanced-${group.id}`}>

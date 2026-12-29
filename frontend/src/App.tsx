@@ -57,6 +57,7 @@ import {ConsolesView} from './views/ConsolesView';
 import { MessagesView } from "./views/MessagesView";
 import { HandoffsView } from "./views/HandoffsView";
 import { MetaHarnessView } from "./views/MetaHarnessView";
+import { ChatView } from './views/ChatView';
 import { EventsView } from "./views/EventsView";
 import { MemoryView } from "./views/MemoryView";
 import { ArtifactsView } from "./views/ArtifactsView";
@@ -215,6 +216,11 @@ function Dashboard({
       setMobileMenuOpen(false);
     }
   }, []);
+  // The everyday pages show only what a person can act on. The rest is in Advanced.
+  const simple = view === 'Consoles' || view === 'Chat' || view === 'Artifacts';
+  const [chatAgent, setChatAgent] = useState<string | null>(null);
+  const [terminalAgent, setTerminalAgent] = useState<string | null>(null);
+  const openChat = useCallback((agentId: string) => {setChatAgent(agentId); setView('Chat');}, [setView]);
   const [info, setInfo] = useState<NexusInfo | null>(null);
   const homeEnabled = info?.features?.feature_home !== false;
   const [sidebarOpen, setSidebarOpen] = useState(
@@ -309,7 +315,7 @@ function Dashboard({
   const [operatorUnread, setOperatorUnread] = useState(0);
   const [operatorTick, setOperatorTick] = useState(0);
   const [toasts, setToasts] = useState<
-    { id: string; title: string; text: string }[]
+    { id: string; from: string; title: string; text: string }[]
   >([]);
   const reportedRef = useRef<Set<string> | null>(null);
   const [showMenu, setShowMenu] = useState(false);
@@ -459,13 +465,15 @@ function Dashboard({
       fresh.forEach((item) => reported.add(item.message_id));
       const shown = fresh.slice(-3);
       shown.forEach((item) =>
-        notifyInBackground(item, () => setView("Meta-harness")),
+        notifyInBackground(item, () => openChat(item.from_agent_id)),
       );
+      if (viewRef.current === 'Chat') return; // The conversation is on the page.
       setToasts((current) =>
         [
           ...current,
           ...shown.map((item) => ({
             id: item.message_id,
+            from: item.from_agent_id,
             title: toastTitle(item),
             text: toastText(item),
           })),
@@ -596,14 +604,14 @@ function Dashboard({
         </button>
         <BrandMark />
         <nav aria-label="Breadcrumb" className="text-sm text-surface-500 dark:text-surface-400 flex flex-wrap items-center gap-1 min-w-0">
-          {getNavigationBreadcrumb(view).map((crumb, index, crumbs) => <span key={`${crumb.id}-${index}`} className="min-w-0">
+          {!simple && getNavigationBreadcrumb(view).map((crumb, index, crumbs) => <span key={`${crumb.id}-${index}`} className="min-w-0">
             <span aria-hidden="true"> / </span>
             {index === crumbs.length - 1 ? <span aria-current="page">{crumb.label}</span>
               : <button type="button" className="underline focus-visible:ring-2" onClick={() => setView(crumb.id)}>{crumb.label}</button>}
           </span>)}
         </nav>
         <div className="ml-auto w-full sm:w-auto min-w-0 flex items-center gap-2 text-xs">
-          {view!=='Home'&&<label className="flex min-w-0 flex-1 sm:flex-none items-center gap-2">
+          {(simple?view==='Artifacts'&&workspaces.length>1:view!=='Home')&&<label className="flex min-w-0 flex-1 sm:flex-none items-center gap-2">
           <span className="font-medium">Project</span>
           <select
             value={workspace}
@@ -630,9 +638,9 @@ function Dashboard({
             ))}
           </select>
           </label>}
-          <GlobalAttentionButton state={globalAttention.state} onOpen={() => {globalAttention.refresh();setView('Attention');}}/>
-          <LiveChip status={sseStatus} />
-          {!(view==='Home'&&homeEnabled)&&<button
+          <GlobalAttentionButton state={globalAttention.state} onOpen={() => {globalAttention.refresh();setView('Attention');}} quiet={simple}/>
+          {(!simple || sseStatus !== 'live') && <LiveChip status={sseStatus} />}
+          {!simple&&!(view==='Home'&&homeEnabled)&&<button
             className="btn btn-secondary !px-2"
             onClick={() => setRefreshTick((t) => t + 1)}
             title={`Refresh ${getNavigationEntry(view).label}`}
@@ -817,13 +825,16 @@ function Dashboard({
                     onRefreshAttention={attention.refresh} onNavigate={setView} workspaces={workspaces} onWorkspaceChange={pickWorkspace} onSetupAgent={openConnectFlow}/>}
             </div>
           </div>}
-          {view === 'Consoles' && <ConsolesView projects={workspaces.flatMap(item => item.root_realpath && !item.path_redacted ? [item.root_realpath] : [])} onMessage={() => setView('Meta-harness')}/>}
+          {view === 'Consoles' && <ConsolesView projects={workspaces.flatMap(item => item.root_realpath && !item.path_redacted ? [item.root_realpath] : [])}
+            open={terminalAgent} onOpened={() => setTerminalAgent(null)} onMessage={openChat}/>}
+          {view === 'Chat' && <ChatView selected={chatAgent} onSelect={setChatAgent} liveTick={liveTick} onAgents={() => setView('Consoles')}
+            onOpenTerminal={agentId => {setTerminalAgent(agentId); setView('Consoles');}}/>}
           {view === 'Advanced' && <AdvancedView memoryEnabled={memoryEnabled} onNavigate={setView}/>}
           {view === 'Attention' && <div className="h-full flex flex-col min-h-0">
             <p className="px-4 pt-3 text-xs text-surface-500">All projects and Server incidents. The project selector does not filter this queue.</p>
             {attention.state.status === 'disabled' && <div className="px-4 pt-3 flex flex-wrap gap-2">
               <button className="btn btn-secondary" onClick={() => setView('Approvals')}>Review approvals</button>
-              <button className="btn btn-secondary" onClick={() => setView('Meta-harness')}>Open Conversations</button>
+              <button className="btn btn-secondary" onClick={() => setView('Chat')}>Open Conversations</button>
             </div>}
             <div className="min-h-0 flex-1"><AttentionView
             state={{...attention.state, notice: attention.state.notice ?? attentionNavigationNotice}}
@@ -928,9 +939,9 @@ function Dashboard({
                 className="min-w-0 flex-1 text-left"
                 onClick={() => {
                   setToasts((current) => current.filter((t) => t.id !== toast.id));
-                  setView("Meta-harness");
+                  openChat(toast.from);
                 }}
-                title="Open Conversations"
+                title="Open the conversation"
               >
                 <div className="font-semibold text-surface-800 dark:text-surface-100">
                   {toast.title}

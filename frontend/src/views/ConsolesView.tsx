@@ -6,18 +6,20 @@ import {agentActivity, folderName} from '../agentConsolePresentation';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from '../components/AgentActionModal';
 import {AgentConsole} from '../components/AgentConsole';
 import {AgentDefinitionForm} from '../components/AgentDefinitionForm';
-import {AgentQuestion} from '../components/AgentQuestion';
 import {ConnectHarness} from '../components/ConnectHarness';
 import {mcpActivity} from '../mcpConnection';
 
-type Panel = {kind: 'connect'} | {kind: 'form'; agent: ConsoleAgent | null} | {kind: 'console' | 'question' | 'remove'; agentId: string} | null;
+type Panel = {kind: 'connect'} | {kind: 'form'; agent: ConsoleAgent | null} | {kind: 'console' | 'remove'; agentId: string} | null;
 
 /** Agents that work in this machine's harnesses and keep their conversations there. */
-export function ConsolesView({projects, onMessage}: {projects: string[]; onMessage: () => void}) {
+export function ConsolesView({projects, open, onOpened, onMessage}: {
+  projects: string[]; open: string | null; onOpened: () => void; onMessage: (agentId: string) => void;
+}) {
   const [data, setData] = useState<ConsoleList | null>(null);
   const [connected, setConnected] = useState<AgentRow[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [panel, setPanel] = useState<Panel>(null);
+  const [panel, setPanel] = useState<Panel>(open ? {kind: 'console', agentId: open} : null);
+  useEffect(() => {if (open) onOpened();}, []);
   const request = useRef(0);
   const load = useCallback(() => {
     const id = ++request.current;
@@ -66,8 +68,7 @@ export function ConsolesView({projects, onMessage}: {projects: string[]; onMessa
         <div className="mt-4 flex items-center gap-2">
           <p className={`mr-auto inline-flex items-center gap-1.5 text-xs ${activity.live ? 'text-emerald-700 dark:text-emerald-400' : 'text-surface-500'}`}>
             {activity.live && <span className="h-2 w-2 rounded-full bg-emerald-500"/>}{activity.text}</p>
-          {data?.allowed && agent.active && agent.answers_messages && <button className="btn btn-secondary"
-            onClick={() => setPanel({kind: 'question', agentId: agent.agent_id})}><MessageSquare size={15}/>Ask</button>}
+          <button className="btn btn-secondary" disabled={!agent.active} onClick={() => onMessage(agent.agent_id)}><MessageSquare size={15}/>Message</button>
           <button className="btn btn-primary" disabled={!data?.allowed || !agent.active}
             onClick={() => setPanel({kind: 'console', agentId: agent.agent_id})}><SquareTerminal size={15}/>Open</button>
         </div>
@@ -79,13 +80,12 @@ export function ConsolesView({projects, onMessage}: {projects: string[]; onMessa
         return <li key={agent.agent_id} className="flex items-center gap-3 px-4 py-3">
           <span className={`h-2 w-2 shrink-0 rounded-full ${activity.live ? 'bg-emerald-500' : 'bg-surface-300 dark:bg-surface-600'}`}/>
           <div className="mr-auto min-w-0"><p className="truncate text-sm font-medium">{name}</p><p className="text-xs text-surface-500">{agent.mcp?.client ? `${agent.mcp.client} · ` : ''}{activity.text}</p></div>
-          <button className="btn btn-secondary" onClick={onMessage}><MessageSquare size={15}/>Conversations</button></li>;})}</ul></section>}
+          <button className="btn btn-secondary" onClick={() => onMessage(agent.agent_id)}><MessageSquare size={15}/>Message</button></li>;})}</ul></section>}
     {panel?.kind === 'connect' && <ConnectHarness onClose={() => {setPanel(null); void load();}} onChanged={load}/>}
     {panel?.kind === 'form' && data && <AgentDefinitionForm agent={panel.agent} harnesses={data.harnesses}
       projects={[...new Set([...items.map(item => item.project), ...projects])]} onClose={() => setPanel(null)}
       onSaved={agentId => {const created = !panel.agent; void load().then(() => setPanel(created ? {kind: 'console', agentId} : null));}}/>}
     {panel?.kind === 'console' && active && <AgentConsole agent={active} onClose={() => setPanel(null)} onChanged={() => void load()}/>}
-    {panel?.kind === 'question' && active && <AgentQuestion agent={active} onClose={() => setPanel(null)} onChanged={() => void load()}/>}
     {panel?.kind === 'remove' && active && <RemoveAgent agent={active} onClose={() => setPanel(null)} onRemoved={() => {setPanel(null); void load();}}/>}
   </div>;
 }

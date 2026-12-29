@@ -1,7 +1,7 @@
-import {Files, MessagesSquare, Settings, SquareTerminal} from 'lucide-react';
+import {Files, MessagesSquare, SlidersHorizontal, SquareTerminal} from 'lucide-react';
 import {PRIMARY_NAVIGATION, SECONDARY_NAVIGATION, getNavigationSectionId, type ViewId} from '../navigationRegistry';
 
-const icons = {Consoles: SquareTerminal, 'Meta-harness': MessagesSquare, Artifacts: Files, Advanced: Settings};
+const icons = {Consoles: SquareTerminal, Chat: MessagesSquare, Artifacts: Files, Advanced: SlidersHorizontal};
 export function NavigationSidebar({view, onNavigate, unread}: {
   view: ViewId; onNavigate: (id: ViewId) => void; unread: number;
 }) {
@@ -18,8 +18,8 @@ export function NavigationSidebar({view, onNavigate, unread}: {
               ? 'bg-accent-100 text-accent-700 dark:bg-accent-900/60 dark:text-accent-200'
               : 'text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800'}`}>
             <Icon size={16} aria-hidden="true"/><span className="truncate">{entry.label}</span>
-            {entry.id === 'Meta-harness' && Number.isSafeInteger(unread) && unread > 0 &&
-              <span data-testid="unread-badge-Meta-harness" title="Unread messages addressed to the operator"
+            {entry.id === 'Chat' && Number.isSafeInteger(unread) && unread > 0 &&
+              <span data-testid="unread-badge" title="Unread messages addressed to the operator"
                 className="ml-auto min-w-[18px] px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-semibold text-center leading-none">{unread}</span>}
           </button></li>;
         })}

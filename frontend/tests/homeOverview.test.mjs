@@ -61,7 +61,7 @@ test('presence, lifecycle, external reports and messages remain distinct', () =>
 test('classic Home presents Conversations and friendly destination labels while preserving callbacks', () => {
   const html = render(fixture());
   assert.match(html, /Conversations/);
-  assert.match(html, /aria-label="Open Conversations"/);
+  assert.match(html, /aria-label="Open Message console"/);
   assert.match(html, /Message history/);
   assert.doesNotMatch(html, />Meta-harness<|Open Meta-harness/);
 });

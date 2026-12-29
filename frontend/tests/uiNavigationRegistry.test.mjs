@@ -9,19 +9,19 @@ const nav = await import(`data:text/javascript;base64,${Buffer.from(compiled).to
 
 test('every legacy destination keeps its ID and resolves independently of its public label', () => {
   const legacy = ['Home','Attention','Graph','Messages','Handoffs','Meta-harness','Events','Artifacts','Memory','Workspaces','Agents','Registry','Policies','Guardrails','Communication','Approvals','Runtimes','Execution log','Settings'];
-  assert.equal(new Set(nav.NAVIGATION_REGISTRY.map(x => x.id)).size, 21);
-  assert.deepEqual([...nav.VIEW_IDS].sort(), [...legacy, 'Advanced', 'Consoles'].sort());
+  assert.equal(new Set(nav.NAVIGATION_REGISTRY.map(x => x.id)).size, 22);
+  assert.deepEqual([...nav.VIEW_IDS].sort(), [...legacy, 'Advanced', 'Consoles', 'Chat'].sort());
   for (const id of legacy) assert.equal(nav.resolveNavigationId(id), id);
-  assert.equal(nav.resolveNavigationId('Conversations'), 'Meta-harness');
+  assert.equal(nav.resolveNavigationId('Conversations'), 'Chat');
   assert.equal(nav.resolveNavigationId('Message history'), 'Messages');
   assert.equal(nav.resolveNavigationId('Runtime administration'), 'Runtimes');
   assert.notEqual(nav.resolveNavigationId('Conversations'), 'Messages');
   for (const input of ['Harnesses','Sessions','Executions','Monitoring','__proto__','',null,{},42]) assert.equal(nav.resolveNavigationId(input), null);
 });
 
-test('sidebar has three everyday destinations and Settings; Attention is utility', () => {
-  assert.deepEqual(nav.PRIMARY_NAVIGATION.map(x => [x.id,x.label]), [['Consoles','Agents'],['Meta-harness','Conversations'],['Artifacts','Files']]);
-  assert.deepEqual(nav.SECONDARY_NAVIGATION.map(x => [x.id,x.label]), [['Advanced','Settings']]);
+test('sidebar has three everyday destinations and Advanced; Attention is utility', () => {
+  assert.deepEqual(nav.PRIMARY_NAVIGATION.map(x => [x.id,x.label]), [['Consoles','Agents'],['Chat','Conversations'],['Artifacts','Files']]);
+  assert.deepEqual(nav.SECONDARY_NAVIGATION.map(x => [x.id,x.label]), [['Advanced','Advanced']]);
   assert.equal(nav.getNavigationEntry('Attention').section, 'utility');
   assert.equal(nav.getNavigationEntry('Attention').group, undefined);
   assert.ok(!nav.PRIMARY_NAVIGATION.some(x => x.id === 'Attention'));
@@ -29,10 +29,10 @@ test('sidebar has three everyday destinations and Settings; Attention is utility
 
 test('four purpose groups cover every advanced destination exactly once without utility duplication', () => {
   const groups = nav.getAdvancedGroups({memoryEnabled:true});
-  assert.deepEqual(groups.map(x => x.id), ['agents-execution','policies-control','history-diagnostics','system-data']);
+  assert.deepEqual(groups.map(x => x.id), ['history-diagnostics','agents-execution','policies-control','system-data']);
   assert.deepEqual(groups.map(x => x.entries.map(e => e.id)), [
-    ['Agents','Runtimes','Registry','Communication'], ['Policies','Guardrails','Approvals'],
-    ['Home','Graph','Messages','Handoffs','Events','Execution log','Workspaces'], ['Memory','Settings'],
+    ['Graph','Handoffs','Workspaces','Home','Meta-harness','Messages','Events','Execution log'],
+    ['Agents','Runtimes','Registry','Communication'], ['Policies','Guardrails','Approvals'], ['Memory','Settings'],
   ]);
   for (const entry of nav.NAVIGATION_REGISTRY) assert.ok(entry.description.length > 10);
 });
@@ -49,9 +49,9 @@ test('Memory visibility follows feature state without removing its legacy ID or 
 });
 
 test('breadcrumb and selected sidebar section retain exact destination and public label', () => {
-  assert.deepEqual(nav.getNavigationBreadcrumb('Runtimes'), [{id:'Advanced',label:'Settings'},{id:'Advanced',label:'Agents and execution'},{id:'Runtimes',label:'Runtime administration'}]);
+  assert.deepEqual(nav.getNavigationBreadcrumb('Runtimes'), [{id:'Advanced',label:'Advanced'},{id:'Advanced',label:'Agents and execution'},{id:'Runtimes',label:'Runtime administration'}]);
   assert.equal(nav.getNavigationSectionId('Runtimes'), 'Advanced');
-  assert.deepEqual(nav.getNavigationBreadcrumb('Meta-harness'), [{id:'Meta-harness',label:'Conversations'}]);
-  assert.equal(nav.getNavigationSectionId('Meta-harness'), 'Meta-harness');
+  assert.deepEqual(nav.getNavigationBreadcrumb('Chat'), [{id:'Chat',label:'Conversations'}]);
+  assert.equal(nav.getNavigationSectionId('Chat'), 'Chat');
   assert.equal(nav.getNavigationSectionId('Attention'), 'Attention');
 });
