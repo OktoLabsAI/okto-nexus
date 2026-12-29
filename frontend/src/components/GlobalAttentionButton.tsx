@@ -9,7 +9,7 @@ export function GlobalAttentionButton({state, onOpen, quiet = false}: {state: At
     summary.filters.workspace_id === undefined && summary.filters.state === 'active' && summary.filters.seen === 'all' &&
     count(summary.total) && count(summary.counts.action_required) && count(summary.counts.watch);
   const stale = state.status === 'stale' || state.loading;
-  const text = usable ? `${summary.total}${stale ? '*' : ''}` : state.status === 'loading' ? '…' : '!';
+  const text = usable ? `${summary.total}${stale && !quiet ? '*' : ''}` : state.status === 'loading' ? '…' : '!';
   const detail = usable
     ? `${summary.counts.action_required} need action, ${summary.counts.watch} to watch.${stale ? ' Last known counts, out of date.' : ''}`
     : state.status === 'disabled' ? 'Attention is disabled. Open available questions and approval controls.'
