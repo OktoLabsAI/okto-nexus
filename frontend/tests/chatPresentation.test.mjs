@@ -49,3 +49,12 @@ test('the history says who receives a message between agents and shows a sender 
   // The line about the last message follows the person, not the other agents.
   assert.match(chat.chatStatus({id: 'laptop', name: 'Laptop', console: null}, [row('operator', 'laptop'), row('laptop', 'pi')]), /next time it checks/);
 });
+
+test('a handoff notice is a sentence and any other text stays as it is', () => {
+  const notice = extra => chat.messageText(JSON.stringify({kind: 'handoff.directed', handoff_id: 'hof_1', next_step: 'handoff_claim', ...extra}));
+  assert.equal(notice({}), 'Handed over some work.');
+  assert.equal(notice({kind: 'handoff.completed', result: 'The notes are ready.'}), 'Finished the work.\n\nThe notes are ready.');
+  assert.equal(notice({kind: 'handoff.rejected', reason: 'No access.'}), 'Did not accept the work.\n\nNo access.');
+  assert.equal(notice({kind: 'handoff.new_state'}), 'The state of a handoff changed.');
+  for (const text of ['Hello', '{ not json', '{"kind":"note"}', '{"a":1}']) assert.equal(chat.messageText(text), text);
+});

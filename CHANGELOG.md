@@ -22,6 +22,8 @@ Persistent agents
   harness runs to answer in the same conversation. The agent that asked receives
   the answer in the same way. Add `stateless` to
   `message_create` for an answer outside it.
+- Let agents hand work to each other. A handoff for one agent and its result
+  also arrive at once.
 - Connect each agent to the Nexus tools with a key that ends with its process.
 - Accept every installed harness version, with a note until an untested version
   connects once.

@@ -73,10 +73,10 @@ _P_PASSIVE = "Read without updating presence (default false); authentication and
 
 
 def _request_context():
-    from ...http.identity_ctx import get_authenticated_agent
+    from ...http.identity_ctx import coordination_credential, get_authenticated_agent
     from .....domain.runtime_context import RuntimeRequestContext
     actor = get_authenticated_agent()
-    return RuntimeRequestContext(actor.agent_id, 'agent_key', credential_binding=actor.api_key_hash) if actor else None
+    return RuntimeRequestContext(actor.agent_id, 'agent_key', credential_binding=coordination_credential()) if actor else None
 
 
 def build_service(deps: Any) -> EventService:

@@ -39,12 +39,12 @@ class SqliteAgentConsoleRepository:
 
     # -- messages that ask for an answer ---------------------------------
 
-    def enqueue_turn(self, uow, *, agent_id, message_id, stateless, final, now):
-        """Only an agent that answers messages receives a turn."""
+    def enqueue_turn(self, uow, *, agent_id, message_id, stateless, final, now, tools=False):
+        """Only an agent that answers messages receives a turn. ``tools``: and that has the Nexus tools."""
         return uow.connection.execute(
             "INSERT INTO agent_console_turns (agent_id, message_id, stateless, final, created_at) "
-            "SELECT agent_id, ?, ?, ?, ? FROM agent_console_profiles WHERE agent_id = ? AND answers_messages = 1",
-            (message_id, int(stateless), int(final), now, agent_id)).rowcount > 0
+            "SELECT agent_id, ?, ?, ?, ? FROM agent_console_profiles WHERE agent_id = ? AND answers_messages = 1 "
+            "AND nexus_tools >= ?", (message_id, int(stateless), int(final), now, agent_id, int(tools))).rowcount > 0
 
     def _waiting(self, uow, *, since, per_agent):
         """Unread messages of the agents that are below their hourly limit."""

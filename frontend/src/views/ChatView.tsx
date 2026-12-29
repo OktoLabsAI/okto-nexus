@@ -4,7 +4,7 @@ import {api, type AgentRow, type ConversationPeer, type MessageRow} from '../api
 import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
 import {agentActivity, conversationLabel} from '../agentConsolePresentation';
 import {identities, type AgentIdentity} from '../agentIdentity';
-import {chatStatus, contactList, continues, otherRecipients, type Contact} from '../chatPresentation';
+import {chatStatus, contactList, continues, messageText, otherRecipients, type Contact} from '../chatPresentation';
 import {AgentAvatar, HarnessTag} from '../components/AgentAvatar';
 import {Markdown} from '../components/Markdown';
 import {agentColor} from '../graph/agentColor';
@@ -150,7 +150,7 @@ function Thread({contact, who, allowed, liveTick, onChanged, onOpenTerminal}: {
 
 /** The person is on the right. Every agent is on the left with its own face and harness. */
 function Message({message, contact, who, follows}: {message: MessageRow; contact: Contact; who: (agentId: string) => AgentIdentity; follows: boolean}) {
-  const text = message.body ?? message.preview, time = <p className="mt-1 text-[11px] text-surface-500 dark:text-surface-400">{conversationLabel(message.created_at)}</p>;
+  const text = messageText(message.body ?? message.preview), time = <p className="mt-1 text-[11px] text-surface-500 dark:text-surface-400">{conversationLabel(message.created_at)}</p>;
   if (message.from_agent_id === 'operator') return <article className="flex justify-end">
     <div className="max-w-[85%] rounded-2xl bg-accent-50 px-4 py-2 text-sm dark:bg-accent-900/40 md:max-w-[70%]"><p className="whitespace-pre-wrap break-words">{text}</p>{time}</div></article>;
   const sender = who(message.from_agent_id), visitor = sender.id !== contact.id, to = otherRecipients(contact, message);

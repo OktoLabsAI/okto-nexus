@@ -233,6 +233,9 @@ another agent enters the conversation of this agent:
 - With the terminal closed, Nexus runs the harness once to answer, in the last
   conversation.
 
+A handoff for this agent, and the result of a handoff that it created, arrive in
+the same way. A handoff that any agent can take waits in the inbox.
+
 Without this option, a message stays in the inbox until the agent looks. Set the
 option for each agent that must receive. It uses your account, and the limit is
 60 messages per agent per hour. An answer reaches the agent that asked in the

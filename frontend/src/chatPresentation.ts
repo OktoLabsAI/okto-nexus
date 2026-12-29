@@ -44,3 +44,19 @@ export function chatStatus(contact: Contact, messages: Exchanged[]): string | nu
   const unread = last.deliveries.some(item => item.recipient_agent_id === contact.id && item.status === 'unread');
   return unread ? `${contact.name} reads this the next time it checks Nexus.` : null;
 }
+
+// Nexus writes these notices as data for the agent. The person reads a sentence, and the handoff is in Advanced.
+const HANDOFF_NOTICES: Record<string, string> = {
+  'handoff.directed': 'Handed over some work.', 'handoff.unblocked': 'The work that waited can start.',
+  'handoff.completed': 'Finished the work.', 'handoff.rejected': 'Did not accept the work.', 'handoff.cancelled': 'Cancelled the work.',
+  'handoff.verification_requested': 'Asks for a check of the finished work.', 'handoff.verification_failed': 'The work needs a correction.',
+};
+
+export function messageText(text: string): string {
+  if (!text.startsWith('{')) return text;
+  let notice: Record<string, unknown>;
+  try {notice = JSON.parse(text);} catch {return text;}
+  if (typeof notice.kind !== 'string' || !notice.kind.startsWith('handoff.')) return text;
+  const detail = [notice.result, notice.reason, notice.feedback].find(item => typeof item === 'string' && item);
+  return [HANDOFF_NOTICES[notice.kind] ?? 'The state of a handoff changed.', detail].filter(Boolean).join('\n\n');
+}

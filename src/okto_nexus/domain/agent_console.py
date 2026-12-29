@@ -12,6 +12,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from ..errors import ErrorCode, OktoNexusError
+from .messages import is_lifecycle_notice
 
 MAX_INSTRUCTIONS = 16_000
 #: Answers without a person are limited, so a mistake cannot spend an account.
@@ -261,8 +262,17 @@ def harness_models(harness: str, answers: dict[str, dict]) -> dict:
             "models": [model | {"thinking": levels} for model, levels in rows if _MODEL.fullmatch(model["id"])]}
 
 
+_HANDOFF_STEPS = ("Follow next_step with the handoff tools of Nexus. If you claim work, do it and finish with "
+                  "handoff_complete, or use handoff_reject when you cannot do it.")
+
+
 def turn_prompt(turn: ConsoleTurn, *, sender: str) -> str:
     """The text of one received message, as the harness reads it."""
+    if is_lifecycle_notice(turn.body):
+        return "\n\n".join((
+            f"Handoff notice from {sender}, received through Okto Nexus.", turn.body, _HANDOFF_STEPS,
+            "The person reads your final answer in your message history: say in one or two sentences what happened. "
+            "If the person does not need it, write only NO_REPLY."))
     parts = [f"Message from {sender}, received through Okto Nexus.",
              f"Subject: {turn.subject}" if turn.subject and turn.subject != turn.body else None, turn.body or None,
              # Without this rule two closed agents would thank each other for ever.
@@ -279,6 +289,9 @@ def live_prompt(turn: ConsoleTurn, *, sender: str) -> str:
     body = turn.body or ""
     if len(body) > MAX_LIVE_BODY:
         body = body[:MAX_LIVE_BODY].rstrip() + "\n\n[The message is longer. Read all of it with inbox_history.]"
+    if is_lifecycle_notice(turn.body):
+        return "\n\n".join((f"Handoff notice from {sender}, received through Okto Nexus.", body, _HANDOFF_STEPS,
+                            f"(sender: {turn.sender_id}, message: {turn.message_id})"))
     parts = [f"Message from {sender}, received through Okto Nexus.",
              f"Subject: {turn.subject}" if turn.subject and turn.subject != turn.body else None, body or None,
              f"(sender: {turn.sender_id}, message: {turn.message_id}"

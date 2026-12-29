@@ -275,8 +275,8 @@ def test_a_missing_harness_or_folder_is_explained(setup, monkeypatch):
     assert refused.status_code == 409 and "folder" in refused.json()["error"]["message"]
 
 
-def ready_line(client):
-    with stream(client) as ws:
+def ready_line(client, agent_id="code-reviewer"):
+    with stream(client, agent_id) as ws:
         return json.loads(re.search(r"READY (\{.*\})", read_until(ws, "SIZE"))[1])
 
 
@@ -462,6 +462,65 @@ def test_a_running_harness_uses_nexus_as_its_agent_until_it_ends(setup):
     client.post("/api/v1/consoles/code-reviewer/end")
     assert mcp(client, key).status_code == 401
     assert client.app.state.console_keys._agents == {}
+
+
+def tool(client, key, name, **arguments):
+    """Call one Nexus tool and return its result, or the text of its error."""
+    response = mcp(client, key, "tools/call", name=name, arguments=arguments)
+    assert response.status_code == 200, response.text
+    line = next(line for line in response.text.splitlines() if line.startswith("data:"))
+    return json.loads(json.loads(line[5:])["result"]["content"][0]["text"])
+
+
+@posix_only
+@pytest.mark.parametrize("setup", [8202], indirect=True)
+def test_persistent_agents_hand_work_to_each_other(setup):
+    client, _, project = setup
+    keys = {}
+    for name in ("Code reviewer", "Writer"):
+        create(client, project, name=name)
+        agent = name.lower().replace(" ", "-")
+        client.post(f"/api/v1/consoles/{agent}/open", json={})
+        keys[agent] = ready_line(client, agent)["key"]
+    root = {"project_root": str(project)}
+    request = dict(root, from_agent_id="code-reviewer", target={"strategy": "direct", "agent_id": "writer"},
+                   payload="Write the notes.", visibility="public", client_request_id="notes-1")
+    created = tool(client, keys["code-reviewer"], "handoff_create", **request)
+    assert created["ok"], created
+    handoff = created["data"]["handoff_id"]
+    again = tool(client, keys["code-reviewer"], "handoff_create", **request)
+    assert again["ok"] and again["data"]["handoff_id"] == handoff
+
+    # A key works only for its own agent.
+    other = tool(client, keys["code-reviewer"], "handoff_claim", **root, handoff_id=handoff, agent_id="writer")
+    assert not other["ok"] and other["error"]["code"] == "PERMISSION_DENIED"
+    claimed = tool(client, keys["writer"], "handoff_claim", **root, handoff_id=handoff, agent_id="writer")
+    assert claimed["ok"], claimed
+    done = tool(client, keys["writer"], "handoff_complete", **root, handoff_id=handoff, agent_id="writer",
+                result="The notes are ready.")
+    assert done["ok"], done
+    read = tool(client, keys["code-reviewer"], "handoff_get", **root, handoff_id=handoff, agent_id="code-reviewer")
+    assert read["ok"] and "COMPLETED" in json.dumps(read["data"]), read
+
+    # The other coordination tools accept the same proof.
+    sent = tool(client, keys["writer"], "message_create", **root, from_agent_id="writer", body="Done.",
+                target={"strategy": "direct", "agent_id": "code-reviewer"}, client_request_id="done-1")
+    assert sent["ok"], sent
+    assert tool(client, keys["writer"], "event_get", **root, agent_id="writer", stream="workspace", passive=True)["ok"]
+
+    # Runtime administration does not.
+    from okto_nexus.adapters.inbound.http import identity_ctx
+    from okto_nexus.domain.models import Agent
+    actor = identity_ctx.current_agent.set(Agent("writer", "2026-01-01T00:00:00Z"))
+    proof = identity_ctx.console_credential.set("stored-hash")
+    try:
+        assert identity_ctx.coordination_request_context().credential_binding == "stored-hash"
+        assert identity_ctx.runtime_request_context().credential_binding is None
+    finally:
+        identity_ctx.console_credential.reset(proof)
+        identity_ctx.current_agent.reset(actor)
+    client.post("/api/v1/consoles/writer/end")
+    assert mcp(client, keys["writer"]).status_code == 401
 
 
 @posix_only

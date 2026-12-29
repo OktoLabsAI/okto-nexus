@@ -64,7 +64,7 @@ from ..mcp.registration import (
     register_tools,
 )
 from . import routes, stream
-from .identity_ctx import current_agent
+from .identity_ctx import console_credential, current_agent
 from .lock import HEARTBEAT_INTERVAL_SECONDS, ServeLock
 from .mcp_contacts import McpContacts, client_name, local_mcp_url
 
@@ -440,18 +440,19 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
             with deps.connection_factory.unit_of_work(write=not passive) as uow:
                 if console_key.startswith(CONSOLE_KEY_PREFIX):
                     # One running harness acts as its agent on /mcp only. Without
-                    # the key hash it cannot gain administration authority.
+                    # the key hash it cannot gain administration authority. The
+                    # coordination tools read the hash from console_credential.
                     agent_id = request.app.state.console_keys.resolve(console_key)
                     found = deps.repos.agents.get(uow, agent_id) if agent_id else None
                     if found is None or not found.is_active:
-                        return None
+                        return None, None
                     if not passive:
                         deps.repos.agents.touch(uow, agent_id=agent_id)
-                    return replace(found, api_key_hash=None)
-                return auth.resolve_readonly(uow, api_key) if passive else auth.resolve(uow, api_key)
+                    return replace(found, api_key_hash=None), found.api_key_hash
+                return (auth.resolve_readonly(uow, api_key) if passive else auth.resolve(uow, api_key)), None
 
         try:
-            agent = await anyio.to_thread.run_sync(_resolve)
+            agent, console_binding = await anyio.to_thread.run_sync(_resolve)
         except OktoNexusError as exc:
             if is_v1:
                 return v1_err(503, exc.code, exc.message)
@@ -474,9 +475,11 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
                     pass
             request.app.state.mcp_contacts.record(agent.agent_id, deps.clock.now_iso(), client_name(rpc))
         token = current_agent.set(agent)
+        console_token = console_credential.set(console_binding)
         try:
             return await call_next(request)
         finally:
+            console_credential.reset(console_token)
             current_agent.reset(token)
 
 

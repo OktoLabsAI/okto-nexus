@@ -14,6 +14,9 @@ from console_harness import HARNESS
 from fastapi.testclient import TestClient
 
 from okto_nexus.adapters.inbound.http.app import build_app
+from okto_nexus.adapters.inbound.mcp.tools.handoff import (
+    build_service as build_handoffs,
+)
 from okto_nexus.adapters.inbound.mcp.tools.messages import build_service
 from okto_nexus.adapters.outbound.sqlite.agent_console import (
     SqliteAgentConsoleRepository,
@@ -40,6 +43,7 @@ class World:
         self.project.mkdir(exist_ok=True)
         self.deps = bootstrap({}, ["--home", str(tmp_path / "home"), "--embedding-mode", "off"])
         self.messages = build_service(self.deps, register_approval_executor=False)
+        self.handoffs = build_handoffs(self.deps, register_approval_executor=False)
 
     def client(self):
         return TestClient(build_app(self.deps, bind_port=8202), base_url="http://127.0.0.1:8202", client=("127.0.0.1", 50000))
@@ -304,6 +308,30 @@ def test_the_answer_of_another_agent_enters_the_open_conversation(world):
         asked = world.send(agent, "helper", "Which port is free?")
         assert "Answer 1 to: Which port is free?" in received(client, agent, 1)[0]
         assert world.answers(agent)[0][1] == asked
+
+
+def test_a_handoff_and_its_result_arrive_at_once(world):
+    with world.client() as client:
+        agent = opened(world, client)
+        helper = world.agent(client, "Helper")
+        quiet = world.agent(client, "Quiet", answers_messages=False)
+        root = {"project_root": str(world.project)}
+        # A closed agent runs for its handoff, and its text goes to the person.
+        handoff = world.handoffs.handoff_create(**root, from_agent_id=agent, payload="Write the notes.", visibility="public",
+                                                target={"strategy": "direct", "agent_id": helper})["handoff_id"]
+        world.wait(lambda: world.turns() == ["answered"] and len(world.answers("operator")) == 1)
+        assert unread(world, helper) == 0 and world.answers(agent) == []
+        # The result enters the open terminal of the agent that asked.
+        world.handoffs.handoff_claim(**root, handoff_id=handoff, agent_id=helper)
+        world.handoffs.handoff_complete(**root, handoff_id=handoff, agent_id=helper, result="The notes are ready.")
+        notice = received(client, agent, 1)[0]
+        assert notice.startswith("Handoff notice from Helper (helper)") and "The notes are ready." in notice
+        assert "handoff.completed" in notice and handoff in notice
+        world.wait(lambda: world.turns() == ["answered", "answered"] and unread(world, agent) == 0)
+        # Without the option, and for an offer to every agent, the notice waits in the inbox.
+        for target in ({"strategy": "direct", "agent_id": quiet}, {"strategy": "broadcast"}):
+            world.handoffs.handoff_create(**root, from_agent_id="asker", payload="Later.", visibility="public", target=target)
+        assert len(world.turns()) == 2 and unread(world, quiet) == 2 and unread(world, helper) == 1
 
 
 def test_a_final_message_to_a_group_never_starts_a_harness(world):

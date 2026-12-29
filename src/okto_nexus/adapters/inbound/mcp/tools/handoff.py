@@ -64,7 +64,7 @@ from okto_nexus.application.handoff import HandoffService
 from okto_nexus.application.identity import SessionTrustGuard
 from okto_nexus.domain.governance import ACTION_HANDOFF_CREATE
 from okto_nexus.domain.runtime_context import RuntimeRequestContext
-from ...http.identity_ctx import get_authenticated_agent
+from ...http.identity_ctx import coordination_credential, get_authenticated_agent
 from okto_nexus.envelope import (
     async_tool_envelope,
     require_json_object_param,
@@ -173,7 +173,7 @@ _P_DEPENDS_ON = (
 
 def _request_context():
     actor = get_authenticated_agent()
-    return RuntimeRequestContext(actor.agent_id, "agent_key", credential_binding=actor.api_key_hash) if actor else None
+    return RuntimeRequestContext(actor.agent_id, "agent_key", credential_binding=coordination_credential()) if actor else None
 
 
 def build_service(deps: Any, *, register_approval_executor: bool = True) -> HandoffService:
@@ -262,6 +262,7 @@ def build_service(deps: Any, *, register_approval_executor: bool = True) -> Hand
         runtime_schedule=SqliteHandoffScheduleRepository(),
         execution_claims=SqliteExecutionClaimRepository(),
         coordination_requests=repos.coordination_requests,
+        console_answers=lambda: getattr(deps, "console_answers", None),
         tag_catalog=repos.tag_catalog,
         capability_catalog=repos.capability_catalog,
         governance=governance,

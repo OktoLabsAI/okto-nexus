@@ -131,8 +131,8 @@ _P_TRACE = (
 
 
 def runtime_message_context():
-    from ...http.identity_ctx import runtime_request_context
-    return runtime_request_context()
+    from ...http.identity_ctx import coordination_request_context
+    return coordination_request_context()
 
 
 def wake_runtime(deps):

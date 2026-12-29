@@ -206,8 +206,10 @@ class HandoffService:
         runtime_schedule: Any = None,
         execution_claims: Any = None,
         coordination_requests=None,
+        console_answers: Any = None,
     ) -> None:
         self._cf = connection_factory
+        self._console_answers = console_answers or (lambda: None)
         self._handoffs = handoffs
         self._clock = clock
         self._config = config
@@ -2589,8 +2591,13 @@ class HandoffService:
         body: Mapping[str, Any],
         now: str,
         trace_id: str | None = None,
+        offer: bool = False,
     ) -> bool:
         """Land ONE synthetic notification in ``recipient_agent_id``'s inbox.
+
+        A persistent agent that receives messages at once also receives the
+        notice at once. An ``offer`` goes to several agents and only one can
+        claim it, so it starts no harness and waits in the inbox.
 
         Reuses the messages + message_deliveries lanes (no new transport, no
         new event type) inside the CALLER's unit of work. Skipped (``False``)
@@ -2650,6 +2657,9 @@ class HandoffService:
                   handoffs=self._handoffs, now=now, governance=self._governance,
                   notifications=self._runtime_notifications,
                   runtime_enabled=bool(getattr(self._config, 'feature_harness_integrations', False)))
+        answers = None if offer else self._console_answers()
+        if answers is not None:
+            answers.enqueue_handoff(uow, message=message, recipient_id=recipient_agent_id)
         return True
 
     def _notify_runtime_pool(self, uow, *, handoff, now, blocked=False, event_type='handoff.created'):
@@ -2662,7 +2672,7 @@ class HandoffService:
                     from_agent_id=handoff.from_agent_id, subject=f'handoff {handoff.handoff_id} available' + (' (blocked)' if blocked else ''),
                     body=dict(kind=event_type, handoff_id=handoff.handoff_id, from_agent_id=handoff.from_agent_id,
                               blocked=blocked, next_step='handoff_claim with this handoff_id when dependencies are satisfied; the first eligible claimant wins'),
-                    now=now, trace_id=handoff.trace_id)
+                    now=now, trace_id=handoff.trace_id, offer=True)
 
     def _notify_creator_outcome(
         self,

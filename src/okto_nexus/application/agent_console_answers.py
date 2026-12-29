@@ -66,6 +66,14 @@ class AgentConsoleAnswers:
         return self._repository.enqueue_turn(uow, agent_id=recipient_id, message_id=message.message_id,
                                              stateless=stateless, final=final, now=self._clock.now_iso())
 
+    def enqueue_handoff(self, uow, *, message, recipient_id) -> None:
+        """A handoff notice for this agent alone. Its work and its result go
+        through the handoff, so no text returns to the other agent."""
+        if message.from_agent_id != recipient_id and self._repository.enqueue_turn(
+                uow, agent_id=recipient_id, message_id=message.message_id, stateless=False, final=True,
+                now=self._clock.now_iso(), tools=True):
+            uow.after_commit(self.wake)
+
     def wake(self) -> None:
         """Safe from any thread."""
         loop = self._loop
