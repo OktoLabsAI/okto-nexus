@@ -933,29 +933,35 @@ The other flags gate live behavior.
 
 | Command | Purpose |
 |---|---|
+| `okto-nexus` | Show CLI help |
 | `okto-nexus serve` | Start MCP HTTP, REST, SSE, and dashboard |
+| `okto-nexus service <action>` | [Manage the local Server: status, logs, start, stop, install and upgrade](docs/service-lifecycle.md) |
 | `okto-nexus connect` | [Review a local project connection with a new or existing identity](docs/terminal-connect.md) |
+| `okto-nexus codex`, `claude`, `pi` | [Connect one harness to a project in one step](docs/quick-connect.md) |
+| `okto-nexus session list`, `open`, `attach`, `resume` | [Select and open a session of a connected harness](docs/terminal-work.md) |
 | `okto-nexus init --mode participant` | [Review an existing identity's external MCP configuration](docs/terminal-participant.md) |
+| `okto-nexus participant launch`, `remove` | [Launch a client with its protected credential, or remove this setup](docs/terminal-participant.md) |
+| `okto-nexus participant smoke` | [Review an optional directed exchange and a separately consented handoff](docs/terminal-cooperation.md) |
 | `okto-nexus doctor` | [Inspect service, authority, connection and work evidence independently](docs/terminal-doctor.md) |
 | `okto-nexus preset` | [Review optional preset evolution while preserving personalized settings](docs/terminal-preset.md) |
 | `okto-nexus work` | [Submit work, observe results and answer native requests from the terminal](docs/terminal-work.md) |
 | `okto-nexus message send`, `handoff create/wait`, `request inspect` | [Send coordination with durable request IDs and passive completion observation](docs/terminal-coordination.md) |
-| `okto-nexus participant smoke` | [Review an optional directed exchange and a separately consented handoff](docs/terminal-cooperation.md) |
-
-The [operator attention API](docs/attention.md) projects canonical pending work,
-results and maintenance conditions with shared seen/snooze preferences and SSE
-invalidation. Its dashboard page and badge are tracked separately in PR-07.
-| `okto-nexus` | Show CLI help |
+| `okto-nexus observe herdr bind`, `run`, `status` | [Publish optional external activity observations](docs/herdr-observer.md) |
+| `okto-nexus operator login`, `status`, `logout`, `approval` | [Use an operator session from the terminal](docs/terminal-operator.md) |
+| `okto-nexus provider-credentials <set\|remove> --home PATH --agent-id ID --reference REF [--secret-stdin]` | Manage provider secrets |
 | `okto-nexus tail` | Operator NDJSON follower over the event service |
+| `okto-nexus admin backup --db-path PATH --output DIR` | [Create a consistent database backup before migration](docs/harness-integrations/r4-operations.md) |
+| `okto-nexus admin migrate-execution --db-path PATH --backup DIR [--batch-size N]` | [Backfill one legacy catalog batch without activating execution](docs/harness-integrations/r4-operations.md) |
+| `okto-nexus admin shutdown --url URL [--timeout-seconds N]` | Request Server shutdown. The first deadline is 50 seconds by default |
+| `okto-nexus admin shutdown-status --url URL` | Inspect Server shutdown |
 | `okto-nexus admin prune` | Enforce retention, optionally vacuum |
 | `okto-nexus admin issue-keys` | Add keys to legacy keyless identities |
 | `okto-nexus admin export` | Export a workspace replay stream as NDJSON |
 | `okto-nexus admin migrate-mcp-entry` | Migrate one selected Nexus stdio config entry to HTTP |
-| `okto-nexus provider-credentials <set|remove>` | Manage provider secrets |
-| `okto-nexus admin backup` | Create a consistent database backup before migration |
-| `okto-nexus admin migrate-execution` | Backfill one legacy catalog batch without activating execution |
-| `okto-nexus admin shutdown` | Request or inspect Server shutdown |
-| `okto-nexus admin shutdown-status` | Request or inspect Server shutdown |
+
+The [operator attention API](docs/attention.md) projects canonical pending work,
+results and maintenance conditions with shared seen/snooze preferences and SSE
+invalidation. Its dashboard page and badge are tracked separately in PR-07.
 
 Use `--help` on every command for the full argument grammar.
 
@@ -1234,6 +1240,20 @@ transactions.
 `serve` holds `{home}/nexus.serve.lock` and refuses a second server using that
 same home. Stop the other hub or choose a different `--home`; changing only
 `--db-path` does not change the lock scope.
+
+### The port is already in use
+
+A second hub on the same port stops with this message:
+
+```text
+[okto-nexus] PORT_IN_USE: cannot bind the configured HTTP endpoint. Inspect the selected address and port before explicitly retrying.
+```
+
+Stop the program that uses the port, or choose another one with `--port` (or
+`OKTO_NEXUS_PORT`): `okto-nexus serve --port 8203`. Then change the port in the
+URL of each MCP client. This is not the lock of the section above: `Another
+Server owns this home or database` is about the same `--home`, and another port
+does not solve it.
 
 ### Workspace path is rejected
 
