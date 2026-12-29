@@ -87,9 +87,10 @@ def test_tcp_cold_and_warm_observation_is_fresh_and_preserves_all_rows(runtime, 
         result = observe(runtime)
         assert result['ok'], result
         reply, = result['data']['replies']
+        assert reply['read_at']  # The inbox history pages by this stamp.
         assert reply == dict(message_id='reply', parent_message_id='original', workspace_id='cooperation',
             from_agent_id='worker', target={'strategy': 'direct', 'agent_id': 'caller'},
-            created_at=reply['created_at'], delivery_status='read', read_at=None,
+            created_at=reply['created_at'], delivery_status='read', read_at=reply['read_at'],
             authority_kind='coordination_request', runtime_outcome=None)
         assert result['data']['replies_truncated'] is False
         assert 'PRIVATE CONTENT' not in json.dumps(result)

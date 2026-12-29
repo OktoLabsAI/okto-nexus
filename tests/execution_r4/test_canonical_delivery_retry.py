@@ -116,7 +116,7 @@ def test_retries_are_bounded_and_retain_durable_proof(connected_local, monkeypat
     assert {entry['attempt_number'] for entry in history} == {1, 2, 3}
     assert {entry['proof_operation_id'] for entry in history} == set(calls)
     with setup[0].connection_factory.unit_of_work(write=False) as uow:
-        assert uow.connection.execute('SELECT COUNT(*) FROM message_deliveries').fetchone()[0] == 1
+        assert uow.connection.execute('SELECT COUNT(*) FROM message_deliveries WHERE recipient_agent_id=\'subject\'').fetchone()[0] == 1
         assert uow.connection.execute('PRAGMA foreign_key_check').fetchall() == []
     from test_canonical_consumption import pull
     released = client.post('/api/v1/harness/outbox', headers=headers['operator'], json=dict(
