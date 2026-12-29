@@ -19,12 +19,12 @@ class PosixHarnessTurns:
     def __init__(self, seconds: float = TURN_SECONDS) -> None:
         self._seconds = seconds
 
-    async def run(self, *, command, directory, prompt):
+    async def run(self, *, command, directory, prompt, environment):
         if os.name != "posix":
             raise OktoNexusError(ErrorCode.CONFLICT, "Agents do not answer messages on Windows yet.", {})
         try:
             process = await asyncio.create_subprocess_exec(
-                *command, cwd=directory, env=terminal_environment(), start_new_session=True,
+                *command, cwd=directory, env=terminal_environment() | environment, start_new_session=True,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL)
         except OSError as error:

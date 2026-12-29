@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from ....domain.agent_console import ConsoleProfile, ConsoleTurn, NativeSession
 
-_PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages"
+_PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages, nexus_tools"
 _SESSION = "native_session_id, agent_id, workspace_id, harness, created_at, last_opened_at"
 _SESSION_LIMIT = 50
 
 
 def _profile(row) -> ConsoleProfile:
-    *fields, answers = row
-    return ConsoleProfile(*fields, answers_messages=bool(answers))
+    *fields, answers, tools = row
+    return ConsoleProfile(*fields, answers_messages=bool(answers), nexus_tools=bool(tools))
 
 
 class SqliteAgentConsoleRepository:
@@ -28,13 +28,14 @@ class SqliteAgentConsoleRepository:
 
     def save_profile(self, uow, profile, now):
         uow.connection.execute(
-            f"INSERT INTO agent_console_profiles ({_PROFILE}, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?) "
+            f"INSERT INTO agent_console_profiles ({_PROFILE}, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(agent_id) DO UPDATE SET workspace_id=excluded.workspace_id, harness=excluded.harness, "
             "model=excluded.model, instructions=excluded.instructions, "
             "permission_mode=excluded.permission_mode, answers_messages=excluded.answers_messages, "
+            "nexus_tools=excluded.nexus_tools, "
             "updated_at=excluded.updated_at",
             (profile.agent_id, profile.workspace_id, profile.harness, profile.model, profile.instructions,
-             profile.permission_mode, int(profile.answers_messages), now, now))
+             profile.permission_mode, int(profile.answers_messages), int(profile.nexus_tools), now, now))
 
     # -- messages that ask for an answer ---------------------------------
 
@@ -111,6 +112,15 @@ class SqliteAgentConsoleRepository:
         uow.connection.execute(
             f"INSERT INTO agent_native_sessions ({_SESSION}) VALUES (?,?,?,?,?,?)",
             (native_session_id, profile.agent_id, profile.workspace_id, profile.harness, now, now))
+
+    def report_session(self, uow, *, native_session_id, profile, at):
+        """Record a conversation that the person chose inside the harness. A
+        conversation of another agent stays with that agent."""
+        uow.connection.execute(
+            f"INSERT INTO agent_native_sessions ({_SESSION}) VALUES (?,?,?,?,?,?) "
+            "ON CONFLICT(native_session_id) DO UPDATE SET last_opened_at = excluded.last_opened_at "
+            "WHERE agent_id = excluded.agent_id AND last_opened_at < excluded.last_opened_at",
+            (native_session_id, profile.agent_id, profile.workspace_id, profile.harness, at, at))
 
     def touch_session(self, uow, native_session_id, now):
         uow.connection.execute(

@@ -77,7 +77,7 @@ class Terminal:
         self._size = (0, 0)
         self._watcher: asyncio.Task | None = None
 
-    async def start(self, *, command, directory, columns, rows) -> None:
+    async def start(self, *, command, directory, columns, rows, environment) -> None:
         import pty
 
         self._loop = asyncio.get_running_loop()
@@ -88,7 +88,7 @@ class Terminal:
             self._process = await asyncio.create_subprocess_exec(
                 sys.executable, "-I", "-S", "-c", _TAKE_TERMINAL, *command,
                 stdin=slave, stdout=slave, stderr=slave, cwd=directory,
-                env=terminal_environment(), start_new_session=True)
+                env=terminal_environment() | environment, start_new_session=True)
         except BaseException:
             os.close(self._master)
             self._master = -1
@@ -200,7 +200,6 @@ class PosixTerminals:
 
     def __init__(self) -> None:
         self._terminals: dict[str, Terminal] = {}
-        self.on_end = lambda: None
 
     def _live(self, agent_id: str) -> Terminal | None:
         terminal = self._terminals.get(agent_id)
@@ -213,15 +212,16 @@ class PosixTerminals:
         terminal = self._live(agent_id)
         return terminal.native_session_id if terminal is not None else None
 
-    async def start(self, agent_id, native_session_id, *, command, directory, columns, rows):
+    async def start(self, agent_id, native_session_id, *, command, directory, columns, rows, environment, on_end):
         if os.name != "posix":
             raise OktoNexusError(ErrorCode.CONFLICT, "The console is not available on Windows yet.", {})
         if sum(not item.ended.is_set() for item in self._terminals.values()) >= MAX_TERMINALS:
             raise OktoNexusError(ErrorCode.CONFLICT,
                 f"{MAX_TERMINALS} consoles are open. End one before you open another.", {})
-        terminal = Terminal(native_session_id, lambda: self.on_end())
+        terminal = Terminal(native_session_id, on_end)
         try:
-            await terminal.start(command=command, directory=directory, columns=columns, rows=rows)
+            await terminal.start(command=command, directory=directory, columns=columns, rows=rows,
+                                 environment=environment)
         except OSError as error:
             raise OktoNexusError(ErrorCode.CONFLICT, "The harness could not start on this machine.",
                                  {"reason": error.strerror}) from error

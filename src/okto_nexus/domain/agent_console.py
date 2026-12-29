@@ -27,6 +27,15 @@ PERMISSION_MODES = {
     "pi": (),
 }
 
+#: The harness connects to this Server under its own name, because the person may
+#: have another ``okto-nexus`` entry that belongs to another agent.
+MCP_SERVER = "okto-nexus-agent"
+# Values of one process stay in its environment, never in its arguments.
+_CLAUDE_MCP = json.dumps({"mcpServers": {MCP_SERVER: {
+    "type": "http", "url": "${OKTO_CONSOLE_URL}", "headers": {"x-api-key": "${OKTO_CONSOLE_KEY}"}}}})
+_CLAUDE_SETTINGS = json.dumps({"hooks": {"SessionStart": [
+    {"hooks": [{"type": "command", "command": 'cat > "$OKTO_CONSOLE_SESSION"'}]}]}})
+
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}")
 
 
@@ -39,6 +48,7 @@ class ConsoleProfile:
     instructions: str | None = None
     permission_mode: str | None = None
     answers_messages: bool = False
+    nexus_tools: bool = True
 
 
 @dataclass(frozen=True)
@@ -119,11 +129,13 @@ def agent_id_from_name(name) -> str:
 
 
 def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *, resume: bool = False,
-                      turn: bool = False) -> tuple[str, ...]:
+                      turn: bool = False, tools: bool = False, extension: str | None = None) -> tuple[str, ...]:
     """Arguments after the executable. They never pass through a shell.
 
     ``turn`` runs one request without a terminal and prints the answer. Without
-    a session identity the harness keeps nothing after that turn.
+    a session identity the harness keeps nothing after that turn. ``tools``
+    connects the harness to this Server as the agent. ``extension`` is the file
+    that does the same work inside Pi.
     """
     if profile.harness == "claude_code":
         arguments = ["--print", "--output-format", "json"] if turn else []
@@ -131,20 +143,30 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
             arguments += ["--no-session-persistence"]
         else:
             arguments += ["--resume" if resume else "--session-id", native_session_id]
+        if not turn:
+            arguments += ["--settings", _CLAUDE_SETTINGS]
+        if tools:
+            arguments += ["--mcp-config", _CLAUDE_MCP, "--allowedTools", f"mcp__{MCP_SERVER}__*"]
     elif profile.harness == "pi":
         arguments = ["--print"] if turn else []
         # Pi opens the session with this identity, or creates it.
         arguments += ["--no-session"] if native_session_id is None else ["--session-id", native_session_id]
+        if extension and (tools or not turn):
+            arguments += ["--extension", extension]
     else:
         raise _invalid("Choose one of the supported harnesses.", supported=sorted(HARNESS_LABELS))
     if profile.model:
         arguments += ["--model", profile.model]
     if profile.permission_mode:
         arguments += ["--permission-mode", profile.permission_mode]
+    # The headings keep text such as "-x" or "notes.md" from being read as an
+    # option or as a file name.
+    system = [f"You are the agent {profile.agent_id} in Okto Nexus. The {MCP_SERVER} tools exchange messages, "
+              "files and work with the other agents."] if tools else []
     if profile.instructions:
-        # The heading keeps text such as "-x" or "notes.md" from being read as
-        # an option or as a file name.
-        arguments += ["--append-system-prompt", "Agent instructions:\n" + profile.instructions]
+        system.append("Agent instructions:\n" + profile.instructions)
+    if system:
+        arguments += ["--append-system-prompt", "\n\n".join(system)]
     return tuple(arguments)
 
 

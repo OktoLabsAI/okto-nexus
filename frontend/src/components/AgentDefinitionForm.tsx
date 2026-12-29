@@ -17,6 +17,7 @@ export function AgentDefinitionForm({agent, harnesses, projects, onClose, onSave
   const [instructions, setInstructions] = useState(agent?.instructions ?? '');
   const [mode, setMode] = useState(agent?.permission_mode ?? '');
   const [answers, setAnswers] = useState(agent?.answers_messages ?? false);
+  const [tools, setTools] = useState(agent?.nexus_tools ?? true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const selected = harnesses.find(item => item.id === harness);
@@ -26,7 +27,7 @@ export function AgentDefinitionForm({agent, harnesses, projects, onClose, onSave
     setBusy(true); setError(null);
     const definition = {harness, project_root: project.trim(), model: model.trim() || null,
       instructions: instructions.trim() || null, permission_mode: modes.includes(mode) ? mode : null,
-      answers_messages: answers};
+      answers_messages: answers, nexus_tools: tools};
     (agent ? agentConsoleApi.save(agent.agent_id, definition) : agentConsoleApi.create(name.trim(), definition))
       .then(result => onSaved(result.agent_id))
       .catch(reason => {setError((reason as Error).message); setBusy(false);});
@@ -56,6 +57,9 @@ export function AgentDefinitionForm({agent, harnesses, projects, onClose, onSave
             <option value="">Harness default</option>
             {modes.map(item => <option key={item} value={item}>{permissionLabel(item)}</option>)}</select></label>}
       </div>
+      <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={tools} onChange={event => setTools(event.target.checked)}/>
+        <span><span className="font-medium">Work with other agents</span>
+          <span className="block text-xs text-surface-500">It can send messages, share files and hand over work through Nexus, without asking you each time.</span></span></label>
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={answers} onChange={event => setAnswers(event.target.checked)}/>
         <span><span className="font-medium">Answer messages while the terminal is closed</span>
           <span className="block text-xs text-surface-500">You and other agents can write to it. Each answer runs the harness and uses your account, up to 60 per hour.</span></span></label>

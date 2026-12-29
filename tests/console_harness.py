@@ -35,11 +35,15 @@ def size(*_):
 signal.signal(signal.SIGWINCH, size)
 print("READY " + json.dumps(dict(args=args, tty=os.isatty(0), folder=os.getcwd(), term=os.environ["TERM"],
       leaked=[k for k in os.environ if k.startswith("OKTO_NEXUS_") or k == "CLAUDECODE"],
+      key=os.environ.get("OKTO_CONSOLE_KEY"), url=os.environ.get("OKTO_CONSOLE_URL"),
       foreground=os.tcgetpgrp(0) == os.getpgrp())), flush=True)
 size()
 for line in sys.stdin:
     history.parent.mkdir(parents=True, exist_ok=True)
     with history.open("a") as stream: stream.write(line)
     if line.strip() == "exit": print("BYE"); sys.exit(7)
+    if line.startswith("change "):  # The person starts or chooses another conversation.
+        _, session, folder = line.split()
+        pathlib.Path(os.environ["OKTO_CONSOLE_SESSION"]).write_text(json.dumps(dict(session_id=session, cwd=folder)))
     print("SAID " + line.strip(), flush=True)
 '''

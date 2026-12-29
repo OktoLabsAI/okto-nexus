@@ -32,7 +32,7 @@ def terminal_environment(environment=None) -> dict[str, str]:
     """The person's environment, without Nexus settings or a parent session."""
     source = dict(os.environ if environment is None else environment)
     result = {name: value for name, value in source.items()
-              if not name.startswith("OKTO_NEXUS_") and name not in _INHERITED}
+              if not name.startswith(("OKTO_NEXUS_", "OKTO_CONSOLE_")) and name not in _INHERITED}
     result.update(PATH=search_path(source), TERM="xterm-256color", COLORTERM="truecolor")
     if not any(source.get(name) for name in ("LC_ALL", "LC_CTYPE", "LANG")):
         result["LANG"] = "en_US.UTF-8"
@@ -42,6 +42,9 @@ def terminal_environment(environment=None) -> dict[str, str]:
 class InstalledHarnesses:
     def executable(self, harness: str) -> str | None:
         return shutil.which(_COMMANDS[harness], path=search_path()) if harness in _COMMANDS else None
+
+    def extension(self, harness: str) -> str | None:
+        return str(Path(__file__).with_name("pi_console.ts")) if harness == "pi" else None
 
     def has_history(self, harness: str, native_session_id: str, directory: str) -> bool:
         if harness == "claude_code":

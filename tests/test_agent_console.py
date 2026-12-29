@@ -7,6 +7,8 @@ import os
 import re
 import sys
 import time
+import uuid
+from pathlib import Path
 
 import pytest
 from console_harness import HARNESS
@@ -14,6 +16,8 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from okto_nexus.adapters.inbound.http.app import build_app
+from okto_nexus.adapters.inbound.http.mcp_contacts import local_mcp_url
+from okto_nexus.adapters.outbound.console.conversations import ReportedConversations
 from okto_nexus.adapters.outbound.console.harnesses import (
     InstalledHarnesses,
     terminal_environment,
@@ -30,13 +34,14 @@ from okto_nexus.domain.agent_console import (
     harness_arguments,
     validate_model,
 )
+from okto_nexus.domain.keys import is_well_formed_api_key
 from okto_nexus.errors import OktoNexusError
 
 ORIGIN = {"origin": "http://127.0.0.1:8202"}
 posix_only = pytest.mark.skipif(os.name != "posix", reason="Consoles use POSIX pseudo terminals.")
 
 @pytest.fixture
-def setup(tmp_path, monkeypatch):
+def setup(tmp_path, monkeypatch, request):
     folder = tmp_path / "bin"
     folder.mkdir()
     program = folder / "claude"
@@ -50,7 +55,7 @@ def setup(tmp_path, monkeypatch):
     project = tmp_path / "shop"
     project.mkdir()
     deps = bootstrap({}, ["--home", str(tmp_path / "home"), "--embedding-mode", "off"])
-    app = build_app(deps)
+    app = build_app(deps, bind_port=getattr(request, "param", None))
     with TestClient(app, base_url="http://127.0.0.1:8202", client=("127.0.0.1", 50000)) as client:
         yield client, deps, project
 
@@ -146,8 +151,10 @@ def test_terminal_is_real_and_the_conversation_survives(setup):
         assert ws.receive_json() == {"type": "start", "replay": False}
         seen = read_until(ws, "SIZE")
         ready = json.loads(re.search(r"READY (\{.*\})", seen)[1])
-        assert ready["args"] == ["--session-id", conversation, "--model", "opus", "--permission-mode", "plan",
-                                 "--append-system-prompt", "Agent instructions:\nBe brief."]
+        assert ready["args"][:3] == ["--session-id", conversation, "--settings"]
+        assert ready["args"][4:] == ["--model", "opus", "--permission-mode", "plan",
+                                     "--append-system-prompt", "Agent instructions:\nBe brief."]
+        assert ready["key"] is None  # This Server has no address for the harness.
         assert ready["tty"] and ready["foreground"] and ready["term"] == "xterm-256color"
         assert ready["folder"] == os.path.realpath(project) and ready["leaked"] == []
         assert "SIZE 90x25" in read_until(ws, "SIZE 90x25", seen)
@@ -229,6 +236,127 @@ def test_a_missing_harness_or_folder_is_explained(setup, monkeypatch):
     project.rmdir()
     refused = client.post("/api/v1/consoles/code-reviewer/open", json={})
     assert refused.status_code == 409 and "folder" in refused.json()["error"]["message"]
+
+
+def ready_line(client):
+    with stream(client) as ws:
+        return json.loads(re.search(r"READY (\{.*\})", read_until(ws, "SIZE"))[1])
+
+
+@posix_only
+def test_the_conversation_chosen_inside_the_harness_continues(setup):
+    client, _, project = setup
+    create(client, project)
+    opened = lambda name="last": client.post("/api/v1/consoles/code-reviewer/open", json={"conversation": name})
+    first, chosen = opened().json()["data"]["conversation"], str(uuid.uuid4())
+
+    def change(session, folder):
+        with stream(client) as ws:
+            say(ws, f"change {session} {folder}")
+            read_until(ws, f"SAID change {session}")
+
+    change(chosen, project)
+    assert item(client)["open_conversation"] == chosen
+    assert opened().json()["data"]["conversation"] == chosen  # The harness still runs.
+    client.post("/api/v1/consoles/code-reviewer/end")
+    assert opened().json()["data"]["conversation"] == chosen
+    assert ready_line(client)["args"][:2] == ["--session-id", chosen]  # Nothing was said in it yet.
+    assert opened(first).json()["data"]["conversation"] == first
+    assert ready_line(client)["args"][:2] == ["--resume", first]
+
+    # A conversation of another folder or of another agent is not taken over.
+    change(str(uuid.uuid4()), "/")
+    client.post("/api/v1/consoles/code-reviewer/end")
+    assert opened().json()["data"]["conversation"] == first
+    other = create(client, project, name="Other").json()["data"]["agent_id"]
+    theirs = client.post(f"/api/v1/consoles/{other}/open", json={}).json()["data"]["conversation"]
+    change(theirs, project)
+    client.post("/api/v1/consoles/code-reviewer/end")
+    assert opened().json()["data"]["conversation"] == first
+
+
+def test_an_unusable_report_changes_nothing(tmp_path):
+    reports = ReportedConversations(tmp_path / "consoles")
+    assert reports.read("a") is None
+    path = Path(reports.prepare("a"))
+    assert path.parent.stat().st_mode & 0o777 == 0o700 or os.name != "posix"
+    for text in ("", "{", "[]", '{"session_id": "--help-me", "cwd": "/"}', '{"session_id": "../../etc/x", "cwd": "/"}',
+                 '{"session_id": "0123456789"}', '{"session_id": 5, "cwd": "/"}'):
+        path.write_text(text)
+        assert reports.read("a") is None, text
+    path.write_text('{"session_id": "0123456789", "cwd": "/"}')
+    assert reports.read("a")[:2] == ("0123456789", "/")
+    assert reports.read("b") is None
+    reports.prepare("a")
+    assert reports.read("a") is None
+
+
+def mcp(client, key, method="initialize", **params):
+    if method == "initialize":
+        params = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}
+    return client.post("/mcp/", json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+                       headers={"accept": "application/json, text/event-stream", "x-api-key": key})
+
+
+@posix_only
+@pytest.mark.parametrize("setup", [8202], indirect=True)
+def test_a_running_harness_uses_nexus_as_its_agent_until_it_ends(setup):
+    client, _, project = setup
+    create(client, project)
+    client.post("/api/v1/agents", json={"agent_id": "writer"})
+    client.post("/api/v1/consoles/code-reviewer/open", json={})
+    ready = ready_line(client)
+    key, arguments = ready["key"], ready["args"]
+    assert ready["url"] == "http://127.0.0.1:8202/mcp/"
+    assert key not in " ".join(arguments) and not is_well_formed_api_key(key)
+    server = json.loads(arguments[arguments.index("--mcp-config") + 1])["mcpServers"]["okto-nexus-agent"]
+    assert server == {"type": "http", "url": "${OKTO_CONSOLE_URL}", "headers": {"x-api-key": "${OKTO_CONSOLE_KEY}"}}
+    assert arguments[arguments.index("--allowedTools") + 1] == "mcp__okto-nexus-agent__*"
+    assert "code-reviewer in Okto Nexus" in arguments[-1] and arguments[-1].endswith("Be brief.")
+
+    assert mcp(client, key).status_code == 200
+    sent = mcp(client, key, "tools/call", name="message_create", arguments={
+        "from_agent_id": "code-reviewer", "project_root": str(project), "body": "Ready.", "target": {"strategy": "direct", "agent_id": "writer"}})
+    assert sent.status_code == 200 and '"isError":true' not in sent.text.replace(" ", ""), sent.text
+    listed = client.get("/api/v1/messages", params={"workspace": item(client)["workspace_id"]})
+    assert '"from_agent_id":"code-reviewer"' in listed.text.replace(" ", ""), listed.text[:400]
+
+    # The key opens nothing else, also not from this machine's network.
+    client.app.state.local_open = False
+    for headers in ({"x-api-key": key}, {"authorization": f"Bearer {key}"}):
+        assert client.get("/api/v1/agents", headers=headers).status_code == 401
+        assert client.get("/v1/runtime/sessions", headers=headers).status_code == 401
+    assert client.post("/mcp/", params={"api_key": key}, json={}).status_code == 401
+    client.app.state.local_open = True
+    client.post("/api/v1/consoles/code-reviewer/end")
+    assert mcp(client, key).status_code == 401
+    assert client.app.state.console_keys._agents == {}
+
+
+@posix_only
+@pytest.mark.parametrize("setup", [8202], indirect=True)
+def test_an_agent_can_work_without_nexus(setup):
+    client, _, project = setup
+    create(client, project, nexus_tools=False)
+    client.post("/api/v1/consoles/code-reviewer/open", json={})
+    ready = ready_line(client)
+    assert ready["key"] is None and "--mcp-config" not in ready["args"] and "Nexus" not in ready["args"][-1]
+
+
+def test_pi_receives_one_extension_for_both_tasks():
+    profile, file = ConsoleProfile("a", "w", "pi"), InstalledHarnesses().extension("pi")
+    assert os.path.isfile(file) and InstalledHarnesses().extension("claude_code") is None
+    terminal = harness_arguments(profile, "id", extension=file)
+    assert terminal == ("--session-id", "id", "--extension", file)
+    assert harness_arguments(profile, "id", turn=True, extension=file) == ("--print", "--session-id", "id")
+    assert "--extension" in harness_arguments(profile, None, turn=True, tools=True, extension=file)
+
+
+@pytest.mark.parametrize("host, port, url", [
+    ("0.0.0.0", 8202, "http://127.0.0.1:8202/mcp/"), ("::1", 1, "http://[::1]:1/mcp/"),
+    ("10.0.0.5", 80, "http://10.0.0.5:80/mcp/"), ("127.0.0.1", None, None)])
+def test_a_local_harness_reaches_the_bound_address(host, port, url):
+    assert local_mcp_url(host, port) == url
 
 
 # -- access ----------------------------------------------------------------

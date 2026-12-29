@@ -41,6 +41,7 @@ class ProfileBody(BaseModel):
     instructions: str | None = Field(default=None, max_length=MAX_INSTRUCTIONS)
     permission_mode: str | None = Field(default=None, max_length=40)
     answers_messages: bool = False
+    nexus_tools: bool = True
 
 
 class CreateBody(ProfileBody):

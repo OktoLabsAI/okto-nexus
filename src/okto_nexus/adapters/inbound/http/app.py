@@ -21,6 +21,7 @@ import asyncio
 import contextlib
 import re
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -41,6 +42,7 @@ from ....application.telemetry.schema import EVENT_HTTP, EVENT_LIFECYCLE
 from ....application.workspace_analytics import WorkspaceAnalyticsService
 from ....application.workspace_overview import WorkspaceListService
 from ....domain.approvals import OPERATOR_AGENT_ID
+from ....domain.keys import CONSOLE_KEY_PREFIX
 from ....domain.observation_tokens import (
     OBSERVATION_TOKEN_PREFIX,
     is_well_formed_observation_token,
@@ -64,7 +66,7 @@ from ..mcp.registration import (
 from . import routes, stream
 from .identity_ctx import current_agent
 from .lock import HEARTBEAT_INTERVAL_SECONDS, ServeLock
-from .mcp_contacts import McpContacts, client_name
+from .mcp_contacts import McpContacts, client_name, local_mcp_url
 
 #: Paths reachable WITHOUT an API key. Everything else is key-gated.
 #: The SPA shell and its bundles are public by design - they contain no
@@ -314,7 +316,6 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
                     request.query_params.get('api_key') or request.headers.get('x-api-key')):
                 return (v1_err if is_v1 else err)(401, 'AUTH_FAILED',
                     'Use the session capability bearer only on its supported audience endpoint.')
-            from dataclasses import replace
             from ....application.execution_capabilities import ExecutionCapabilityService
             from ....bootstrap.execution_authority import build_execution_access
             from ....domain.execution_principal import current_execution_principal
@@ -433,8 +434,20 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
         api_key = extract_bearer(request) if is_v1 else extract_api_key(request)
         passive = await self._passive_authentication(request, path=path, is_mcp=is_mcp)
 
+        console_key = request.headers.get("x-api-key", "") if is_mcp else ""
+
         def _resolve():
             with deps.connection_factory.unit_of_work(write=not passive) as uow:
+                if console_key.startswith(CONSOLE_KEY_PREFIX):
+                    # One running harness acts as its agent on /mcp only. Without
+                    # the key hash it cannot gain administration authority.
+                    agent_id = request.app.state.console_keys.resolve(console_key)
+                    found = deps.repos.agents.get(uow, agent_id) if agent_id else None
+                    if found is None or not found.is_active:
+                        return None
+                    if not passive:
+                        deps.repos.agents.touch(uow, agent_id=agent_id)
+                    return replace(found, api_key_hash=None)
                 return auth.resolve_readonly(uow, api_key) if passive else auth.resolve(uow, api_key)
 
         try:
@@ -925,12 +938,17 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
         attention=app.state.attention, observations=app.state.observations,
         clock=deps.clock, config=deps.config)
     from ....application.agent_console import AgentConsoleService
+    from ....application.agent_console_keys import ConsoleKeys
+    from ...outbound.console.conversations import ReportedConversations
     from ...outbound.console.harnesses import InstalledHarnesses
     from ...outbound.console.terminals import PosixTerminals
     from ...outbound.sqlite.agent_console import SqliteAgentConsoleRepository
+    app.state.console_keys = ConsoleKeys()
     app.state.agent_console = AgentConsoleService(factory=deps.connection_factory,
         repository=SqliteAgentConsoleRepository(), agents=deps.repos.agents, workspaces=deps.repos.workspaces,
-        harnesses=InstalledHarnesses(), terminals=PosixTerminals(), clock=deps.clock)
+        harnesses=InstalledHarnesses(), terminals=PosixTerminals(),
+        reports=ReportedConversations(deps.config.home_dir / "consoles"), keys=app.state.console_keys,
+        mcp_url=local_mcp_url(bind_host, bind_port), clock=deps.clock)
     from ....application.agent_console_answers import AgentConsoleAnswers
     from ...outbound.console.turns import PosixHarnessTurns
     from ..mcp.tools.inbox import build_service as build_inbox

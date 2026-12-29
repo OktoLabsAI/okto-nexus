@@ -122,10 +122,7 @@ _P_NO_REPLY = (
     "Set true to mark this message as final (optional, default false). It reaches the "
     "recipient inbox but starts no runtime turn, so no reply is expected."
 )
-_P_STATELESS = (
-    "Set true to ask an agent created in Nexus without its saved conversation (optional, "
-    "default false). It neither reads nor changes that conversation."
-)
+_P_STATELESS = "Ask outside its conversation."
 _P_TRACE = (
     "Trajectory trace_id to stamp on this message (optional; non-empty string, "
     "max 128 chars). Needs the feature_trace flag ON, else accepted and ignored; "

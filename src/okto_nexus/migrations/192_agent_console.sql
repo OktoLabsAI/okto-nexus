@@ -7,6 +7,7 @@ CREATE TABLE agent_console_profiles (
     instructions TEXT,
     permission_mode TEXT,
     answers_messages INTEGER NOT NULL DEFAULT 0 CHECK (answers_messages IN (0, 1)),
+    nexus_tools INTEGER NOT NULL DEFAULT 1 CHECK (nexus_tools IN (0, 1)),
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );

@@ -7,14 +7,14 @@ export interface ConsoleConversation {id: string; created_at: string; last_opene
 export interface ConsoleAgent {
   agent_id: string; name: string; active: boolean; color: string | null;
   harness: string; harness_label: string; project: string;
-  model: string | null; instructions: string | null; permission_mode: string | null; answers_messages: boolean;
+  model: string | null; instructions: string | null; permission_mode: string | null; answers_messages: boolean; nexus_tools: boolean;
   answering: boolean; waiting_messages: number; answers_paused: boolean;
   conversations: ConsoleConversation[]; open_conversation: string | null;
 }
 export interface ConsoleList {allowed: boolean; harnesses: ConsoleHarness[]; items: ConsoleAgent[]}
 export interface ConsoleDefinition {
   harness: string; project_root: string; model: string | null; instructions: string | null; permission_mode: string | null;
-  answers_messages: boolean;
+  answers_messages: boolean; nexus_tools: boolean;
 }
 export interface ConsoleAnswer {state: 'waiting' | 'running' | 'answered' | 'failed' | 'skipped'; answer: string | null}
 

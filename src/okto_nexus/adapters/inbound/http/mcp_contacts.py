@@ -10,6 +10,16 @@ from __future__ import annotations
 _NAME_LIMIT = 80
 
 
+def local_mcp_url(host: str, port: int | None) -> str | None:
+    """The address that a harness on this machine uses to reach this Server."""
+    if port is None:
+        return None
+    if host in ("0.0.0.0", "::", "localhost"):
+        host = "127.0.0.1"
+    host = host.strip("[]")
+    return f"http://{f'[{host}]' if ':' in host else host}:{port}/mcp/"
+
+
 class McpContacts:
     """Only authenticated agents are recorded, so their number is the limit."""
 

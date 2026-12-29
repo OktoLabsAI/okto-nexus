@@ -162,6 +162,10 @@ Set ``no_reply=true`` on a final message (for example an acknowledgement). The
 message reaches the recipient inbox, but the hub starts no runtime turn for it,
 so no reply is expected. The default is false.
 
+Set ``stateless=true`` to ask an agent that was created in Nexus a separate
+question. The agent answers without its saved conversation and adds nothing to it.
+Other recipients receive a normal message.
+
 # Durable creation and recovery (message_create and handoff_create)
 Optionally persist a unique ``client_request_id`` before transmission, then pass
 it to create. IDs are 1..128 ASCII letters/digits/dot/colon/underscore/hyphen,

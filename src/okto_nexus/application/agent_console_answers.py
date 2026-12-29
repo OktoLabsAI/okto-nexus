@@ -110,6 +110,7 @@ class AgentConsoleAnswers:
     # -- one answer ------------------------------------------------------
 
     async def _answer(self, turn: ConsoleTurn) -> None:
+        launch = None
         try:
             launch = await self._console.begin_turn(turn, asyncio.current_task())
             if launch is None:
@@ -117,7 +118,8 @@ class AgentConsoleAnswers:
                 return
             prompt = turn_prompt(sender=await asyncio.to_thread(self._name, turn.sender_id),
                                  subject=turn.subject, body=turn.body)
-            output, code = await self._turns.run(command=launch.command, directory=launch.directory, prompt=prompt)
+            output, code = await self._turns.run(command=launch.command, directory=launch.directory, prompt=prompt,
+                                                 environment=launch.environment)
             text = turn_answer(launch.harness, output, code)
             await self._finish(turn, "answered", None if is_no_reply(text) else text)
         except asyncio.CancelledError:
@@ -132,7 +134,7 @@ class AgentConsoleAnswers:
             _LOG.exception("An agent could not answer a message.")
             await self._finish(turn, "failed", "I could not answer this message because of an internal error.")
         finally:
-            self._console.end_turn(turn)
+            self._console.end_turn(turn, launch)
             self._running.pop(turn.agent_id, None)
             self._changed.set()
 

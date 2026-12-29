@@ -115,6 +115,7 @@ okto_nexus = [
     "adapters/inbound/http/static/**/*",
     "adapters/inbound/http/LICENSE.txt",
     "adapters/inbound/cli/banner.txt",
+    "adapters/outbound/console/pi_console.ts",
     # Vendored o200k_base BPE blob so token counting loads 100% offline (named
     # by tiktoken's SHA1(url) cache key). Source: official tiktoken public blob
     # (MIT-licensed). Ships only with the serve build that uses tiktoken.

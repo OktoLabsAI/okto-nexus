@@ -25,7 +25,8 @@ from ..domain.agent_console import (
 from ..domain.base import iso_plus
 from ..domain.ids import resolve_realpath, resolve_workspace_id
 from ..errors import ErrorCode, OktoNexusError
-from .ports import AgentConsoleRepository, Clock, ConsoleTerminals, HarnessLocator
+from .agent_console_keys import ConsoleKeys
+from .ports import AgentConsoleRepository, Clock, ConsoleReports, ConsoleTerminals, HarnessLocator
 
 
 @dataclass(frozen=True)
@@ -35,18 +36,25 @@ class ConsoleLaunch:
     command: tuple[str, ...]
     directory: str
     harness: str
+    environment: dict[str, str]
+    key: str | None = None
 
 
 class AgentConsoleService:
     def __init__(self, *, factory, repository: AgentConsoleRepository, agents, workspaces,
-                 harnesses: HarnessLocator, terminals: ConsoleTerminals, clock: Clock) -> None:
+                 harnesses: HarnessLocator, terminals: ConsoleTerminals, reports: ConsoleReports,
+                 keys: ConsoleKeys, mcp_url: str | None, clock: Clock) -> None:
         self._factory = factory
         self._repository = repository
         self._agents = agents
         self._workspaces = workspaces
         self._harnesses = harnesses
         self._terminals = terminals
+        self._reports = reports
+        self._keys = keys
+        self._mcp_url = mcp_url
         self._clock = clock
+        self._free = lambda: None
         self._opening: dict[str, asyncio.Lock] = {}
         self._turns: dict[str, asyncio.Task] = {}
 
@@ -79,7 +87,7 @@ class AgentConsoleService:
             counts = self._repository.turn_counts(uow, since=iso_plus(self._clock.now_iso(), -TURN_WINDOW_SECONDS))
         for item in result:
             waiting, recent = counts.get(item["agent_id"], (0, 0))
-            item.update(open_conversation=self._terminals.current(item["agent_id"]),
+            item.update(open_conversation=self._current(item["agent_id"]),
                         answering=item["agent_id"] in self._turns, waiting_messages=waiting,
                         answers_paused=waiting > 0 and recent >= MAX_TURNS_PER_WINDOW)
         return result
@@ -109,12 +117,12 @@ class AgentConsoleService:
         return candidate
 
     def save(self, uow, *, agent_id, harness, project_root, model=None, instructions=None,
-             permission_mode=None, answers_messages=False) -> ConsoleProfile:
+             permission_mode=None, answers_messages=False, nexus_tools=True) -> ConsoleProfile:
         """Store the definition. The caller owns authorization and the transaction."""
         harness = validate_harness(harness)
         profile_fields = dict(model=validate_model(model), instructions=validate_instructions(instructions),
                               permission_mode=validate_permission_mode(harness, permission_mode),
-                              answers_messages=bool(answers_messages))
+                              answers_messages=bool(answers_messages), nexus_tools=bool(nexus_tools))
         folder = os.path.expanduser(str(project_root or "").strip())
         if not os.path.isabs(folder):
             raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "Enter the full path of the project folder.", {})
@@ -151,8 +159,11 @@ class AgentConsoleService:
                 raise OktoNexusError(ErrorCode.CONFLICT,
                     f"{HARNESS_LABELS[profile.harness]} was not found on this machine. Install it and try again.", {})
             if conversation is None:
-                return ConsoleLaunch(agent_id, None, (executable, *harness_arguments(profile, None, turn=turn)),
-                                     folder, profile.harness)
+                return self._launch(profile, None, executable, folder, turn=turn)
+            # The person may have started another conversation inside the harness.
+            report = self._reports.read(agent_id)
+            if report is not None and os.path.realpath(report[1]) == folder:
+                self._repository.report_session(uow, native_session_id=report[0], profile=profile, at=report[2])
             # A conversation belongs to one harness and one folder.
             sessions = [s for s in self._repository.sessions(uow, agent_id)
                         if (s.harness, s.workspace_id) == (profile.harness, profile.workspace_id)]
@@ -174,24 +185,50 @@ class AgentConsoleService:
                 self._repository.touch_session(uow, native, now)
         # A harness writes its history only after the first message.
         resume = self._harnesses.has_history(profile.harness, native, folder)
-        return ConsoleLaunch(agent_id, native,
-                             (executable, *harness_arguments(profile, native, resume=resume, turn=turn)),
-                             folder, profile.harness)
+        self._reports.forget(agent_id)
+        return self._launch(profile, native, executable, folder, resume=resume, turn=turn)
+
+    def _launch(self, profile, native, executable, folder, *, resume=False, turn=False) -> ConsoleLaunch:
+        tools = profile.nexus_tools and self._mcp_url is not None
+        arguments = harness_arguments(profile, native, resume=resume, turn=turn, tools=tools,
+                                      extension=self._harnesses.extension(profile.harness))
+        environment = {} if turn else {"OKTO_CONSOLE_SESSION": self._reports.prepare(profile.agent_id)}
+        key = self._keys.issue(profile.agent_id) if tools else None
+        if key is not None:
+            environment |= {"OKTO_CONSOLE_URL": self._mcp_url, "OKTO_CONSOLE_KEY": key}
+        return ConsoleLaunch(profile.agent_id, native, (executable, *arguments), folder, profile.harness,
+                             environment, key)
+
+    def _current(self, agent_id: str) -> str | None:
+        """The conversation in the live terminal. The person can change it there."""
+        opened = self._terminals.current(agent_id)
+        report = self._reports.read(agent_id) if opened is not None else None
+        return report[0] if report is not None else opened
 
     async def open(self, agent_id: str, *, conversation: str = "last", columns: int = 100, rows: int = 30) -> str:
         """Start the terminal, or keep the one already running for this conversation."""
         columns, rows = validate_size(columns, rows)
         async with self._opening.setdefault(agent_id, asyncio.Lock()):
-            running = self._terminals.current(agent_id)
+            running = self._current(agent_id)
             if running is not None and conversation in ("last", running):
                 return running
             if agent_id in self._turns:
                 raise OktoNexusError(ErrorCode.CONFLICT, "This agent is answering a message now.", {"answering": True})
             launch = await asyncio.to_thread(self._prepare, agent_id, conversation)
-            if running is not None:
-                await self._terminals.close(agent_id)
-            await self._terminals.start(agent_id, launch.native_session_id, command=launch.command,
-                                        directory=launch.directory, columns=columns, rows=rows)
+
+            def ended():
+                self._keys.revoke(launch.key)
+                self._free()
+
+            try:
+                if running is not None:
+                    await self._terminals.close(agent_id)
+                await self._terminals.start(agent_id, launch.native_session_id, command=launch.command,
+                                            directory=launch.directory, columns=columns, rows=rows,
+                                            environment=launch.environment, on_end=ended)
+            except BaseException:
+                self._keys.revoke(launch.key)
+                raise
             return launch.native_session_id
 
     async def close(self, agent_id: str) -> bool:
@@ -209,7 +246,7 @@ class AgentConsoleService:
         return frozenset(self._turns), self._terminals.running()
 
     def on_free(self, callback) -> None:
-        self._terminals.on_end = callback
+        self._free = callback
 
     async def begin_turn(self, turn, task: asyncio.Task) -> ConsoleLaunch | None:
         """Reserve the conversation. ``None`` when a terminal took it first."""
@@ -220,8 +257,10 @@ class AgentConsoleService:
             self._turns[turn.agent_id] = task
             return launch
 
-    def end_turn(self, turn) -> None:
+    def end_turn(self, turn, launch: ConsoleLaunch | None) -> None:
         self._turns.pop(turn.agent_id, None)
+        if launch is not None:
+            self._keys.revoke(launch.key)
 
     def attach(self, agent_id: str):
         return self._terminals.attach(agent_id)
