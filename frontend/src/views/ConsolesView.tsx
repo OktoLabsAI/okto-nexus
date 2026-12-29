@@ -48,6 +48,9 @@ export function ConsolesView({projects, open, onOpened, onMessage}: {
       <button className="btn btn-secondary ml-3" onClick={() => void load()}>Try again</button></p>}
     {data && !data.allowed && <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-900/30 dark:text-amber-100">
       Terminals open only on the machine where Nexus runs. Its administrator can allow other machines in the Server settings.</p>}
+    {data?.allowed && data.harnesses.filter(harness => harness.unconfirmed && items.some(item => item.harness === harness.id)).map(harness =>
+      <p key={harness.id} role="status" className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-900/30 dark:text-amber-100">
+        {harness.label} {harness.version} was not tested with this version of Nexus. Open one of its agents: this note goes away when the harness connects.</p>)}
     {!data && !error && <p className="text-sm text-surface-500">Loading…</p>}
     {data?.allowed && items.length === 0 && <div className="panel mx-auto mt-10 max-w-md p-8 text-center">
       <SquareTerminal className="mx-auto mb-3 text-surface-400" size={32} aria-hidden="true"/>

@@ -38,3 +38,11 @@ CREATE TABLE agent_console_turns (
     UNIQUE (agent_id, message_id)
 );
 CREATE INDEX idx_agent_console_turns ON agent_console_turns(state, agent_id, turn_id);
+
+-- Harness versions that connected on this machine.
+CREATE TABLE agent_console_versions (
+    harness TEXT NOT NULL,
+    version TEXT NOT NULL,
+    confirmed_at TEXT NOT NULL,
+    PRIMARY KEY (harness, version)
+);

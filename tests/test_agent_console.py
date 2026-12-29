@@ -275,6 +275,46 @@ def test_the_conversation_chosen_inside_the_harness_continues(setup):
     assert opened().json()["data"]["conversation"] == first
 
 
+def harness(client, name="claude_code"):
+    return next(row for row in client.get("/api/v1/consoles").json()["data"]["harnesses"] if row["id"] == name)
+
+
+def until(check):
+    deadline = time.monotonic() + 15
+    while not check():
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+
+@posix_only
+def test_an_untested_version_has_a_note_until_it_connects(setup, monkeypatch):
+    client, deps, project = setup
+    monkeypatch.setenv("DEMO_VERSION", "9.8.7")
+    create(client, project)
+    until(lambda: harness(client)["version"] == "9.8.7")
+    assert harness(client)["unconfirmed"] is True
+    client.post("/api/v1/consoles/code-reviewer/open", json={})
+    with stream(client) as ws:
+        read_until(ws, "READY")
+        assert harness(client)["unconfirmed"] is True  # It started, but it did not connect yet.
+        say(ws, f"change {uuid.uuid4()} {project}")
+        until(lambda: harness(client)["unconfirmed"] is False)
+    with deps.connection_factory.unit_of_work(write=False) as uow:
+        assert [tuple(row) for row in uow.connection.execute("SELECT harness, version FROM agent_console_versions")] == [
+            ("claude_code", "9.8.7")]
+
+
+@posix_only
+def test_a_tested_or_unknown_version_has_no_note(setup, tmp_path):
+    client, _deps, _project = setup
+    until(lambda: harness(client)["version"] == "2.1.358")
+    assert harness(client)["unconfirmed"] is False
+    program = tmp_path / "bin" / "claude"
+    program.write_text("#!/bin/sh\necho no number here\n", encoding="utf-8")  # An update replaces the program.
+    until(lambda: harness(client)["version"] is None)
+    assert harness(client)["unconfirmed"] is False
+
+
 def test_an_unusable_report_changes_nothing(tmp_path):
     reports = ReportedConversations(tmp_path / "consoles")
     assert reports.read("a") is None

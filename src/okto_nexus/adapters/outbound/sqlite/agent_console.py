@@ -94,6 +94,13 @@ class SqliteAgentConsoleRepository:
             "WHERE t.agent_id = ? AND t.message_id = ?", (agent_id, message_id)).fetchone()
         return tuple(row) if row is not None else None
 
+    def confirm_version(self, uow, *, harness, version, now):
+        uow.connection.execute("INSERT OR IGNORE INTO agent_console_versions (harness, version, confirmed_at) "
+                               "VALUES (?,?,?)", (harness, version, now))
+
+    def confirmed_versions(self, uow):
+        return {tuple(row) for row in uow.connection.execute("SELECT harness, version FROM agent_console_versions")}
+
     def drop_waiting_turns(self, uow, agent_id):
         uow.connection.execute("DELETE FROM agent_console_turns WHERE agent_id = ? AND state = 'waiting'", (agent_id,))
 

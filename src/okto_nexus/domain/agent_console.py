@@ -22,6 +22,9 @@ MIN_ROWS, MAX_ROWS = 5, 300
 
 #: Harnesses that accept a session identity chosen by the caller.
 HARNESS_LABELS = {"claude_code": "Claude Code", "pi": "Pi"}
+#: Versions that were used with this Nexus version. Another version also works
+#: when it connects once on this machine. Until then the page shows a note.
+TESTED_VERSIONS = {"claude_code": frozenset({"2.1.358"}), "pi": frozenset({"1.12.0"})}
 PERMISSION_MODES = {
     "claude_code": ("manual", "acceptEdits", "plan", "auto"),
     "pi": (),

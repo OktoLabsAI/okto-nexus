@@ -121,6 +121,7 @@ class AgentConsoleAnswers:
             output, code = await self._turns.run(command=launch.command, directory=launch.directory, prompt=prompt,
                                                  environment=launch.environment)
             text = turn_answer(launch.harness, output, code)
+            await self._console.confirm(launch.harness)
             await self._finish(turn, "answered", None if is_no_reply(text) else text)
         except asyncio.CancelledError:
             if self._loop is None:

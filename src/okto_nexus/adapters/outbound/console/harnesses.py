@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
+import subprocess
 from pathlib import Path
 
 _COMMANDS = {"claude_code": "claude", "pi": "pi"}
@@ -11,6 +13,8 @@ _COMMANDS = {"claude_code": "claude", "pi": "pi"}
 #: has a shorter PATH than the person's shell.
 _FOLDERS = ("~/.local/bin", "~/.claude/local", "~/.pi/agent/bin", "/opt/homebrew/bin",
             "/usr/local/bin", "~/.npm-global/bin", "~/.bun/bin")
+_VERSION_SECONDS = 10
+_VERSION = re.compile(r"\d+(?:\.\d+)+(?:-[0-9A-Za-z.-]+)?")
 #: Identity of a harness session that may have started this Server. A child
 #: that inherits it believes that it runs inside that other session.
 _INHERITED = frozenset({
@@ -40,8 +44,29 @@ def terminal_environment(environment=None) -> dict[str, str]:
 
 
 class InstalledHarnesses:
+    def __init__(self) -> None:
+        self._versions: dict[str, tuple[object, str | None]] = {}
+
     def executable(self, harness: str) -> str | None:
         return shutil.which(_COMMANDS[harness], path=search_path()) if harness in _COMMANDS else None
+
+    def version(self, harness: str) -> str | None:
+        """What the installed program prints. It runs again only after an update."""
+        program = self.executable(harness)
+        if program is None:
+            return None
+        try:
+            real = os.path.realpath(program)
+            state = os.stat(real)
+            installed = (real, state.st_mtime_ns, state.st_size)
+            if harness not in self._versions or self._versions[harness][0] != installed:
+                output = subprocess.run([program, "--version"], capture_output=True, timeout=_VERSION_SECONDS,
+                                        stdin=subprocess.DEVNULL, env=terminal_environment(), check=False).stdout
+                found = _VERSION.search(output[:1024].decode("utf-8", "replace"))
+                self._versions[harness] = (installed, found.group() if found else None)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return self._versions[harness][1]
 
     def extension(self, harness: str) -> str | None:
         return str(Path(__file__).with_name("pi_console.ts")) if harness == "pi" else None

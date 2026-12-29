@@ -2,7 +2,7 @@
 // for the API and is never shown to the person.
 import {call} from './api';
 
-export interface ConsoleHarness {id: string; label: string; available: boolean; permission_modes: string[]}
+export interface ConsoleHarness {id: string; label: string; available: boolean; version: string | null; unconfirmed: boolean; permission_modes: string[]}
 export interface ConsoleConversation {id: string; created_at: string; last_opened_at: string}
 export interface ConsoleAgent {
   agent_id: string; name: string; active: boolean; color: string | null;

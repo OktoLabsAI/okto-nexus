@@ -7,6 +7,8 @@ resume an unknown conversation and answers one request with ``--print``.
 HARNESS = r'''#!{python}
 import json, os, pathlib, signal, sys, time
 args = sys.argv[1:]
+if args == ["--version"]:
+    print(os.environ.get("DEMO_VERSION", "2.1.358") + " (Claude Code)"); sys.exit(0)
 root = pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"], "projects", "demo")
 if args[0] == "--print":
     args = args[3:]

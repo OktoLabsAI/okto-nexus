@@ -12,6 +12,7 @@ from ..domain.agent_console import (
     HARNESS_LABELS,
     MAX_TURNS_PER_WINDOW,
     PERMISSION_MODES,
+    TESTED_VERSIONS,
     TURN_WINDOW_SECONDS,
     ConsoleProfile,
     agent_id_from_name,
@@ -26,7 +27,15 @@ from ..domain.base import iso_plus
 from ..domain.ids import resolve_realpath, resolve_workspace_id
 from ..errors import ErrorCode, OktoNexusError
 from .agent_console_keys import ConsoleKeys
-from .ports import AgentConsoleRepository, Clock, ConsoleReports, ConsoleTerminals, HarnessLocator
+from .ports import (
+    AgentConsoleRepository,
+    Clock,
+    ConsoleReports,
+    ConsoleTerminals,
+    HarnessLocator,
+)
+
+_CHECK_SECONDS = 1.0
 
 
 @dataclass(frozen=True)
@@ -57,12 +66,48 @@ class AgentConsoleService:
         self._free = lambda: None
         self._opening: dict[str, asyncio.Lock] = {}
         self._turns: dict[str, asyncio.Task] = {}
+        self._versions: dict[str, str | None] = {}
+        self._lookup: asyncio.Task | None = None
+        self._checks: set[asyncio.Task] = set()
 
     # -- configuration ---------------------------------------------------
+
+    def look_up_versions(self) -> None:
+        """Ask the harnesses without a wait. The next list has the result."""
+        def read():
+            self._versions = {harness: self._harnesses.version(harness) for harness in HARNESS_LABELS}
+
+        if self._lookup is None or self._lookup.done():
+            self._lookup = asyncio.create_task(asyncio.to_thread(read), name="agent-console-versions")
+
+    def _unconfirmed(self, harness: str, version: str | None) -> bool:
+        if version is None or version in TESTED_VERSIONS[harness]:
+            return False
+        with self._factory.unit_of_work(write=False) as uow:
+            return (harness, version) not in self._repository.confirmed_versions(uow)
+
+    async def confirm(self, harness: str) -> None:
+        """This version did its work here, so the page needs no note about it."""
+        def write():
+            version = self._harnesses.version(harness)
+            if self._unconfirmed(harness, version):
+                with self._factory.unit_of_work() as uow:
+                    self._repository.confirm_version(uow, harness=harness, version=version, now=self._clock.now_iso())
+
+        await asyncio.to_thread(write)
+
+    async def _confirm_terminal(self, launch: ConsoleLaunch) -> None:
+        """A harness that reports its conversation accepted what Nexus gave it."""
+        while self._terminals.current(launch.agent_id) == launch.native_session_id:
+            if self._reports.read(launch.agent_id) is not None:
+                return await self.confirm(launch.harness)
+            await asyncio.sleep(_CHECK_SECONDS)
 
     def harnesses(self) -> list[dict[str, Any]]:
         return [{"id": harness, "label": label,
                  "available": self._harnesses.executable(harness) is not None,
+                 "version": self._versions.get(harness),
+                 "unconfirmed": self._unconfirmed(harness, self._versions.get(harness)),
                  "permission_modes": list(PERMISSION_MODES[harness])}
                 for harness, label in HARNESS_LABELS.items()]
 
@@ -229,6 +274,9 @@ class AgentConsoleService:
             except BaseException:
                 self._keys.revoke(launch.key)
                 raise
+            check = asyncio.create_task(self._confirm_terminal(launch), name="agent-console-check")
+            self._checks.add(check)
+            check.add_done_callback(self._checks.discard)
             return launch.native_session_id
 
     async def close(self, agent_id: str) -> bool:
@@ -266,4 +314,7 @@ class AgentConsoleService:
         return self._terminals.attach(agent_id)
 
     async def shutdown(self) -> None:
+        for task in self._checks:
+            task.cancel()
+        await asyncio.gather(*self._checks, *([self._lookup] if self._lookup else []), return_exceptions=True)
         await self._terminals.shutdown()

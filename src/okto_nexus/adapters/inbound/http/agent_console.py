@@ -135,6 +135,7 @@ def build_router() -> APIRouter:
             _require_operator()
             allowed = await _allowed(request)
             service = request.app.state.agent_console
+            service.look_up_versions()
             items = await anyio.to_thread.run_sync(service.describe)
             harnesses = await anyio.to_thread.run_sync(service.harnesses)
         except OktoNexusError as error:
