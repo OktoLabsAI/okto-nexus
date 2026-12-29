@@ -1,10 +1,13 @@
-import {useCallback, useEffect, useMemo, useRef, useState, type FormEvent} from 'react';
-import {MessagesSquare, SendHorizontal, SquareTerminal} from 'lucide-react';
+import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent} from 'react';
+import {ArrowRight, MessagesSquare, SendHorizontal, SquareTerminal} from 'lucide-react';
 import {api, type AgentRow, type ConversationPeer, type MessageRow} from '../api';
 import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
 import {agentActivity, conversationLabel} from '../agentConsolePresentation';
-import {chatStatus, contactList, otherParty, type Contact} from '../chatPresentation';
+import {identities, type AgentIdentity} from '../agentIdentity';
+import {chatStatus, contactList, continues, otherRecipients, type Contact} from '../chatPresentation';
+import {AgentAvatar, HarnessTag} from '../components/AgentAvatar';
 import {Markdown} from '../components/Markdown';
+import {agentColor} from '../graph/agentColor';
 import {mcpActivity} from '../mcpConnection';
 
 const PAGE = 30;
@@ -35,6 +38,7 @@ export function ChatView({selected, onSelect, liveTick, onOpenTerminal, onAgents
     return () => {window.clearInterval(timer); request.current++;};
   }, [load]);
   const contacts = useMemo(() => contactList(consoles?.items ?? [], agents ?? [], peers), [consoles, agents, peers]);
+  const who = useMemo(() => identities(agents ?? [], consoles?.items), [consoles, agents]);
   const current = contacts.find(item => item.id === selected) ?? contacts[0];
   if (!agents && !error) return <p className="p-6 text-sm text-surface-500">Loading…</p>;
   if (!current) return <div className="p-6" data-testid="chat-view">
@@ -50,18 +54,18 @@ export function ChatView({selected, onSelect, liveTick, onOpenTerminal, onAgents
         const state = status(item);
         return <button key={item.id} type="button" aria-current={item.id === current.id ? 'true' : undefined} onClick={() => onSelect(item.id)}
           className={`flex min-w-40 items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${item.id === current.id ? 'bg-accent-50 dark:bg-accent-900/40' : 'hover:bg-surface-100 dark:hover:bg-surface-800'}`}>
-          <span className={`h-2 w-2 shrink-0 rounded-full ${state.live ? 'bg-emerald-500' : 'bg-surface-300 dark:bg-surface-600'}`}/>
+          <AgentAvatar agent={item.identity} size={36} badge live={state.live} className="mr-1"/>
           <span className="min-w-0"><span className="block truncate font-medium">{item.name}</span>
             <span className="block truncate text-xs text-surface-500">{item.lastAt ? conversationLabel(item.lastAt) : state.text}</span></span></button>;
       })}</nav>
-    <Thread key={current.id} contact={current} name={id => contacts.find(item => item.id === id)?.name ?? id} allowed={!!consoles?.allowed} liveTick={liveTick} onChanged={load} onOpenTerminal={onOpenTerminal}/>
+    <Thread key={current.id} contact={current} who={who} allowed={!!consoles?.allowed} liveTick={liveTick} onChanged={load} onOpenTerminal={onOpenTerminal}/>
   </div>;
 }
 
 const status = (contact: Contact) => contact.console ? agentActivity(contact.console) : mcpActivity(contact.agent);
 
-function Thread({contact, name, allowed, liveTick, onChanged, onOpenTerminal}: {
-  contact: Contact; name: (agentId: string) => string; allowed: boolean; liveTick: number; onChanged: () => Promise<unknown>; onOpenTerminal: (agentId: string) => void;
+function Thread({contact, who, allowed, liveTick, onChanged, onOpenTerminal}: {
+  contact: Contact; who: (agentId: string) => AgentIdentity; allowed: boolean; liveTick: number; onChanged: () => Promise<unknown>; onOpenTerminal: (agentId: string) => void;
 }) {
   const [messages, setMessages] = useState<MessageRow[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -113,21 +117,16 @@ function Thread({contact, name, allowed, liveTick, onChanged, onOpenTerminal}: {
   const waiting = chatStatus(contact, messages ?? []);
   return <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={`Conversation with ${contact.name}`}>
     <header className="flex items-center gap-3 border-b border-surface-200 px-4 py-2.5 dark:border-surface-700">
-      <div className="mr-auto min-w-0"><h1 className="truncate font-semibold">{contact.name}</h1><p className="truncate text-xs text-surface-500">{state.text}</p></div>
+      <AgentAvatar agent={contact.identity} size={40} working={!!own?.answering}/>
+      <div className="mr-auto min-w-0"><h1 className="truncate font-semibold">{contact.name}</h1>
+        <p className="flex min-w-0"><HarnessTag identity={contact.identity} always><span className="truncate">{contact.identity.harness.label ? '· ' : ''}{state.text}</span></HarnessTag></p></div>
       {own && <button className="btn btn-secondary" disabled={!allowed || !own.active} onClick={() => onOpenTerminal(contact.id)}><SquareTerminal size={15}/>Open terminal</button>}
     </header>
     <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4" role="log" aria-label="Messages">
       {messages && total > messages.length && <p className="text-center"><button className="btn btn-secondary" onClick={() => setSize(value => value + PAGE * 2)}>Show earlier messages</button></p>}
       {messages?.length === 0 && <p className="pt-10 text-center text-sm text-surface-500">Write the first message to {contact.name}.</p>}
-      {messages?.map(message => {
-        const mine = message.from_agent_id === 'operator', party = otherParty(contact, message, name);
-        return <article key={message.message_id} className={`flex ${mine ? 'justify-end' : ''}`}>
-          <div className={`max-w-[85%] rounded-2xl px-4 py-2 text-sm md:max-w-[70%] ${mine ? 'bg-accent-50 dark:bg-accent-900/40' : party ? 'border border-surface-200 dark:border-surface-700' : 'bg-surface-100 dark:bg-surface-800'}`}>
-            {party && <p className="mb-1 text-xs font-medium text-surface-500">{party}</p>}
-            {mine ? <p className="whitespace-pre-wrap break-words">{message.body ?? message.preview}</p> : <Markdown text={message.body ?? message.preview}/>}
-            <p className="mt-1 text-[11px] text-surface-500">{conversationLabel(message.created_at)}</p></div></article>;
-      })}
-      {waiting && <p role="status" className="text-sm text-surface-500">{waiting}</p>}
+      {messages?.map((message, index) => <Message key={message.message_id} message={message} contact={contact} who={who} follows={continues(messages[index - 1], message)}/>)}
+      {waiting && <p role="status" className="flex items-center gap-3 text-sm text-surface-500">{own?.answering && <AgentAvatar agent={contact.identity} size={32} working/>}{waiting}</p>}
       <div ref={end}/>
     </div>
     <div className="border-t border-surface-200 p-3 dark:border-surface-700">
@@ -147,6 +146,27 @@ function Thread({contact, name, allowed, liveTick, onChanged, onOpenTerminal}: {
       </form>}
     </div>
   </section>;
+}
+
+/** The person is on the right. Every agent is on the left with its own face and harness. */
+function Message({message, contact, who, follows}: {message: MessageRow; contact: Contact; who: (agentId: string) => AgentIdentity; follows: boolean}) {
+  const text = message.body ?? message.preview, time = <p className="mt-1 text-[11px] text-surface-500 dark:text-surface-400">{conversationLabel(message.created_at)}</p>;
+  if (message.from_agent_id === 'operator') return <article className="flex justify-end">
+    <div className="max-w-[85%] rounded-2xl bg-accent-50 px-4 py-2 text-sm dark:bg-accent-900/40 md:max-w-[70%]"><p className="whitespace-pre-wrap break-words">{text}</p>{time}</div></article>;
+  const sender = who(message.from_agent_id), visitor = sender.id !== contact.id, to = otherRecipients(contact, message);
+  return <article className={`flex gap-3 ${follows ? '!mt-1.5' : ''}`} data-sender={sender.id}>
+    <div className="w-8 shrink-0">{!follows && <AgentAvatar agent={sender} size={32}/>}</div>
+    <div className="min-w-0 max-w-[85%] md:max-w-[70%]">
+      {!follows && <p className="mb-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs"><span className="font-semibold">{sender.name}</span><HarnessTag identity={sender}/>
+        {to && <><ArrowRight size={12} className="text-surface-400" aria-label="to"/><Recipients ids={to} who={who}/></>}</p>}
+      <div className={`w-fit max-w-full rounded-2xl rounded-tl-md px-4 py-2 text-sm ${visitor ? 'agent-visit' : to ? 'border border-surface-200 dark:border-surface-700' : 'bg-surface-100 dark:bg-surface-800'}`}
+        style={visitor ? {'--agent': agentColor(sender.id, sender.color)} as CSSProperties : undefined}><Markdown text={text}/>{time}</div></div></article>;
+}
+
+function Recipients({ids, who}: {ids: string[]; who: (agentId: string) => AgentIdentity}) {
+  if (ids.length === 0) return <span className="text-surface-500">Not delivered</span>;
+  if (ids.length > 2) return <span className="text-surface-500">{ids.length} agents</span>;
+  return <>{ids.map(who).map(item => <span key={item.id} className="inline-flex items-center gap-1 font-medium"><AgentAvatar agent={item} size={18}/>{item.name}</span>)}</>;
 }
 
 function Silent({agent, allowed, onChanged}: {agent: ConsoleAgent; allowed: boolean; onChanged: () => Promise<unknown>}) {

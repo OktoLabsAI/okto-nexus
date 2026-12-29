@@ -11,29 +11,9 @@ import {
   autoColor,
   gradientFor,
   isHexColor,
+  PALETTE,
   textColorFor,
 } from "../graph/agentColor";
-
-// A curated palette (Tailwind-500 family) for quick picks. The operator can
-// still type any valid hex, or reset to auto.
-const PALETTE = [
-  "#ef4444",
-  "#f97316",
-  "#f59e0b",
-  "#eab308",
-  "#22c55e",
-  "#10b981",
-  "#14b8a6",
-  "#06b6d4",
-  "#0ea5e9",
-  "#3b82f6",
-  "#6366f1",
-  "#8b5cf6",
-  "#a855f7",
-  "#ec4899",
-  "#f43f5e",
-  "#64748b",
-];
 
 export function ColorPicker({
   value,

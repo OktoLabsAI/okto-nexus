@@ -27,6 +27,7 @@ import {
 } from "../graph/agentActivity";
 import { actionLabel, relativeTime } from "../graph/lastAction";
 import { agentColor, gradientFor, textColorFor } from "../graph/agentColor";
+import { AgentAvatar } from "../components/AgentAvatar";
 import {
   ArrowLeftRight,
   Ban,
@@ -416,6 +417,8 @@ export function GraphView({
             label.style.width = `${Math.max(0, width)}px`;
             label.style.top = `calc(50% + ${radius + 5}px)`;
           }
+          const face = el.querySelector<HTMLElement>('[data-agent-face]');
+          if (face) face.style.transform = `translate(-50%, -50%) scale(${visualDiameter * 1.6 / 64})`;
           const outline = simpleOutlineRefs.current.get(id);
           if (outline) {
             outline.style.width = `${visualDiameter}px`;
@@ -548,6 +551,8 @@ export function GraphView({
                       >
                         {node.agent_id}
                       </span>
+                      {node.agent_id !== "operator" && <span className="ml-auto grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/85 dark:bg-surface-900/85">
+                        <AgentAvatar agent={{ id: node.agent_id, color: node.color, avatar: node.avatar }} size={30} /></span>}
                     </div>
                     {node.role && (
                       <div
@@ -654,6 +659,9 @@ export function GraphView({
                     focus-visible:ring-offset-2 focus-visible:ring-offset-surface-50
                     dark:focus-visible:ring-offset-surface-950"
                 >
+                  {/* The head of the avatar is as large as the node below it. */}
+                  {node.agent_id !== "operator" && <span data-agent-face aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2">
+                    <AgentAvatar agent={{ id: node.agent_id, color: node.color, avatar: node.avatar }} size={64} /></span>}
                   <span
                     data-agent-label
                     aria-hidden="true"

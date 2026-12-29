@@ -1,15 +1,18 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {MessageSquare, Pencil, Plug, Plus, SquareTerminal, Trash2} from 'lucide-react';
+import {agentIdentity, consoleIdentity} from '../agentIdentity';
 import {api, type AgentRow} from '../api';
 import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
 import {agentActivity, folderName} from '../agentConsolePresentation';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from '../components/AgentActionModal';
+import {AgentAvatar, HarnessTag} from '../components/AgentAvatar';
 import {AgentConsole} from '../components/AgentConsole';
 import {AgentDefinitionForm} from '../components/AgentDefinitionForm';
+import {AgentIdentityForm} from '../components/AgentIdentityForm';
 import {ConnectHarness} from '../components/ConnectHarness';
 import {mcpActivity} from '../mcpConnection';
 
-type Panel = {kind: 'connect'} | {kind: 'form'; agent: ConsoleAgent | null} | {kind: 'console' | 'remove'; agentId: string} | null;
+type Panel = {kind: 'connect'} | {kind: 'form'; agent: ConsoleAgent | null} | {kind: 'identity'; agent: AgentRow} | {kind: 'console' | 'remove'; agentId: string} | null;
 
 /** Agents that work in this machine's harnesses and keep their conversations there. */
 export function ConsolesView({projects, open, onOpened, onMessage}: {
@@ -36,7 +39,7 @@ export function ConsolesView({projects, open, onOpened, onMessage}: {
     return () => {window.clearInterval(timer); request.current++;};
   }, [load]);
   const active = panel && 'agentId' in panel ? data?.items.find(item => item.agent_id === panel.agentId) : undefined;
-  const items = data?.items ?? [];
+  const items = data?.items ?? [], everyone = [...items, ...connected];
   return <div className="h-full overflow-y-auto p-4 md:p-6" data-testid="consoles-view">
     <header className="mb-5 flex flex-wrap items-center gap-3">
       <div className="mr-auto"><h1 className="font-display text-lg font-semibold">Agents</h1>
@@ -53,19 +56,21 @@ export function ConsolesView({projects, open, onOpened, onMessage}: {
         {harness.label} {harness.version} was not tested with this version of Nexus. Open one of its agents: this note goes away when the harness connects.</p>)}
     {!data && !error && <p className="text-sm text-surface-500">Loading…</p>}
     {data?.allowed && items.length === 0 && <div className="panel mx-auto mt-10 max-w-md p-8 text-center">
-      <SquareTerminal className="mx-auto mb-3 text-surface-400" size={32} aria-hidden="true"/>
+      <div className="mb-3 flex justify-center gap-2" aria-hidden="true"><AgentAvatar agent={{id: 'a', color: '#0ea5e9', avatar: 'face:hub'}} size={44}/>
+        <AgentAvatar agent={{id: 'b', color: '#8b5cf6', avatar: 'face:okto'}} size={56}/><AgentAvatar agent={{id: 'c', color: '#f97316', avatar: 'face:visor'}} size={44}/></div>
       <h2 className="font-semibold">Create your first agent</h2>
       <p className="mb-5 mt-1 text-sm text-surface-500">Choose a harness and a project folder. You work with it in its own terminal.</p>
       <button className="btn btn-primary" onClick={() => setPanel({kind: 'form', agent: null})}><Plus size={15}/>New agent</button></div>}
     <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map(agent => {
-      const activity = agentActivity(agent);
+      const activity = agentActivity(agent), identity = consoleIdentity(agent);
       return <li key={agent.agent_id} className="panel flex flex-col p-4">
-        <div className="flex items-start gap-2">
-          <div className="mr-auto min-w-0"><h2 className="truncate font-semibold">{agent.name}</h2>
-            <p className="truncate text-sm text-surface-500" title={agent.project}>{agent.harness_label} · {folderName(agent.project)}</p></div>
-          {data?.allowed && <><button className="rounded-lg p-2 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-700" aria-label={`Edit ${agent.name}`} title="Edit"
+        <div className="flex items-start gap-1.5">
+          <AgentAvatar agent={identity} size={48} working={agent.answering} className={`mr-1.5 ${agent.active ? '' : 'opacity-50 grayscale'}`}/>
+          <div className="mr-auto min-w-0 self-center"><h2 className="truncate font-semibold">{agent.name}</h2>
+            <p className="flex min-w-0" title={agent.project}><HarnessTag identity={identity} always><span className="truncate">· {folderName(agent.project)}</span></HarnessTag></p></div>
+          {data?.allowed && <><button className="rounded-lg p-1.5 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-700" aria-label={`Edit ${agent.name}`} title="Edit"
             onClick={() => setPanel({kind: 'form', agent})}><Pencil size={15}/></button>
-          <button className="rounded-lg p-2 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-700" aria-label={`Delete ${agent.name}`} title="Delete"
+          <button className="rounded-lg p-1.5 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-700" aria-label={`Delete ${agent.name}`} title="Delete"
             onClick={() => setPanel({kind: 'remove', agentId: agent.agent_id})}><Trash2 size={15}/></button></>}
         </div>
         <div className="mt-4 flex items-center gap-2">
@@ -79,15 +84,19 @@ export function ConsolesView({projects, open, onOpened, onMessage}: {
     {connected.length > 0 && <section className="mt-8"><h2 className="font-semibold">Connected harnesses</h2>
       <p className="mb-3 text-sm text-surface-500">They run in your own terminals and use Nexus to exchange messages.</p>
       <ul className="panel divide-y divide-surface-200 dark:divide-surface-700">{connected.map(agent => {
-        const activity = mcpActivity(agent), name = String(agent.metadata?.display_name || agent.agent_id);
+        const activity = mcpActivity(agent), identity = agentIdentity(agent);
         return <li key={agent.agent_id} className="flex items-center gap-3 px-4 py-3">
-          <span className={`h-2 w-2 shrink-0 rounded-full ${activity.live ? 'bg-emerald-500' : 'bg-surface-300 dark:bg-surface-600'}`}/>
-          <div className="mr-auto min-w-0"><p className="truncate text-sm font-medium">{name}</p><p className="text-xs text-surface-500">{agent.mcp?.client ? `${agent.mcp.client} · ` : ''}{activity.text}</p></div>
+          <AgentAvatar agent={identity} size={40} live={activity.live}/>
+          <div className="mr-auto min-w-0"><p className="truncate text-sm font-medium">{identity.name}</p>
+            <p className="flex min-w-0"><HarnessTag identity={identity} always><span className="truncate">{identity.harness.label ? '· ' : ''}{activity.text}</span></HarnessTag></p></div>
+          <button className="rounded-lg p-2 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-700" aria-label={`Edit ${identity.name}`} title="Edit"
+            onClick={() => setPanel({kind: 'identity', agent})}><Pencil size={15}/></button>
           <button className="btn btn-secondary" onClick={() => onMessage(agent.agent_id)}><MessageSquare size={15}/>Message</button></li>;})}</ul></section>}
-    {panel?.kind === 'connect' && <ConnectHarness onClose={() => {setPanel(null); void load();}} onChanged={load}/>}
-    {panel?.kind === 'form' && data && <AgentDefinitionForm agent={panel.agent} harnesses={data.harnesses}
+    {panel?.kind === 'connect' && <ConnectHarness others={everyone} onClose={() => {setPanel(null); void load();}} onChanged={load}/>}
+    {panel?.kind === 'form' && data && <AgentDefinitionForm agent={panel.agent} others={everyone} harnesses={data.harnesses}
       projects={[...new Set([...items.map(item => item.project), ...projects])]} onClose={() => setPanel(null)}
       onSaved={agentId => {const created = !panel.agent; void load().then(() => setPanel(created ? {kind: 'console', agentId} : null));}}/>}
+    {panel?.kind === 'identity' && <AgentIdentityForm agent={panel.agent} onClose={() => setPanel(null)} onSaved={() => {setPanel(null); void load();}}/>}
     {panel?.kind === 'console' && active && <AgentConsole agent={active} onClose={() => setPanel(null)} onChanged={() => void load()}/>}
     {panel?.kind === 'remove' && active && <RemoveAgent agent={active} onClose={() => setPanel(null)} onRemoved={() => {setPanel(null); void load();}}/>}
   </div>;

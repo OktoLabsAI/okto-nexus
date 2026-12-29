@@ -246,6 +246,9 @@ async def _read(request: Request, fn):
 # auto-by-identity). Validated declaratively so a malformed value is a 422
 # before anything persists; null passes (the reset-to-auto sentinel).
 _COLOR_PATTERN = r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+# Migration 195: the dashboard owns the drawings and shows its own face for a
+# name that it does not know, so only the form is checked here.
+_AVATAR_PATTERN = r"^(?:face|symbol):[a-z]{1,20}$"
 
 
 class CreateAgentBody(BaseModel):
@@ -259,6 +262,7 @@ class CreateAgentBody(BaseModel):
     permissions: dict[str, Any] | None = None
     # Display color (migration 024): null = auto-by-identity.
     color: str | None = Field(default=None, pattern=_COLOR_PATTERN)
+    avatar: str | None = Field(default=None, pattern=_AVATAR_PATTERN)
 
 
 class UpdateAgentBody(BaseModel):
@@ -276,6 +280,7 @@ class UpdateAgentBody(BaseModel):
     # Display color (migration 024): full-overwrite when present in the
     # payload (explicit null resets to auto-by-identity).
     color: str | None = Field(default=None, pattern=_COLOR_PATTERN)
+    avatar: str | None = Field(default=None, pattern=_AVATAR_PATTERN)
 
 
 class PresetBody(BaseModel):
@@ -1761,7 +1766,7 @@ def build_router() -> APIRouter:
                 deps, uow, preset_id=body.preset_id, permissions=body.permissions)
             return create_agent_in_uow(deps, uow, auth, agent_id=body.agent_id,
                 role=body.role, capabilities=body.capabilities, metadata=body.metadata,
-                color=body.color, permissions=flags, preset_id=preset_id)
+                color=body.color, avatar=body.avatar, permissions=flags, preset_id=preset_id)
 
         try:
             _require_operator()
@@ -1783,6 +1788,7 @@ def build_router() -> APIRouter:
                 "preset_id": agent.preset_id,
                 "permissions": agent.permissions,
                 "color": agent.color,
+                "avatar": body.avatar,
                 "api_key": plaintext,
             }
         )
@@ -1796,7 +1802,8 @@ def build_router() -> APIRouter:
             from ....application.agent_connection_status import agent_connection_statuses, connection_presence
             from ....adapters.outbound.sqlite.delivery_failures import blocked_agents
             statuses, blocked = agent_connection_statuses(uow, deps.clock.now_iso()), blocked_agents(uow.connection)
-            return [_public_agent(agent) | {'connection': statuses.get(agent.agent_id),
+            harnesses, avatars = request.app.state.agent_console.harness_names(uow), deps.repos.agents.avatars(uow)
+            return [_public_agent(agent, avatars.get(agent.agent_id)) | {'harness': harnesses.get(agent.agent_id), 'connection': statuses.get(agent.agent_id),
                     'runtime_blocked': blocked.get(agent.agent_id),
                     'mcp': contacts.get(agent.agent_id),
                     'presence': connection_presence(statuses.get(agent.agent_id), is_active=agent.is_active)}
@@ -1814,7 +1821,7 @@ def build_router() -> APIRouter:
                 return None
             from ....adapters.outbound.sqlite.delivery_failures import blocked_agents
             connection = agent_connection_statuses(uow, deps.clock.now_iso()).get(agent_id)
-            return _public_agent(agent) | {'connection': connection,
+            return _public_agent(agent, deps.repos.agents.avatars(uow).get(agent_id)) | {'connection': connection,
                 'runtime_blocked': blocked_agents(uow.connection).get(agent_id),
                 'presence': connection_presence(connection, is_active=agent.is_active)}
         result = await _read(request, _get)
@@ -1837,7 +1844,7 @@ def build_router() -> APIRouter:
             from ....application.agent_guard_carry import agent_edit
             with agent_edit(uow, agent_id) as edit:
                 _apply(uow, agents, existing)
-            return agents.get(uow, agent_id), edit.sessions_contained
+            return agents.get(uow, agent_id), agents.avatars(uow).get(agent_id), edit.sessions_contained
 
         def _apply(uow, agents, existing):
             capabilities = _normalise_capabilities(body.capabilities)
@@ -1911,6 +1918,8 @@ def build_router() -> APIRouter:
             # already validated by the request model.
             if "color" in sent:
                 agents.set_color(uow, agent_id=agent_id, color=body.color)
+            if "avatar" in sent:
+                agents.set_avatar(uow, agent_id=agent_id, avatar=body.avatar)
 
         try:
             _require_operator()
@@ -1919,12 +1928,12 @@ def build_router() -> APIRouter:
             return _map_error(exc)
         if updated is None:
             return _err(404, "NOT_FOUND", "agent not found")
-        agent, contained = updated
+        agent, avatar, contained = updated
         if not agent.is_active:
             await request.app.state.agent_console.close(agent_id)
         # An authority change ends the open sessions at their next lease
         # renewal. Say so now instead of only in the log (#101).
-        return _ok(_public_agent(agent) | {"sessions_contained": contained})
+        return _ok(_public_agent(agent, avatar) | {"sessions_contained": contained})
 
     @router.post("/agents/{agent_id}/regenerate-key")
     async def regenerate_key(request: Request, agent_id: str) -> JSONResponse:
@@ -3764,7 +3773,7 @@ def build_router() -> APIRouter:
     return router
 
 
-def _public_agent(agent) -> dict[str, Any]:
+def _public_agent(agent, avatar: str | None) -> dict[str, Any]:
     """The agent shape every non-issuing surface returns: NEVER the key.
 
     This is the OPERATOR dashboard surface, so it carries ``comm_scope``
@@ -3785,4 +3794,5 @@ def _public_agent(agent) -> dict[str, Any]:
         "tags": agent.tags,
         "comm_scope": agent.comm_scope,
         "color": agent.color,
+        "avatar": avatar,
     }

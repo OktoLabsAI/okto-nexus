@@ -7,6 +7,8 @@ import '@xterm/xterm/css/xterm.css';
 import './AgentConsole.css';
 import {ApiError} from '../api';
 import {agentConsoleApi, type ConsoleAgent} from '../agentConsoleApi';
+import {consoleIdentity} from '../agentIdentity';
+import {AgentAvatar, HarnessIcon} from './AgentAvatar';
 import {conversationLabel, endedMessage, folderName, newLineSequence, streamClosed} from '../agentConsolePresentation';
 
 const RECONNECT_MS = [500, 1000, 2000, 4000, 8000];
@@ -115,12 +117,14 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
   const end = () => {agentConsoleApi.end(agent.agent_id).catch(error => setNotice((error as Error).message));};
   // The current conversation appears in the history only after its first message.
   const earlier = agent.conversations.filter(item => item.id !== current);
+  const identity = consoleIdentity(agent);
   return createPortal(<div className="agent-console-overlay">
     <section role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid="agent-console"
       className={`agent-console ${expanded ? 'agent-console-expanded' : ''}`}>
       <header>
+        <AgentAvatar agent={identity} size={28}/>
         <h2 id={titleId}>{agent.name}</h2>
-        <p title={agent.project}>{agent.harness_label} · {folderName(agent.project)}</p>
+        <p title={agent.project}><HarnessIcon harness={identity.harness} size={13}/>{agent.harness_label} · {folderName(agent.project)}</p>
         {earlier.length > 0 && <select aria-label="Conversation" value="" onChange={event => show(event.target.value)}>
           <option value="" disabled>Earlier conversations</option>
           {earlier.map(item => <option key={item.id} value={item.id}>{conversationLabel(item.last_opened_at)}</option>)}

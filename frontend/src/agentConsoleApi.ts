@@ -5,7 +5,7 @@ import {call} from './api';
 export interface ConsoleHarness {id: string; label: string; available: boolean; version: string | null; unconfirmed: boolean; permission_modes: string[]}
 export interface ConsoleConversation {id: string; created_at: string; last_opened_at: string}
 export interface ConsoleAgent {
-  agent_id: string; name: string; active: boolean; color: string | null;
+  agent_id: string; name: string; active: boolean; color: string | null; avatar: string | null;
   harness: string; harness_label: string; project: string;
   model: string | null; instructions: string | null; permission_mode: string | null; thinking: string | null; answers_messages: boolean; nexus_tools: boolean;
   answering: boolean; waiting_messages: number; answers_paused: boolean;
@@ -17,6 +17,8 @@ export interface ConsoleList {allowed: boolean; harnesses: ConsoleHarness[]; ite
 export interface ConsoleDefinition {
   harness: string; project_root: string; model: string | null; instructions: string | null; permission_mode: string | null;
   thinking: string | null; answers_messages: boolean; nexus_tools: boolean;
+  // A field that is not sent does not change.
+  name?: string; color?: string | null; avatar?: string | null;
 }
 export interface ConsoleAnswer {state: 'waiting' | 'running' | 'answered' | 'failed' | 'skipped'; answer: string | null}
 
@@ -27,8 +29,8 @@ export const agentConsoleApi = {
   list: (signal?: AbortSignal) => call<ConsoleList>('/api/v1/consoles', {signal}),
   models: (harness: string, signal?: AbortSignal) =>
     call<ConsoleModels>(`/api/v1/consoles/harnesses/${encodeURIComponent(harness)}/models`, {signal}),
-  create: (name: string, definition: ConsoleDefinition) =>
-    send<{agent_id: string}>('/api/v1/consoles', 'POST', {name, ...definition}),
+  create: (definition: ConsoleDefinition & {name: string}) =>
+    send<{agent_id: string}>('/api/v1/consoles', 'POST', definition),
   save: (agentId: string, definition: ConsoleDefinition) =>
     send<{agent_id: string}>(path(agentId, 'profile'), 'PUT', definition),
   open: (agentId: string, conversation: string, columns: number, rows: number) =>

@@ -428,6 +428,14 @@ class AgentRepo(Protocol):
         """
         ...
 
+    def set_avatar(self, uow: UnitOfWork, *, agent_id: str, avatar: str | None) -> None:
+        """Overwrite the agent's face (migration 195); ``None`` = a face from the id."""
+        ...
+
+    def avatars(self, uow: UnitOfWork) -> dict[str, str]:
+        """The chosen faces by agent id."""
+        ...
+
 
 @runtime_checkable
 class TagCatalogRepo(Protocol):

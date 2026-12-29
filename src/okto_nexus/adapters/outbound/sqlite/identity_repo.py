@@ -303,6 +303,25 @@ class SqliteAgentRepo(_ClockBacked):
             raise _db_error("setting agent color", exc) from exc
         return cur.rowcount > 0
 
+    def set_avatar(self, uow: UnitOfWork, *, agent_id: str, avatar: str | None) -> None:
+        """Overwrite the face (``None`` = from the id). The agent must exist."""
+        try:
+            if avatar is None:
+                uow.connection.execute("DELETE FROM agent_avatars WHERE agent_id = ?", (agent_id,))
+            else:
+                uow.connection.execute(
+                    "INSERT INTO agent_avatars (agent_id, avatar) VALUES (?, ?) "
+                    "ON CONFLICT(agent_id) DO UPDATE SET avatar = excluded.avatar", (agent_id, avatar))
+        except sqlite3.Error as exc:
+            raise _db_error("setting agent avatar", exc) from exc
+
+    def avatars(self, uow: UnitOfWork) -> dict[str, str]:
+        """The chosen faces by agent id."""
+        try:
+            return dict(tuple(row) for row in uow.connection.execute("SELECT agent_id, avatar FROM agent_avatars"))
+        except sqlite3.Error as exc:
+            raise _db_error("reading agent avatars", exc) from exc
+
     def get_active_by_key_hash(
         self, uow: UnitOfWork, *, api_key_hash: str
     ) -> Agent | None:

@@ -1,7 +1,7 @@
 // How a harness that already runs in the person's own terminal joins Nexus.
 export type McpClient = 'claude' | 'pi' | 'other';
-export const MCP_CLIENTS: readonly {id: McpClient; label: string}[] = [
-  {id: 'claude', label: 'Claude Code'}, {id: 'pi', label: 'Pi'}, {id: 'other', label: 'Another client'},
+export const MCP_CLIENTS: readonly {id: McpClient; label: string; harness: 'claude_code' | 'pi' | null}[] = [
+  {id: 'claude', label: 'Claude Code', harness: 'claude_code'}, {id: 'pi', label: 'Pi', harness: 'pi'}, {id: 'other', label: 'Another client', harness: null},
 ];
 
 /** The key and the address come from this Server, so they need no other quoting. */

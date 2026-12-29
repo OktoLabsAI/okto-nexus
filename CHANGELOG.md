@@ -6,7 +6,7 @@ All notable changes to Okto Nexus are documented in this file.
 
 ### 0.4.0
 
-Migrations 192 to 194 add persistent agents. Core stays at 0.0.17 and Connector
+Migrations 192 to 195 add persistent agents and their look. Core stays at 0.0.17 and Connector
 at 0.0.16.
 
 Persistent agents
@@ -33,6 +33,10 @@ Dashboard
 - Reduce the menu to Agents, Conversations, Files and Advanced. Conversations is
   one chat with each agent, and it also shows the messages between agents. The
   graph, handoffs, statistics, history and administration are in Advanced.
+- Give each agent a color and a face from the Nexus mark, or a symbol for its
+  job, and let the operator change them and the name. Conversations, terminals,
+  the graph and the message history show the face and the icon of the harness.
+  A message from another agent has the color of its sender.
 - Add **Connect a running harness**: one command for the harness and a status
   that shows when it connected.
 - Remove the automatic welcome window and the automatic metrics question.

@@ -164,6 +164,8 @@ class ObservabilityService:
                     "capabilities": row.get("capabilities") or {},
                     "tags": row.get("tags") or {},
                     "color": row.get("color"),
+                    "avatar": row.get("avatar"),
+                    "name": (row.get("metadata") or {}).get("display_name"),
                     "is_active": bool(row.get("is_active", True)),
                     "has_key": bool(row.get("api_key_hash")),
                     "last_seen_at": row.get("last_seen_at"),

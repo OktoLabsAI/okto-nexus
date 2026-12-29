@@ -135,7 +135,7 @@ class AgentConsoleService:
 
     def describe(self) -> list[dict[str, Any]]:
         with self._factory.unit_of_work(write=False) as uow:
-            result = []
+            result, avatars = [], self._agents.avatars(uow)
             for profile, project in self._repository.profiles(uow):
                 agent = self._agents.get(uow, profile.agent_id)
                 if agent is None:
@@ -145,6 +145,7 @@ class AgentConsoleService:
                     "name": (agent.metadata or {}).get("display_name") or agent.agent_id,
                     "active": agent.is_active,
                     "color": agent.color,
+                    "avatar": avatars.get(agent.agent_id),
                     "harness_label": HARNESS_LABELS.get(profile.harness, profile.harness),
                     "project": project,
                     "conversations": [{"id": s.native_session_id, "created_at": s.created_at,
@@ -158,6 +159,10 @@ class AgentConsoleService:
                         answering=item["agent_id"] in self._turns, waiting_messages=waiting,
                         answers_paused=waiting > 0 and recent >= MAX_TURNS_PER_WINDOW)
         return result
+
+    def harness_names(self, uow) -> dict[str, str]:
+        """The harness of every persistent agent, for the lists that show all agents."""
+        return {profile.agent_id: profile.harness for profile, _ in self._repository.profiles(uow)}
 
     def answering_workspace(self, agent_id: str) -> str:
         with self._factory.unit_of_work(write=False) as uow:

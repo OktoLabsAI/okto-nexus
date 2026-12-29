@@ -44,7 +44,8 @@ import { parseStructuredMessage, StructuredMessage, type StructuredMessagePayloa
 import { handoffLabel } from "../handoffLabel";
 import { PageContainer } from "../components/PageContainer";
 import { workspaceDisplayName } from "../components/WorkspaceNames";
-import { agentColor } from "../graph/agentColor";
+import { AgentAvatar } from "../components/AgentAvatar";
+import { agentIdentity } from "../agentIdentity";
 import { isNewForOperator } from "../operatorUnread";
 import { placeMarkers, restartMarkers } from "../sessionRestarts";
 
@@ -559,7 +560,6 @@ function ChatTurn({
   const structured = entry.structured ?? parseStructuredMessage(entry.content);
   const identity = outgoing ? OPERATOR : entry.agentId;
   const profile = agents.find((agent) => agent.agent_id === identity);
-  const color = outgoing ? "#0284c7" : agentColor(identity, profile?.color);
   const audienceLabel = !outgoing
     ? "to You"
     : entry.audience === "broadcast"
@@ -574,13 +574,9 @@ function ChatTurn({
       data-testid={`meta-harness-turn-${entry.id.replaceAll(":", "-")}`}
     >
       {!outgoing && (
-        <div
-          className="mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-semibold text-white shadow-sm"
-          style={{ backgroundColor: color }}
-          title={identity}
-        >
-          {identity.slice(0, 2).toUpperCase()}
-        </div>
+        <span className="mt-1 shrink-0" title={identity}>
+          <AgentAvatar agent={profile ? agentIdentity(profile) : { id: identity }} size={32} badge />
+        </span>
       )}
       <div className={`min-w-0 max-w-[min(78%,760px)] ${outgoing ? "items-end" : "items-start"} flex flex-col`}>
         <div className="mb-1 flex flex-wrap items-center gap-1.5 px-1 text-[11px] text-surface-400 dark:text-surface-500">

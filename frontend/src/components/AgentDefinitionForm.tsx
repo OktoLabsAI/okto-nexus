@@ -2,16 +2,21 @@ import {useState, type FormEvent} from 'react';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from './AgentActionModal';
 import {agentConsoleApi, type ConsoleAgent, type ConsoleHarness} from '../agentConsoleApi';
 import {permissionLabel} from '../agentConsolePresentation';
+import {freshLook, type Look} from '../agentLook';
+import {harnessId} from '../harnessIdentity';
+import {HarnessIcon} from './AgentAvatar';
+import {AgentLookFields} from './AgentLookFields';
 import {ModelChoice} from './ModelChoice';
 
 const FIELD = 'mt-1 w-full rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-surface-600 dark:bg-surface-800';
 
 /** One form for everything that defines an agent. */
-export function AgentDefinitionForm({agent, harnesses, projects, onClose, onSaved}: {
-  agent: ConsoleAgent | null; harnesses: ConsoleHarness[]; projects: string[];
+export function AgentDefinitionForm({agent, others, harnesses, projects, onClose, onSaved}: {
+  agent: ConsoleAgent | null; others: Parameters<typeof freshLook>[0]; harnesses: ConsoleHarness[]; projects: string[];
   onClose: () => void; onSaved: (agentId: string) => void;
 }) {
   const [name, setName] = useState(agent?.name ?? '');
+  const [look, setLook] = useState<Look>(() => agent ? {color: agent.color, avatar: agent.avatar} : freshLook(others));
   const [harness, setHarness] = useState(agent?.harness ?? harnesses.find(item => item.available)?.id ?? harnesses[0]?.id ?? '');
   const [project, setProject] = useState(agent?.project ?? projects[0] ?? '');
   const [model, setModel] = useState(agent?.model ?? '');
@@ -27,23 +32,22 @@ export function AgentDefinitionForm({agent, harnesses, projects, onClose, onSave
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setBusy(true); setError(null);
-    const definition = {harness, project_root: project.trim(), model: model.trim() || null,
+    const definition = {name: name.trim(), ...look, harness, project_root: project.trim(), model: model.trim() || null,
       instructions: instructions.trim() || null, permission_mode: modes.includes(mode) ? mode : null, thinking: thinking || null,
       answers_messages: answers, nexus_tools: tools};
-    (agent ? agentConsoleApi.save(agent.agent_id, definition) : agentConsoleApi.create(name.trim(), definition))
+    (agent ? agentConsoleApi.save(agent.agent_id, definition) : agentConsoleApi.create(definition))
       .then(result => onSaved(result.agent_id))
       .catch(reason => {setError((reason as Error).message); setBusy(false);});
   };
   return <AgentActionModal title={agent ? `Edit ${agent.name}` : 'New agent'} onClose={onClose} busy={busy} expandable={false} testId="agent-definition">
     <form id="agent-definition-form" onSubmit={submit} className="space-y-4 text-sm">
-      {!agent && <label className="block font-medium">Name
-        <input className={FIELD} value={name} onChange={event => setName(event.target.value)} required maxLength={80} autoFocus placeholder="Code reviewer"/></label>}
+      <AgentLookFields id={agent?.agent_id ?? 'new'} name={name} look={look} onName={setName} onLook={setLook} autoFocus={!agent}/>
       <fieldset><legend className="font-medium">Harness</legend>
         <div className="mt-1 flex flex-wrap gap-2">{harnesses.map(item => <label key={item.id}
           className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 ${harness === item.id
             ? 'border-accent-500 bg-accent-50 dark:bg-accent-900/40' : 'border-surface-300 dark:border-surface-600'} ${item.available ? '' : 'opacity-60'}`}>
           <input type="radio" name="harness" value={item.id} checked={harness === item.id} disabled={!item.available}
-            onChange={() => {setHarness(item.id); setModel(''); setThinking('');}}/>{item.label}{!item.available && <span className="text-xs text-surface-500">Not installed</span>}
+            onChange={() => {setHarness(item.id); setModel(''); setThinking('');}}/><HarnessIcon harness={{id: harnessId(item.id), label: item.label}} size={18}/>{item.label}{!item.available && <span className="text-xs text-surface-500">Not installed</span>}
         </label>)}</div></fieldset>
       <label className="block font-medium">Project folder
         <input className={`${FIELD} font-mono`} value={project} onChange={event => setProject(event.target.value)} required list="agent-projects" placeholder="/Users/you/projects/shop" spellCheck={false}/>
@@ -68,7 +72,7 @@ export function AgentDefinitionForm({agent, harnesses, projects, onClose, onSave
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}</p>}
     </form>
     <AgentModalFooter><ModalCancelButton onClose={onClose}/>
-      <button type="submit" form="agent-definition-form" className="btn btn-primary" disabled={busy || !selected?.available}>
+      <button type="submit" form="agent-definition-form" className="btn btn-primary" disabled={busy || !name.trim() || !selected?.available}>
         {agent ? 'Save' : 'Create and open'}</button></AgentModalFooter>
   </AgentActionModal>;
 }

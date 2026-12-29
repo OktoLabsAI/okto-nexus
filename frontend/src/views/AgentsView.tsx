@@ -31,6 +31,7 @@ import {
   Target,
   Terminal,
   Trash2,
+  User,
 } from "lucide-react";
 import {
   api,
@@ -54,6 +55,8 @@ import { AgentCommunicationEditor } from "../components/AgentCommunicationEditor
 import { MetadataEditor } from "../components/MetadataEditor";
 import { CapabilityPicker } from "../components/CapabilityPicker";
 import { ColorPicker } from "../components/ColorPicker";
+import { AgentAvatar } from "../components/AgentAvatar";
+import { agentIdentity } from "../agentIdentity";
 import { SteerModal } from "../components/SteerModal";
 import {
   CatalogExportButton,
@@ -683,11 +686,8 @@ export function AgentsView({
                     data-testid={`agent-${agent.agent_id}`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={`w-2 h-2 rounded-full shrink-0 ${
-                          agent.is_active ? "bg-accent-500" : "bg-surface-400 dark:bg-surface-600"
-                        }`}
-                      />
+                      {agent.agent_id === "operator" ? <User size={20} className="shrink-0 text-surface-500" aria-hidden="true"/>
+                        : <AgentAvatar agent={agentIdentity(agent)} size={34} badge className={`mr-1 ${agent.is_active ? '' : 'opacity-50 grayscale'}`}/>}
                       <span
                         className="font-medium text-surface-900 dark:text-surface-100 truncate"
                         title={displayName(agent.metadata) || agent.agent_id}

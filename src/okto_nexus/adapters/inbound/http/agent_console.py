@@ -21,6 +21,8 @@ from ....domain.agent_console import MAX_INSTRUCTIONS, validate_size
 from ....errors import ErrorCode, OktoNexusError
 from .operator_auth import COOKIE
 from .routes import (
+    _AVATAR_PATTERN,
+    _COLOR_PATTERN,
     _map_error,
     _ok,
     _require_operator,
@@ -32,6 +34,7 @@ _LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
 _PROXY_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip", "via")
 _RECHECK_SECONDS = 15.0
 _MAX_FRAME = 1024 * 1024
+_IDENTITY = {"name", "color", "avatar"}
 
 
 class ProfileBody(BaseModel):
@@ -43,6 +46,10 @@ class ProfileBody(BaseModel):
     answers_messages: bool = False
     nexus_tools: bool = True
     thinking: str | None = Field(default=None, max_length=32)
+    # Who the agent is on the screen. A field that is not sent does not change.
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    color: str | None = Field(default=None, pattern=_COLOR_PATTERN)
+    avatar: str | None = Field(default=None, pattern=_AVATAR_PATTERN)
 
 
 class CreateBody(ProfileBody):
@@ -167,8 +174,9 @@ def build_router() -> APIRouter:
             agent_id = service.available_id(uow, body.name)
             # The key is not shown: this agent works here, without a client to configure.
             create_agent_in_uow(deps, uow, request.app.state.auth, agent_id=agent_id,
-                                metadata={"display_name": body.name.strip()}, permissions=flags, preset_id=preset_id)
-            service.save(uow, agent_id=agent_id, **body.model_dump(exclude={"name", "preset_id"}))
+                                metadata={"display_name": body.name.strip()}, color=body.color, avatar=body.avatar,
+                                permissions=flags, preset_id=preset_id)
+            service.save(uow, agent_id=agent_id, **body.model_dump(exclude={*_IDENTITY, "preset_id"}))
             return agent_id
 
         try:
@@ -180,12 +188,23 @@ def build_router() -> APIRouter:
 
     @router.put("/consoles/{agent_id}/profile")
     async def save_profile(request: Request, agent_id: str, body: ProfileBody):
+        from ....application.agent_guard_carry import agent_edit
         deps, service = request.app.state.deps, request.app.state.agent_console
 
         def save(uow):
-            if agent_id == "operator" or deps.repos.agents.get(uow, agent_id) is None:
+            agents = deps.repos.agents
+            existing = agents.get(uow, agent_id)
+            if agent_id == "operator" or existing is None:
                 raise OktoNexusError(ErrorCode.NOT_FOUND, "agent not found", {})
-            service.save(uow, agent_id=agent_id, **body.model_dump())
+            sent = body.model_fields_set
+            with agent_edit(uow, agent_id):
+                if body.name is not None:
+                    agents.upsert(uow, agent_id=agent_id, metadata={**existing.metadata, "display_name": body.name.strip()})
+                if "color" in sent:
+                    agents.set_color(uow, agent_id=agent_id, color=body.color)
+                if "avatar" in sent:
+                    agents.set_avatar(uow, agent_id=agent_id, avatar=body.avatar)
+            service.save(uow, agent_id=agent_id, **body.model_dump(exclude=_IDENTITY))
 
         try:
             await _authorize(request)

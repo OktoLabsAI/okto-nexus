@@ -112,10 +112,11 @@ class SqliteObservabilityQueries:
             rows = uow.connection.execute(
                 """
                 SELECT a.agent_id, a.role, a.capabilities, a.last_seen_at,
-                       a.api_key_hash, a.is_active, a.tags, a.color,
+                       a.api_key_hash, a.is_active, a.tags, a.color, a.metadata, v.avatar,
                        COUNT(s.session_id) AS active_sessions,
                        MAX(s.last_heartbeat_at) AS last_heartbeat_at
                 FROM agents a
+                LEFT JOIN agent_avatars v ON v.agent_id = a.agent_id
                 LEFT JOIN sessions s
                     ON s.agent_id = a.agent_id AND s.status = 'active'
                 WHERE a.deleted_at IS NULL
@@ -137,6 +138,8 @@ class SqliteObservabilityQueries:
                 "last_heartbeat_at": row["last_heartbeat_at"],
                 "tags": _loads(row["tags"]) or {},
                 "color": row["color"],
+                "avatar": row["avatar"],
+                "metadata": _loads(row["metadata"]) or {},
             }
             for row in rows
         ]

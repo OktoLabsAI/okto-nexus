@@ -81,6 +81,8 @@ export interface GraphNode {
   // open_handoffs is the count of non-terminal handoffs the agent owns or
   // awaits. Both are 0 when idle (the badges self-hide).
   color: string | null;
+  avatar: string | null;
+  name: string | null;
   tags: Record<string, string[]>;
   pending_inbox: number;
   open_handoffs: number;
@@ -675,6 +677,8 @@ export interface AgentRow {
   runtime_blocked?: (FailureReason & {since: string; binding_id: string | null}) | null;
   // The last use of the MCP address since the Server started, and the client's own name.
   mcp?: {at: string; client: string | null} | null;
+  // The harness of a persistent agent.
+  harness?: string | null;
   connection?: { location: 'local' | 'remote'; status: string; runtime_integrated?: boolean; hosts: {executor_id: string; label: string; status: string; last_seen_at: string | null}[] };
   agent_id: string;
   role: string | null;
@@ -692,6 +696,8 @@ export interface AgentRow {
   comm_scope: CommScope | null;
   // Display color (spec 2d6920f4): "#RRGGBB" or null = auto-by-identity.
   color: string | null;
+  // "face:okto", "symbol:bug" or null = a face from the id.
+  avatar: string | null;
 }
 
 export interface AgentRuntimeOverview {
@@ -1432,6 +1438,7 @@ export const api = {
     permissions?: PermissionFlags;
     // Display color (spec 2d6920f4): "#RRGGBB" or null/omitted = auto.
     color?: string | null;
+    avatar?: string | null;
   }) =>
     call<AgentRow & { api_key: string }>("/api/v1/agents", {
       method: "POST",
@@ -1455,6 +1462,7 @@ export const api = {
       // Display color (spec 2d6920f4): present-in-payload overwrite; an
       // explicit null resets to auto-by-identity, omitted leaves it unchanged.
       color?: string | null;
+      avatar?: string | null;
     },
   ) =>
     call<AgentRow>(`/api/v1/agents/${encodeURIComponent(agentId)}`, {

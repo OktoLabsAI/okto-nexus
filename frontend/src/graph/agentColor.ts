@@ -16,6 +16,27 @@ export function hashOf(id: string): number {
   return hash >>> 0;
 }
 
+// A curated palette (Tailwind-500 family) for quick picks. The operator can
+// still type any valid hex, or reset to auto.
+export const PALETTE = [
+  "#ef4444",
+  "#f97316",
+  "#f59e0b",
+  "#eab308",
+  "#22c55e",
+  "#10b981",
+  "#14b8a6",
+  "#06b6d4",
+  "#0ea5e9",
+  "#3b82f6",
+  "#6366f1",
+  "#8b5cf6",
+  "#a855f7",
+  "#ec4899",
+  "#f43f5e",
+  "#64748b",
+];
+
 // Accepts #RGB or #RRGGBB (the same shape the REST layer validates).
 const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 
@@ -74,7 +95,7 @@ export function agentColor(id: string, stored?: string | null): string {
 }
 
 // Lighten (amount>0, toward white) or darken (amount<0, toward black) by ratio.
-function shade(hex: string, amount: number): string {
+export function shade(hex: string, amount: number): string {
   const { r, g, b } = hexToRgb(hex);
   const target = amount < 0 ? 0 : 255;
   const p = Math.abs(amount);

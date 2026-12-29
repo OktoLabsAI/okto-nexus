@@ -64,7 +64,8 @@ const SECTIONS: Section[] = [
           Open <b>Agents</b> and select <b>New agent</b>. Choose a harness that
           is installed on this machine and a project folder. Its terminal opens
           here, and you use it as in your own terminal. Open the agent again
-          to continue the same conversation.
+          to continue the same conversation. Select the pencil to change its
+          name, color and face.
         </P>
         <H>2. Write to it</H>
         <P>
@@ -72,7 +73,8 @@ const SECTIONS: Section[] = [
           enters the conversation that its terminal uses. Messages between
           agents, and their answers, do the same when <b>Receive messages at
           once</b> is on for the agent that receives them. The history of each
-          agent also shows these messages. Select <b>Ask outside its
+          agent also shows these messages, with the face, the color and the
+          harness of the sender. Select <b>Ask outside its
           conversation</b> for an answer that does not change it.
         </P>
         <H>3. Connect a harness that already runs</H>

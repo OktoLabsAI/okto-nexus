@@ -1,28 +1,34 @@
 // Who the person can talk to, and the one line that says what happens now.
 import type {AgentRow, ConversationPeer, MessageRow} from './api';
 import type {ConsoleAgent} from './agentConsoleApi';
+import {identities, type AgentIdentity} from './agentIdentity';
 
-export interface Contact {id: string; name: string; agent: AgentRow; console: ConsoleAgent | null; lastAt: string | null}
+export interface Contact {id: string; name: string; identity: AgentIdentity; agent: AgentRow; console: ConsoleAgent | null; lastAt: string | null}
 
 /** The most recent activity is first, also when it was with another agent. Agents without one follow by name. */
 export function contactList(consoles: ConsoleAgent[], agents: AgentRow[], peers: ConversationPeer[]): Contact[] {
   const own = new Map(consoles.map(item => [item.agent_id, item])), talked = new Map(peers.map(item => [item.peer, item.last_at]));
+  const who = identities(agents, consoles);
   return agents.filter(agent => agent.agent_id !== 'operator' && (agent.is_active || talked.has(agent.agent_id))).map(agent => ({
     id: agent.agent_id, agent, console: own.get(agent.agent_id) ?? null,
     lastAt: [talked.get(agent.agent_id), own.get(agent.agent_id)?.conversations?.[0]?.last_opened_at].filter(Boolean).sort().pop() ?? null,
-    name: own.get(agent.agent_id)?.name ?? String(agent.metadata?.display_name || agent.agent_id),
+    name: who(agent.agent_id).name, identity: who(agent.agent_id),
   })).sort((a, b) => (b.lastAt ?? '').localeCompare(a.lastAt ?? '') || a.name.localeCompare(b.name));
 }
 
 type Exchanged = Pick<MessageRow, 'from_agent_id' | 'deliveries'>;
 const withPerson = (message: Exchanged) => message.from_agent_id === 'operator' || message.deliveries.some(item => item.recipient_agent_id === 'operator');
 
-/** Names the other agent of a message that is not with the person. */
-export function otherParty(contact: Pick<Contact, 'id'>, message: Exchanged, name: (agentId: string) => string): string | null {
-  if (withPerson(message)) return null;
-  if (message.from_agent_id !== contact.id) return `From ${name(message.from_agent_id)}`;
-  const to = message.deliveries.map(item => item.recipient_agent_id);
-  return to.length === 0 ? 'Not delivered' : to.length > 2 ? `To ${to.length} agents` : `To ${to.map(name).join(' and ')}`;
+/** Who receives a message that is not with the person. The agent of this conversation is not repeated. */
+export function otherRecipients(contact: Pick<Contact, 'id'>, message: Exchanged): string[] | null {
+  if (withPerson(message) || message.from_agent_id !== contact.id) return null;
+  return message.deliveries.map(item => item.recipient_agent_id);
+}
+
+/** Messages that follow each other between the same agents show the sender once. */
+export function continues(previous: Exchanged | undefined, message: Exchanged): boolean {
+  const route = (item: Exchanged) => JSON.stringify([item.from_agent_id, withPerson(item) ? null : item.deliveries.map(row => row.recipient_agent_id).sort()]);
+  return !!previous && route(previous) === route(message);
 }
 
 export function chatStatus(contact: Contact, messages: Exchanged[]): string | null {

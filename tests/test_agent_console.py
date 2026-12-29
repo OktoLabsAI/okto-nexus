@@ -128,6 +128,42 @@ def test_an_existing_agent_can_receive_a_console(setup):
     assert client.put("/api/v1/consoles/operator/profile", json=body).status_code == 404
 
 
+def test_an_agent_has_a_name_a_color_and_a_face_that_can_change(setup):
+    client, _, project = setup
+    agent_id = create(client, project, color="#22c55e", avatar="face:okto").json()["data"]["agent_id"]
+    assert (item(client)["color"], item(client)["avatar"]) == ("#22c55e", "face:okto")
+    client.patch(f"/api/v1/agents/{agent_id}", json={"metadata": {"display_name": "Code Reviewer", "team": "core"}})
+
+    definition = {"harness": "claude_code", "project_root": str(project), "model": "opus"}
+    url = f"/api/v1/consoles/{agent_id}/profile"
+    # A save that does not speak about the look keeps it.
+    assert client.put(url, json=definition).status_code == 200
+    assert (item(client)["name"], item(client)["avatar"]) == ("Code Reviewer", "face:okto")
+    assert client.put(url, json=definition | {"name": " Ana ", "color": None, "avatar": "symbol:bug"}).status_code == 200
+    changed = item(client)
+    assert (changed["name"], changed["color"], changed["avatar"]) == ("Ana", None, "symbol:bug")
+    row = next(row for row in client.get("/api/v1/agents").json()["data"]["items"] if row["agent_id"] == agent_id)
+    assert row["metadata"] == {"display_name": "Ana", "team": "core"} and row["avatar"] == "symbol:bug"
+    assert row["harness"] == "claude_code"
+
+    for bad in ("face:<svg>", "https://example.com/x.png", "face:", "okto"):
+        assert client.put(url, json=definition | {"avatar": bad}).status_code == 422
+        assert client.patch(f"/api/v1/agents/{agent_id}", json={"avatar": bad}).status_code == 422
+    assert item(client)["avatar"] == "symbol:bug"
+
+
+def test_a_connected_harness_can_have_a_face_too(setup):
+    client, _, _ = setup
+    created = client.post("/api/v1/agents", json={"agent_id": "laptop", "color": "#0ea5e9", "avatar": "face:visor"})
+    assert created.json()["data"]["avatar"] == "face:visor"
+    changed = client.patch("/api/v1/agents/laptop", json={"avatar": "face:hub"}).json()["data"]
+    assert (changed["avatar"], changed["color"], changed["sessions_contained"]) == ("face:hub", "#0ea5e9", 0)
+    assert client.get("/api/v1/agents/laptop").json()["data"]["avatar"] == "face:hub"
+    assert client.patch("/api/v1/agents/laptop", json={"avatar": None}).json()["data"]["avatar"] is None
+    graph = client.get("/api/v1/graph").json()["data"]["nodes"]
+    assert next(node for node in graph if node["agent_id"] == "laptop")["avatar"] is None
+
+
 def test_arguments_never_let_text_become_an_option():
     profile = ConsoleProfile("a", "w", "pi", "openai/gpt-4o", "--no-tools")
     assert harness_arguments(profile, "id", resume=True) == (

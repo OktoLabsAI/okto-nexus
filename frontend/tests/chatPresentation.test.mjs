@@ -1,19 +1,18 @@
-import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import ts from 'typescript';
+import {moduleURL} from './homeR1Support.mjs';
 
-const source = await readFile(new URL('../src/chatPresentation.ts', import.meta.url), 'utf8');
-const compiled = ts.transpileModule(source, {compilerOptions: {module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022}}).outputText;
-const chat = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const harness = await moduleURL('harnessIdentity.ts');
+const chat = await import(await moduleURL('chatPresentation.ts', {'./agentIdentity': await moduleURL('agentIdentity.ts', {'./harnessIdentity': harness})}));
 const agent = (agent_id, extra = {}) => ({agent_id, is_active: true, metadata: {}, ...extra});
-const own = extra => ({agent_id: 'reviewer', name: 'Reviewer', answering: false, waiting_messages: 0, open_conversation: null, answers_paused: false, ...extra});
+const own = extra => ({agent_id: 'reviewer', name: 'Reviewer', harness: 'pi', harness_label: 'Pi', answering: false, waiting_messages: 0, open_conversation: null, answers_paused: false, ...extra});
 
 test('the last conversation is first and nobody talks to the operator', () => {
   const list = chat.contactList([own()], [agent('operator'), agent('zed', {metadata: {display_name: 'Ana'}}), agent('reviewer'), agent('old', {is_active: false}),
     agent('talked', {is_active: false})], [{peer: 'reviewer', count: 1, last_at: '2026-01-02'}, {peer: 'talked', count: 1, last_at: '2026-01-03'}]);
   assert.deepEqual(list.map(item => item.name), ['talked', 'Reviewer', 'Ana']);
   assert.equal(list[1].console.name, 'Reviewer');
+  assert.deepEqual(list[1].identity.harness, {id: 'pi', label: 'Pi'});
   // An answer to another agent is activity too.
   const [busy] = chat.contactList([own({conversations: [{last_opened_at: '2026-01-05'}]})], [agent('reviewer')], [{peer: 'reviewer', count: 1, last_at: '2026-01-02'}]);
   assert.equal(busy.lastAt, '2026-01-05');
@@ -35,17 +34,18 @@ test('one line says what happens with the last message', () => {
   assert.equal(outside('laptop', 'unread'), null);
 });
 
-test('the history names the other agent and leaves the messages of the person alone', () => {
-  const name = id => ({pi: 'Pi', claude: 'Claude'})[id] ?? id;
+test('the history says who receives a message between agents and shows a sender once', () => {
   const row = (from, ...to) => ({from_agent_id: from, deliveries: to.map(recipient_agent_id => ({recipient_agent_id, status: 'unread'}))});
-  const party = message => chat.otherParty({id: 'claude'}, message, name);
-  assert.equal(party(row('operator', 'claude')), null);
-  assert.equal(party(row('claude', 'operator')), null);
-  assert.equal(party(row('claude', 'pi')), 'To Pi');
-  assert.equal(party(row('claude', 'pi', 'ana')), 'To Pi and ana');
-  assert.equal(party(row('claude', 'pi', 'ana', 'zed')), 'To 3 agents');
-  assert.equal(party(row('pi', 'claude')), 'From Pi');
-  assert.equal(party(row('claude')), 'Not delivered');
+  const to = message => chat.otherRecipients({id: 'claude'}, message);
+  assert.equal(to(row('operator', 'claude')), null);
+  assert.equal(to(row('claude', 'operator')), null);
+  assert.equal(to(row('pi', 'claude')), null);
+  assert.deepEqual(to(row('claude', 'pi', 'ana')), ['pi', 'ana']);
+  assert.deepEqual(to(row('claude')), []);
+  assert.equal(chat.continues(undefined, row('claude', 'pi')), false);
+  assert.equal(chat.continues(row('claude', 'pi', 'ana'), row('claude', 'ana', 'pi')), true);
+  assert.equal(chat.continues(row('claude', 'pi'), row('claude', 'operator')), false);
+  assert.equal(chat.continues(row('pi', 'claude'), row('claude', 'pi')), false);
   // The line about the last message follows the person, not the other agents.
   assert.match(chat.chatStatus({id: 'laptop', name: 'Laptop', console: null}, [row('operator', 'laptop'), row('laptop', 'pi')]), /next time it checks/);
 });

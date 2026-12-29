@@ -23,7 +23,7 @@ def require_available_id(deps, uow, agent_id):
 
 
 def create_agent_in_uow(deps, uow, auth, *, agent_id, role=None, capabilities=None,
-                        metadata=None, color=None, permissions=None, preset_id=None):
+                        metadata=None, color=None, avatar=None, permissions=None, preset_id=None):
     """The authenticated operator caller owns authorization and the transaction.
 
     Creation never adopts an existing identity. The canonical key issuer returns
@@ -40,6 +40,8 @@ def create_agent_in_uow(deps, uow, auth, *, agent_id, role=None, capabilities=No
     agents = deps.repos.agents
     agent = agents.upsert(uow, agent_id=agent_id, role=role, capabilities=capabilities,
                           metadata=metadata, color=color)
+    if avatar is not None:
+        agents.set_avatar(uow, agent_id=agent.agent_id, avatar=avatar)
     if permissions is not None or preset_id is not None:
         agents.set_permissions(uow, agent_id=agent.agent_id, permissions=permissions, preset_id=preset_id)
     plaintext = auth.issue_key(uow, agent_id=agent.agent_id)
