@@ -217,7 +217,7 @@ function Dashboard({
     }
   }, []);
   // The everyday pages show only what a person can act on. The rest is in Advanced.
-  const simple = view === 'Consoles' || view === 'Chat' || view === 'Artifacts';
+  const simple = view === 'Consoles' || view === 'Chat' || view === 'Artifacts' || view === 'Attention';
   const [chatAgent, setChatAgent] = useState<string | null>(null);
   const [terminalAgent, setTerminalAgent] = useState<string | null>(null);
   const openChat = useCallback((agentId: string) => {setChatAgent(agentId); setView('Chat');}, [setView]);
@@ -831,7 +831,6 @@ function Dashboard({
             onOpenTerminal={agentId => {setTerminalAgent(agentId); setView('Consoles');}}/>}
           {view === 'Advanced' && <AdvancedView memoryEnabled={memoryEnabled} onNavigate={setView}/>}
           {view === 'Attention' && <div className="h-full flex flex-col min-h-0">
-            <p className="px-4 pt-3 text-xs text-surface-500">All projects and Server incidents. The project selector does not filter this queue.</p>
             {attention.state.status === 'disabled' && <div className="px-4 pt-3 flex flex-wrap gap-2">
               <button className="btn btn-secondary" onClick={() => setView('Approvals')}>Review approvals</button>
               <button className="btn btn-secondary" onClick={() => setView('Chat')}>Open Conversations</button>

@@ -32,10 +32,10 @@ test('canonical and external kinds have distinct human labels, without echoing u
   }
   for (const kind of ['<img src=x onerror=alert(1)>', '__proto__', 'constructor', 'future_kind']) {
     assert.deepEqual(attentionDescription({ kind }), {
-      title: 'Attention item', reason: 'Inspect the original record for its current state.',
+      title: 'Something needs attention', reason: 'Open it to see its current state.',
     });
   }
-  assert.match(attentionDescription({ kind: 'execution_outcome_unknown' }).reason, /not been confirmed/);
+  assert.match(attentionDescription({ kind: 'execution_outcome_unknown' }).reason, /could not confirm/);
   assert.ok(!Object.values(attentionActionLabels).some(value => /^(approve|reject|retry|repeat|cancel|execute)\b/i.test(value)));
 });
 
@@ -51,10 +51,10 @@ test('primary action opens only an allowed canonical control', () => {
 
 test('history descriptions follow source resolution, never seen or snooze preferences', () => {
   const item = { kind: 'native_permission_pending', resolution: 'open' };
-  assert.match(attentionDescription({ ...item, seen_state: { seen: true, snoozed: true } }).reason, /waiting for a permission/);
-  assert.match(attentionDescription({ ...item, resolution: 'expired' }).reason, /has expired/);
-  assert.match(attentionDescription({ ...item, resolution: 'resolved' }).reason, /resolved at its source/);
-  assert.match(attentionDescription({ kind: 'result_unseen', resolution: 'resolved' }).reason, /result is available/);
+  assert.match(attentionDescription({ ...item, seen_state: { seen: true, snoozed: true } }).reason, /until you allow or refuse/);
+  assert.match(attentionDescription({ ...item, resolution: 'expired' }).reason, /request expired/);
+  assert.match(attentionDescription({ ...item, resolution: 'resolved' }).reason, /is resolved/);
+  assert.match(attentionDescription({ kind: 'result_unseen', resolution: 'resolved' }).reason, /did not open it yet/);
 });
 
 test('expired, resolved or stale sources prefer inspection instead of decision controls', () => {
@@ -83,9 +83,9 @@ test('external attention exposes inspection only and preserves observational wor
       allowed_actions: ['decide_approval', 'verify_handoff', 'inspect_external_observation']}), 'inspect_external_observation');
     assert.equal(primaryAttentionAction({kind, resolution: 'open', freshness: 'current', allowed_actions: ['decide_approval']}), null);
   }
-  assert.match(attentionDescription({kind: 'external_blocked'}).reason, /not an approval request/);
-  assert.match(attentionDescription({kind: 'external_completion_unseen', resolution: 'resolved'}).reason, /does not confirm/);
-  assert.match(attentionDescription({kind: 'external_observation_stale', resolution: 'expired'}).reason, /does not mean idle or offline/);
+  assert.match(attentionDescription({kind: 'external_blocked'}).reason, /only observes this harness/);
+  assert.match(attentionDescription({kind: 'external_completion_unseen', resolution: 'resolved'}).reason, /cannot confirm/);
+  assert.match(attentionDescription({kind: 'external_observation_stale', resolution: 'expired'}).reason, /does not know what this harness does/);
   assert.equal(attentionSourceLabel('external_observation'), 'Observed external instance');
 });
 
