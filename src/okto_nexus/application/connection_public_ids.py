@@ -2,7 +2,6 @@
 import json
 import base64
 import hashlib
-import sqlite3
 import uuid
 
 from ..bootstrap.execution_authority import build_execution_access
@@ -94,7 +93,7 @@ def reserve_public_id(deps, context, request, *, approved):
                 "VALUES(?,?,?,?,?,?,?,?,'reserved',?,?,1,?,?)",
                 (server, public['reservation_ref'], actor, request['client_intent_id'], namespace, workspace,
                  draft, public['connect_id'], digest, request['configuration']['adapter_id'], now, now))
-        except sqlite3.IntegrityError:
+        except uow.connection.IntegrityError:
             raise _conflict('This Harness ID or project directory is already reserved. Recover its original intent.',
                             _occupied_reason(uow, server, workspace, public['connect_id'])) from None
         row = uow.connection.execute('SELECT * FROM connection_public_ids WHERE server_id=? AND reservation_ref=?',
@@ -141,7 +140,7 @@ def bind_public_id(uow, context, request, result, *, now):
             uow.connection.execute("UPDATE connection_project_drafts SET state='bound',workspace_id=?,"
                 'revision=revision+1,updated_at=? WHERE server_id=? AND project_draft_ref=?',
                 (reference['workspace_id'], now, row['server_id'], row['project_draft_ref']))
-    except sqlite3.IntegrityError:
+    except uow.connection.IntegrityError:
         raise _conflict('This Harness ID is occupied in the committed project.',
                         _occupied_reason(uow, row['server_id'], reference['workspace_id'], row['connect_id'])) from None
     result['public_connection'] = dict(version=1, connect_id=row['connect_id'], reservation_ref=row['reservation_ref'],
@@ -241,7 +240,7 @@ def associate_existing(deps, context, request):
                 "VALUES(?,?,?,?,?,?,?,'bound',?,?,?,1,?,?)", (server, reservation, actor, request['client_intent_id'],
                 'workspace:' + reference['workspace_id'], reference['workspace_id'], name, digest,
                 current['adapter_id'], json.dumps(reference, sort_keys=True), now, now))
-        except sqlite3.IntegrityError:
+        except uow.connection.IntegrityError:
             raise _conflict('This Harness ID or connection already has a public association.',
                             'HARNESS_ID_ALREADY_EXISTS') from None
         row = uow.connection.execute('SELECT * FROM connection_public_ids WHERE server_id=? AND reservation_ref=?',

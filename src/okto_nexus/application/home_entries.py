@@ -56,7 +56,7 @@ class HomeEntriesService:
                 raise OktoNexusError(ErrorCode.PERMISSION_DENIED, 'The authenticated human identity is unavailable.', {})
             principal = digest([context.authentication_source, context.actor_agent_id, context.credential_binding,
                 principal if context.authentication_source == 'operator_session' else None])
-            value = self.home._safe(now, lambda: self._read(uow, scope=scope, server=server,
+            value = self.home._safe(uow, now, lambda: self._read(uow, scope=scope, server=server,
                 now=now, config=config, context=context, principal=principal,
                 partition=partition, group_id=group_id, entry_id=entry_id, cursor=cursor,
                 limit=limit, preview=preview, presentation_version=presentation_version, check_budget=check_budget))
@@ -91,7 +91,7 @@ class HomeEntriesService:
         relation = None
         with ExitStack() as sources:
             if config.feature_attention:
-                attempt = self.home._safe(now, lambda: sources.enter_context(self.home.attention.queries._relation(uow,
+                attempt = self.home._safe(uow, now, lambda: sources.enter_context(self.home.attention.queries._relation(uow,
                         filters=normalize_filters({'state': 'all'}), now=now, config=config,
                         access=self.home.access, context=context,
                         source_scope={'workspace_id': scope.get('workspace_id')})))
@@ -103,13 +103,13 @@ class HomeEntriesService:
                 attention_relation=relation, check_budget=check_budget, **read_options)
             if not isinstance(relations, EntryRelations):
                 raise TypeError('Home entries query returned an invalid internal relation')
-            external = self.home._safe(now, lambda: self.queries.external(uow, scope=scope,
+            external = self.home._safe(uow, now, lambda: self.queries.external(uow, scope=scope,
                 server_id=server, now=now, config=config, observations=self.home.observations,
                 relations=relations, check_budget=check_budget))
             if external is not None:
                 relations.source_status['external'] = external['status']
             if partition.startswith('harness_'):
-                self.home._safe(now, lambda: self.queries.blocking(uow, scope=scope,
+                self.home._safe(uow, now, lambda: self.queries.blocking(uow, scope=scope,
                     server_id=server, relations=relations, check_budget=check_budget))
             check_budget()
             if partition.startswith('harness_'):

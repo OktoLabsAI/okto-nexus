@@ -19,7 +19,8 @@ Persistent agents
   harness gives for your account.
 - Let an agent receive messages at once. A message enters the conversation in the
   open terminal, even while the agent works. With the terminal closed, the
-  harness runs to answer in the same conversation. Add `stateless` to `message_create` for an answer outside it.
+  harness runs to answer in the same conversation. Add `stateless` to
+  `message_create` for an answer outside it.
 - Connect each agent to the Nexus tools with a key that ends with its process.
 - Accept every installed harness version, with a note until an untested version
   connects once.
@@ -34,6 +35,7 @@ Dashboard
 - Add **Connect a running harness**: one command for the harness and a status
   that shows when it connected.
 - Remove the automatic welcome window and the automatic metrics question.
+- Do not show the work of a disconnected Connector as running.
 
 ### 0.3.10
 
