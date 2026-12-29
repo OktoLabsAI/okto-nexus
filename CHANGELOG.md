@@ -49,6 +49,14 @@ Chain limits
 - Name the limit, its value and the chain in the cap error, and send one notice
   for each stopped chain to the operator and to the agent that started it (#65).
 
+Long sessions, Connector and Home
+
+- Free acknowledged events before Core refuses new work. Before, a long session
+  stopped accepting turns when it reached 80 percent of the event quota.
+- Accept the containment fields of a session in Connector, so `runtime inspect`
+  and `runtime status` work again.
+- Do not show the work of a disconnected Connector as running in Home.
+
 Command line, documentation and tests
 
 - Print a dashboard address that opens when `serve` binds a wildcard (#103).

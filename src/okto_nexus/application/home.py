@@ -2,7 +2,6 @@
 from copy import deepcopy
 from contextlib import ExitStack
 from datetime import timedelta
-import sqlite3
 
 from ..domain import home
 from ..domain.attention import canonical, digest, instant, normalize_filters
@@ -36,10 +35,10 @@ class HomeOverviewService:
         return dict(status=status, reason_code=code, as_of=now, next_refresh_at=None,
             items=[], total=None, total_is_exact=False, has_more=False, next_cursor=None)
 
-    def _safe(self, now, read):
+    def _safe(self, uow, now, read):
         try:
             return read()
-        except sqlite3.Error:
+        except uow.connection.Error:
             return self._unavailable(now, 'HOME_SOURCE_UNAVAILABLE')
         except OktoNexusError as exc:
             if exc.code in ('HOME_QUERY_BUDGET', 'ATTENTION_QUERY_BUDGET', 'OBSERVATION_QUERY_BUDGET', ErrorCode.DB_ERROR):
@@ -97,7 +96,7 @@ class HomeOverviewService:
                         filters=attention_filters, now=now, config=config, access=self.access, context=context,
                         source_scope={'workspace_id':scope.get('workspace_id')},
                         server_only=section == 'server_attention'))
-                except (sqlite3.Error, OktoNexusError) as exc:
+                except (uow.connection.Error, OktoNexusError) as exc:
                     if isinstance(exc, OktoNexusError) and exc.code == ErrorCode.PERMISSION_DENIED:
                         raise
                     attention_error = 'HOME_ATTENTION_UNAVAILABLE'
@@ -106,7 +105,7 @@ class HomeOverviewService:
                     combined = self.queries.overview(uow, scope=scope, server_id=server, now=now,
                         limits=dict(work=limit_work, results=limit_results, attention=limit_attention, server_attention=3),
                         attention_relation=attention_relation)
-                except sqlite3.Error:
+                except uow.connection.Error:
                     # Retry only independent read projections, so one failed
                     # source cannot turn other sections into empty successes.
                     combined = None
@@ -137,7 +136,7 @@ class HomeOverviewService:
                     return self._attention(uow, scope, server, now, size, attention_relation,
                         combined[name] if combined is not None and page_after is None else None,
                         serverwide=name == 'server_attention', after=page_after)
-                return self._safe(now, read)
+                return self._safe(uow, now, read)
 
             if section:
                 value = read_block(section, limit, after)
