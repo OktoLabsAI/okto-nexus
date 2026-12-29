@@ -2,6 +2,7 @@
 import json
 
 from ..domain.base import iso_plus, utc_now_iso
+from ..domain.chain_limits import CHAIN_LIMIT_REACHED, limit_of
 from ..errors import OktoNexusError
 from .runtime_policy import defaults
 
@@ -43,7 +44,10 @@ def mark_unsent_closed_retry(conn, server_id, executor_id, operation_id):
     row = conn.execute('SELECT d.* FROM execution_domain_deliveries m JOIN delivery_outbox d '
         'ON d.operation_id=m.domain_operation_id WHERE m.server_id=? AND m.executor_id=? AND m.operation_id=?',
         (server_id, executor_id, operation_id)).fetchone()
-    if (row is None or row['status'] not in ('PENDING', 'CLAIMED', 'FAILED_FINAL') or row['ack_level'] != 'NONE'
+    # OUTCOME_UNKNOWN with no acknowledgement comes from the opening receipt: the
+    # process started and its result is not known. The proof below shows that
+    # the message itself never left the queue, so a new session may carry it.
+    if (row is None or row['status'] not in ('PENDING', 'CLAIMED', 'FAILED_FINAL', 'OUTCOME_UNKNOWN') or row['ack_level'] != 'NONE'
             or row['reconciliation_id'] or row['terminal_event_id']
             or row['external_completed_at'] or not defaults(conn)['automatic_recovery']):
         return
@@ -98,9 +102,9 @@ def prepare_retries(uow, owner, now):
             owner.validate(uow, operation)
             fallback_allowed = not host_proof or proof['reason'] == 'INITIAL_OPEN_FAILED'
             fallback = owner.select_fallback(uow, operation) if fallback_allowed and owner.select_fallback and operation['attempt_count'] < 3 else None
-        except OktoNexusError:
-            conn.execute("UPDATE delivery_outbox SET status='REJECTED',reason='authorization_changed',"
-                "next_attempt_at=NULL WHERE operation_id=?", (operation['operation_id'],))
+        except OktoNexusError as error:
+            conn.execute("UPDATE delivery_outbox SET status='REJECTED',reason=?,next_attempt_at=NULL WHERE operation_id=?",
+                (CHAIN_LIMIT_REACHED if limit_of(error) else 'authorization_changed', operation['operation_id']))
             continue
         history = 'execution_unsent_delivery_history' if host_proof else 'execution_delivery_attempt_history'
         conn.execute('INSERT INTO ' + history + ' '

@@ -20,6 +20,7 @@ the import-boundary test). All transaction control flows through the injected
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from contextlib import contextmanager
 from typing import Any
@@ -29,6 +30,7 @@ from ..config import (
     DEFAULT_PRESENCE_TTL_SECONDS,
     TRUST_MODE_OPEN,
 )
+from ..domain.chain_limits import limit_of
 from ..domain.ids import resolve_realpath, resolve_workspace_id
 from ..domain.messages import (
     MESSAGE_CREATED_TYPE,
@@ -216,7 +218,20 @@ class MessageService:
                     agent_id=agent_id,
                     exc=exc,
                 )
+            if limit_of(exc) and _is_nonempty_str(agent_id):
+                # The send is gone. Its notice needs a transaction of its own,
+                # and a failed notice never replaces the error of the caller.
+                try:
+                    with self._cf.unit_of_work() as uow:
+                        self.notify_chain_limit(uow, exc, agent_id=agent_id, now=self._clock.now_iso())
+                except Exception:  # noqa: BLE001
+                    logging.getLogger(__name__).exception("The notice about a stopped message chain was not sent.")
             raise
+
+    def notify_chain_limit(self, uow, error, *, agent_id, now):
+        """Tell the operator and the first sender when ``error`` is a chain limit."""
+        from .chain_limit_notifications import publish_chain_limit
+        return publish_chain_limit(uow, self, error=error, agent_id=agent_id, now=now)
 
     @property
     def _max_inline_bytes(self) -> int:
@@ -694,7 +709,8 @@ class MessageService:
                     operation_id = self._runtime_results.enqueue_relay(uow, result_id=_runtime_result_id,
                         planner=self._runtime_planner, message=message, delivery=delivery, now=now,
                         authorization_revision=self.runtime_policy_revision(uow, message.from_agent_id, recipient_id,
-                            notification_actor=notification_actor), emitter=self._emitter)
+                            notification_actor=notification_actor), emitter=self._emitter,
+                        chain_limit=self.notify_chain_limit)
                     if operation_id:
                         runtime_operations.append(operation_id)
 

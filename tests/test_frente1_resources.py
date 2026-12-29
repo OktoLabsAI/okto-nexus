@@ -163,9 +163,10 @@ def test_changed_guidance_resources_publish_new_cache_versions(surface):
         "okto-nexus://reference/preflight": "4",
         "okto-nexus://reference/communication": "3",
         "okto-nexus://reference/tool-docs/messages": "8",
-        "okto-nexus://reference/tool-docs/handoff": "7",
+        "okto-nexus://reference/tool-docs/handoff": "8",
         "okto-nexus://reference/tool-docs/events": "3",
         "okto-nexus://reference/tool-docs/identity": "32",
+        "okto-nexus://reference/governance": "3",
     }
 
     info = _call(server, "nexus_info")

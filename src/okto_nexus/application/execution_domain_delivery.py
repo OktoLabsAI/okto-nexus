@@ -298,3 +298,8 @@ def project_released_deliveries(conn, *, server_id, executor_id, session_id, pro
             "AND NOT EXISTS (SELECT 1 FROM runtime_handoff_notice_retirements WHERE operation_id=?) "
             "AND NOT EXISTS (SELECT 1 FROM execution_capacity_compensations WHERE domain_operation_id=?) "
             "ON CONFLICT DO NOTHING", (row['domain_operation_id'],) * 4)
+    # The release above lets the next queued message advance. Settle the messages
+    # that never left the queue in the same commit, before a dispatcher sees them.
+    from .execution_initial_turns import settle_unsent_closed_session_operations
+    settle_unsent_closed_session_operations(conn, server_id=server_id, executor_id=executor_id,
+                                            released_session_id=session_id)

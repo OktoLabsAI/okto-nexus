@@ -25,6 +25,8 @@ _KNOWN = {
     LAUNCH_CHANGED: ("The settings of {agent} changed while its session was starting.", "Send the message again."),
     "authorization_changed": ("The permission for this delivery changed before it was sent.",
                               "Check the connection of {agent}. " + _RESEND),
+    "chain_limit_reached": ("The chain of this message ran out of time before {agent} could start.",
+                            "Send a new message: it starts a new chain. The limit is root_deadline_seconds in Settings."),
     "canonical_dispatch_refused": ("The runtime of {agent} refused this delivery before it was sent.",
                                    "Check the connection of {agent}. " + _RESEND),
 }

@@ -252,3 +252,26 @@ def test_opening_mcp_transport_requires_applied_lease_and_cannot_use_domain_tool
         uow.connection.execute("UPDATE execution_session_capabilities SET revoked_at=?",
                                (opening[0].clock.now_iso(),))
     assert client.post("/mcp/",headers=headers,json=body).status_code==401
+
+
+def test_a_claim_made_over_mcp_returns_when_its_session_ended(opening):
+    """The sweep matches the claim row that a managed session really writes (#102)."""
+    from okto_nexus.adapters.inbound.mcp.tools.handoff import build_service
+    deps = opening[0]
+    cap = activate(opening)
+    seed_work(opening)
+    claimed = envelope(rpc(opening, cap['capability'], 'handoff_claim', args()))
+    assert claimed['ok'] is True, claimed
+    service = build_service(deps)
+
+    def sweep():
+        with deps.connection_factory.unit_of_work() as uow:
+            return service.watch_leases(uow)
+
+    assert [sweep(), sweep()] == [0, 0]
+    with deps.connection_factory.unit_of_work() as uow:
+        assert uow.connection.execute("UPDATE execution_sessions SET lifecycle_state='CLOSED',lease_state='CLOSED' "
+            "WHERE session_id=?", (cap['scope']['session_id'],)).rowcount == 1
+    assert [sweep(), sweep()] == [0, 1]
+    with deps.connection_factory.unit_of_work(write=False) as uow:
+        assert uow.connection.execute("SELECT status,claimed_by FROM handoffs WHERE handoff_id='work'").fetchone()[:] == ('OPEN', None)

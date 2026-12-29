@@ -563,7 +563,7 @@ OPEN      -> REJECTED | CANCELLED
 CLAIMED   -> COMPLETED
 CLAIMED   -> VERIFYING        when acceptance criteria exist
 CLAIMED   -> REJECTED         claimant rejects
-CLAIMED   -> OPEN             lease expires
+CLAIMED   -> OPEN             lease expires, or the claimant's session ended
 VERIFYING -> COMPLETED        verifier passes
 VERIFYING -> CLAIMED          verifier fails; executor reworks
 ```
@@ -571,6 +571,14 @@ VERIFYING -> CLAIMED          verifier fails; executor reworks
 Only one agent wins `handoff_claim`. A claim returns the confidential payload.
 Available-list responses omit payload; `handoff_get` includes it only for the
 claimant. Events and synthetic notifications never carry the payload.
+
+A claim made inside a managed session belongs to that session. When Nexus has a
+proof that the session stopped, it reopens the handoff without waiting for the
+lease, emits `handoff.recovered` and tells the creator. The next session of the
+same agent can claim it at once, with a new `claim_epoch`. This applies to local
+and Connector sessions. A Connector host that is offline gives no proof, so its
+claims wait for the lease. A claim made with an agent key has no session and also
+waits for the lease.
 
 With `feature_verification=true`, creation may include
 `acceptance_criteria` and `verify_by`. The executor cannot verify its own
@@ -652,17 +660,27 @@ Nuances:
 
 Each root message has limits for the chain that it starts. A new root copies
 the values when the hub creates it. A change in **Settings** applies to new
-roots only. A cap error returns `QUOTA_EXCEEDED` to the caller.
+roots only. A cap error returns `QUOTA_EXCEEDED` to the caller. Its details give
+`limit`, `limit_value` and `root_operation_id`.
 
 | Setting | Default | Range | Env var | Flag |
 |---|---|---|---|---|
 | `max_relay_depth` | 4 | 0 to 64 | `OKTO_NEXUS_MAX_RELAY_DEPTH` | `--max-relay-depth` |
+| `max_generated_messages_per_root` | 32 | 1 to 4096 | `OKTO_NEXUS_MAX_GENERATED_MESSAGES_PER_ROOT` | `--max-generated-messages-per-root` |
 | `max_executions_per_root` | 16 | 1 to 1024 | `OKTO_NEXUS_MAX_EXECUTIONS_PER_ROOT` | `--max-executions-per-root` |
 | `root_deadline_seconds` | 1800 | 1 to 86400 | `OKTO_NEXUS_ROOT_DEADLINE_SECONDS` | `--root-deadline-seconds` |
 
 - `max_relay_depth` stops agents that relay work to each other without end.
+- `max_generated_messages_per_root` limits the messages that agents add to one
+  chain.
 - `max_executions_per_root` limits the work that one root can start.
 - `root_deadline_seconds` closes a chain that runs too long.
+
+When a chain reaches a limit, Nexus sends one inbox message to the operator and
+one to the agent that started the chain. The agent that hit the limit gets the
+error instead. The message names the limit, its value and the setting to change.
+Meta-harness shows it in the conversation with the agent that stopped. It starts
+no agent turn. To continue the work, send a new message: it starts a new chain.
 
 ## MCP surface
 

@@ -1,5 +1,6 @@
 """Transactional causal admission; no session-local state, transport or telemetry."""
-from ..domain.base import iso_plus, new_id
+from ..domain.base import iso_plus, iso_to_epoch, new_id
+from ..domain.chain_limits import DEADLINE, EXECUTIONS, MESSAGES, RELAY_DEPTH
 from ..errors import ErrorCode, OktoNexusError
 from .runtime_actor_authority import authenticated_message_context, valid_actor_binding
 
@@ -11,10 +12,26 @@ class RuntimeCausalityService:
 
     @staticmethod
     def node(uow, message_id):
-        row = uow.connection.execute("SELECT n.*,r.deadline,r.max_depth,r.max_messages,r.max_executions "
+        row = uow.connection.execute("SELECT n.*,r.created_at AS root_created_at,r.deadline,r.max_depth,r.max_messages,r.max_executions "
             "FROM runtime_message_causality n JOIN runtime_causal_roots r USING(root_operation_id) WHERE n.message_id=?",
             (message_id,)).fetchone()
         return dict(row) if row else None
+
+    @staticmethod
+    def stopped(node, message, *, now, depth=None, budget=None, code=ErrorCode.QUOTA_EXCEEDED):
+        """Build the error of a chain that reached a limit, and name that limit.
+
+        ``budget`` is the counter that the caller could not raise. It applies
+        when neither the depth nor the deadline explains the refusal.
+        """
+        if (node["hop_count"] if depth is None else depth) > node["max_depth"]:
+            limit, value = RELAY_DEPTH, node["max_depth"]
+        elif node["deadline"] <= now or budget is None:
+            limit, value = DEADLINE, round(iso_to_epoch(node["deadline"]) - iso_to_epoch(node["root_created_at"]))
+        else:
+            limit, value = budget, node["max_messages" if budget == MESSAGES else "max_executions"]
+        return OktoNexusError(code, message, {"limit": limit, "limit_value": value,
+                                              "root_operation_id": node["root_operation_id"]})
 
     def record(self, uow, *, message, context, now, source_result_id=None, authorized_work=False):
         existing = self.node(uow, message.message_id)
@@ -55,11 +72,11 @@ class RuntimeCausalityService:
                     raise OktoNexusError(ErrorCode.PERMISSION_DENIED, "Causal parent is outside the sender's delivery audience.", {})
                 root, depth, purpose = parent["root_operation_id"], parent["hop_count"] + 1, "continuation"
                 if depth > parent["max_depth"] or parent["deadline"] <= now:
-                    raise OktoNexusError(ErrorCode.QUOTA_EXCEEDED, "Causal depth or root deadline exhausted.", {})
+                    raise self.stopped(parent, "Causal depth or root deadline exhausted.", now=now, depth=depth)
                 changed = uow.connection.execute("UPDATE runtime_causal_roots SET generated_messages=generated_messages+1 "
                     "WHERE root_operation_id=? AND generated_messages<max_messages AND deadline>?", (root, now)).rowcount
                 if not changed:
-                    raise OktoNexusError(ErrorCode.QUOTA_EXCEEDED, "Causal message budget exhausted.", {})
+                    raise self.stopped(parent, "Causal message budget exhausted.", now=now, depth=depth, budget=MESSAGES)
             else:
                 since = iso_plus(now, -60)
                 actor_count = uow.connection.execute("SELECT count(*) FROM runtime_causal_roots WHERE actor_agent_id=? AND created_at>=?",
@@ -85,7 +102,7 @@ class RuntimeCausalityService:
             "WHERE root_operation_id=? AND admitted_executions<max_executions AND deadline>?",
             (node["root_operation_id"], now)).rowcount
         if not changed:
-            raise OktoNexusError(ErrorCode.QUOTA_EXCEEDED, "Causal execution budget or deadline exhausted.", {})
+            raise self.stopped(node, "Causal execution budget or deadline exhausted.", now=now, budget=EXECUTIONS)
         return node
 
     def admit_result_relay(self, uow, *, message_id, source_result_id, now):
@@ -95,19 +112,21 @@ class RuntimeCausalityService:
         if node["purpose"] == "continuation":
             return  # One generated message, potentially several logical recipients.
         if node["hop_count"] > node["max_depth"]:
-            raise OktoNexusError(ErrorCode.QUOTA_EXCEEDED, "Causal depth exhausted.", {})
+            raise self.stopped(node, "Causal depth exhausted.", now=now)
         changed = uow.connection.execute("UPDATE runtime_causal_roots SET generated_messages=generated_messages+1 "
             "WHERE root_operation_id=? AND generated_messages<max_messages AND deadline>?",
             (node["root_operation_id"], now)).rowcount
         if not changed:
-            raise OktoNexusError(ErrorCode.QUOTA_EXCEEDED, "Causal message budget or deadline exhausted.", {})
+            raise self.stopped(node, "Causal message budget or deadline exhausted.", now=now, budget=MESSAGES)
         uow.connection.execute("UPDATE runtime_message_causality SET purpose='continuation' WHERE message_id=?", (message_id,))
 
     def validate_dispatch(self, uow, *, operation, now):
         node = self.node(uow, operation["message_id"])
-        if (not node or node["purpose"] == "observation" or node["root_operation_id"] != operation["root_operation_id"]
-                or node["deadline"] <= now or node["hop_count"] > node["max_depth"]):
+        if not node or node["purpose"] == "observation" or node["root_operation_id"] != operation["root_operation_id"]:
             raise OktoNexusError(ErrorCode.PERMISSION_DENIED, "Causal dispatch admission expired or unavailable.", {})
+        if node["deadline"] <= now or node["hop_count"] > node["max_depth"]:
+            raise self.stopped(node, "Causal dispatch admission expired or unavailable.", now=now,
+                               code=ErrorCode.PERMISSION_DENIED)
 
     @staticmethod
     def context(node):
