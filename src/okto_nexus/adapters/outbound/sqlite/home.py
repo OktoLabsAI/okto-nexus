@@ -16,7 +16,8 @@ from .attention import _SetDigest
 # operations are attached only to that epoch, never to a later owner of the work.
 # Canonical event commit projects and advances committed_contiguous atomically;
 # projected_through is retained schema with no writer. Eligible session history
-# is scanned once. Malformed legacy JSON delegates to the old EXISTS so its
+# is scanned once. A lost executor keeps its lease for the reconnection window,
+# so its work is running only while the executor is under control. Malformed legacy JSON delegates to the old EXISTS so its
 # short-circuit/error behavior is preserved, rather than silently dropping it.
 # The work composer saves its explicit subject on the operator's structured
 # handoff. Project only that bounded label, never the message body or prompt.
@@ -27,6 +28,7 @@ WITH links AS MATERIALIZED (
 ), progress_sessions AS MATERIALIZED (
  SELECT DISTINCT o.server_id,o.executor_id,o.session_id,s.stream_epoch
  FROM execution_operations o JOIN execution_sessions s USING(server_id,executor_id,session_id)
+ JOIN execution_executors x ON x.server_id=o.server_id AND x.executor_id=o.executor_id AND x.control_state='CONTROL_READY'
  JOIN execution_receipts r ON r.server_id=o.server_id AND r.executor_id=o.executor_id AND r.operation_id=o.operation_id
   AND r.receipt_revision=(SELECT MAX(rr.receipt_revision) FROM execution_receipts rr
    WHERE rr.server_id=o.server_id AND rr.executor_id=o.executor_id AND rr.operation_id=o.operation_id)
@@ -50,6 +52,8 @@ WITH links AS MATERIALIZED (
    s.stream_epoch AS progress_stream_epoch,
    o.actor_agent_id,o.admission_state,o.created_at,r.stage,r.received_at,r.receipt_revision,s.lifecycle_state,
    CASE WHEN s.lifecycle_state IN ('READY','ACTIVE') AND s.lease_state='ACTIVE'
+     AND EXISTS(SELECT 1 FROM execution_executors x WHERE x.server_id=o.server_id AND x.executor_id=o.executor_id
+       AND x.control_state='CONTROL_READY')
      AND r.stage NOT IN ('SUCCEEDED','FAILED','CANCELLED','OUTCOME_UNKNOWN','REFUSED_BEFORE_EFFECT')
      AND json_extract(o.expected_revisions_json,'$.session_owner_generation')=s.owner_generation
      AND CASE WHEN invalid_progress.malformed=1 THEN

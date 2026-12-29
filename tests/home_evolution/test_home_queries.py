@@ -180,6 +180,12 @@ def test_started_event_requires_current_owner_stream_and_nonterminal(service, ho
         c.execute("INSERT INTO execution_event_ingress VALUES('fixture-server','fixture-executor','fixture-native-session','current-stream',1,'synthetic','turn_state',?,?)", (event, home_scenario.clock.now_iso()))
         c.execute("INSERT INTO execution_event_watermarks VALUES('fixture-server','fixture-executor','fixture-native-session','current-stream',1,1,'none')")
     assert view()['total'] == 1
+    # The lease stays ACTIVE while a lost executor can still reconnect.
+    for state, running in (('DISCONNECTED', 0), ('CONTROL_READY', 1)):
+        with home_scenario.factory.unit_of_work() as uow:
+            uow.connection.execute('UPDATE execution_executors SET control_state=?', (state,))
+            uow.connection.execute("UPDATE execution_sessions SET lease_state='ACTIVE'")
+        assert view()['total'] == running
     with home_scenario.factory.unit_of_work() as uow:
         uow.connection.execute('UPDATE execution_sessions SET owner_generation=2')
     assert view()['total'] == 0
