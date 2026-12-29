@@ -383,3 +383,36 @@ def test_finish_refuses_unchecked_or_stale_installation_revision(checking):
         binding = uow.connection.execute('SELECT * FROM execution_bindings').fetchone()
         assert accepts_binding(uow.connection, binding, owner.publication.inventory_revision,
                                owner.key.server_id, owner.key.executor_id)
+
+
+def test_a_replaced_folder_asks_for_a_repair_and_an_unedited_finish_repairs_it(local_setup):
+    # #106: the wizard skipped Finish when no field changed, so nothing
+    # recorded the folder again and the agent stayed blocked.
+    deps, *_, root = local_setup
+    context, request = request_for(local_setup)
+    verified = lambda: {'root': directory_identity(str(root)), 'home': None}
+    binding = finish(local_setup, context, request, verified=verified())['binding']['binding_id']
+    assert 'repair' not in load_setup(deps, context, 'subject', binding)
+    root.rename(root.with_name(root.name + '-old'))
+    root.mkdir()
+    drifted = load_setup(deps, context, 'subject', binding)
+    assert drifted['repair']['code'] == 'PROFILE_DRIFT' and 'Finish' in drifted['repair']['repair']
+    again = dict(request, client_intent_id='finish-repair', binding_id=binding, baseline=drifted['baseline'],
+                 workspace_id=next(c['workspace_id'] for c in drifted['connections'] if c['binding_id'] == binding))
+    assert finish(local_setup, context, again, verified=verified())['saved']
+    assert 'repair' not in load_setup(deps, context, 'subject', binding)
+
+
+def test_a_blocked_agent_asks_for_a_repair_until_the_connection_is_approved_again(local_setup):
+    from okto_nexus.adapters.outbound.sqlite.delivery_failures import blocked_agents
+    deps, *_, root = local_setup
+    context, request = request_for(local_setup)
+    binding = finish(local_setup, context, request, verified={'root': directory_identity(str(root)), 'home': None})['binding']['binding_id']
+    def block(code, at):
+        with deps.connection_factory.unit_of_work() as uow:
+            uow.connection.execute('INSERT INTO runtime_recovery_events(executor_id,created_at,code,message,agent_id) VALUES(?,?,?,?,?)',
+                (request['executor_id'], at, 'RECOVERY_SESSION_BLOCKED', f'Session gone: CoreError: {code} at local_configuration', 'subject'))
+            return blocked_agents(uow.connection)
+    assert block('EVENT_OPERATION_MISMATCH', '2999-01-01T00:00:00Z') == {}
+    assert block('PROFILE_DRIFT', '2999-01-01T00:00:00Z')['subject']['code'] == 'PROFILE_DRIFT'
+    assert load_setup(deps, context, 'subject', binding)['repair']['code'] == 'PROFILE_DRIFT'

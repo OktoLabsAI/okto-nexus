@@ -497,6 +497,7 @@ export const runtimeApi = {
     mcp_preset?: import('./api').MCPPreset;
     connections: (Pick<BindingView,'binding_id' | 'candidate_ref' | 'executor_id' | 'workspace_id' | 'adapter_id'> & {execution_location: 'local' | 'remote'})[];
     authorization?: {minutes: number | null; actions: number | null};
+    repair?: import('./api').FailureReason;
     folders?: {workspace_root: string; provider_home: string | null; secret_bindings: Record<string,string>};
     public_config?: {alias?: string; harness_settings?: Record<string,string>; nexus_tool_permission?: 'ask' | 'always_allow'};
     automatic_reply?: boolean}>(`/v1/connections/setup/${encodeURIComponent(agent)}${binding ? `?binding_id=${encodeURIComponent(binding)}` : ''}`, signal),

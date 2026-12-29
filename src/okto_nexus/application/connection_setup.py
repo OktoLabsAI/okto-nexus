@@ -144,6 +144,28 @@ def validate_native_policy(uow, request, settings):
     settings.validate_native_decisions(uow, review)
 
 
+def _needed_repair(conn, agent_id, binding_id, record, approved_at):
+    """Why this connection needs a new Finish although no field changed (#106).
+
+    Finish is the only step that records the folder and the installation again.
+    """
+    from ..adapters.outbound.sqlite.delivery_failures import blocked_agents
+    from ..domain.delivery_failures import describe_failure
+    for approved in (record['root'], record['provider_home']):
+        if approved is None:
+            continue
+        try:
+            unchanged = same_directory(approved, directory_identity(approved['path']), approved_at=approved_at)
+        except OktoNexusError:
+            unchanged = False
+        if not unchanged:
+            return describe_failure('PROFILE_DRIFT', agent_id)
+    blocked = blocked_agents(conn).get(agent_id)
+    if blocked and blocked['binding_id'] in (None, binding_id):
+        return {name: blocked[name] for name in ('code', 'reason', 'repair')}
+    return None
+
+
 def load_setup(deps, context, agent_id, binding_id=None, *, new_agent_draft=False, settings=None):
     access = build_execution_access(deps)
     with deps.connection_factory.unit_of_work(write=False) as uow:
@@ -171,7 +193,7 @@ def load_setup(deps, context, agent_id, binding_id=None, *, new_agent_draft=Fals
             "WHERE e.agent_id=? AND e.enabled=1 AND e.activation_state='approved' "
             'ORDER BY e.workspace_id,e.adapter_id', (agent_id,))]
         if binding_id:
-            row = uow.connection.execute('SELECT e.endpoint_id,e.public_config,e.response_policy,l.local_record_json FROM execution_bindings b '
+            row = uow.connection.execute('SELECT e.endpoint_id,e.public_config,e.response_policy,l.local_record_json,l.created_at AS approved_at FROM execution_bindings b '
                 'JOIN agent_endpoints e ON e.endpoint_id=b.endpoint_id '
                 'LEFT JOIN execution_local_realizations l ON l.server_id=b.server_id AND l.executor_id=b.executor_id '
                 'AND l.realization_ref=b.realization_ref WHERE b.binding_id=? AND e.agent_id=?',
@@ -187,6 +209,9 @@ def load_setup(deps, context, agent_id, binding_id=None, *, new_agent_draft=Fals
                     result['folders'] = dict(workspace_root=record['root']['path'],
                         provider_home=record['provider_home']['path'] if record['provider_home'] else None,
                         secret_bindings=record['configuration']['secret_bindings'])
+                    repair = _needed_repair(uow.connection, agent_id, binding_id, record, row['approved_at'])
+                    if repair:
+                        result['repair'] = repair
                 result['public_config'] = json.loads(row['public_config'])
                 result['automatic_reply'] = True
                 grant = uow.connection.execute('SELECT g.* FROM runtime_execution_grants g '
