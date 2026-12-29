@@ -8,7 +8,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import {
   ChartColumn,
   ChevronDown,
-  Compass,
   HelpCircle,
   Info,
   Lock,
@@ -24,7 +23,6 @@ import { AboutModal } from "./components/AboutModal";
 import { HelpModal } from "./components/HelpModal";
 import { LiveChip } from "./components/LiveChip";
 import { MetricsSettingsPanel } from "./components/MetricsSettingsPanel";
-import { OnboardingModal } from "./components/onboarding/OnboardingModal";
 import {ProjectConnectFlow} from './components/onboarding/ProjectConnectFlow';
 import {AgentActionModal} from './components/AgentActionModal';
 import {HomeInspection} from './components/home/HomeInspection';
@@ -321,7 +319,6 @@ function Dashboard({
   const [showMenu, setShowMenu] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [connectFlowOpen,setConnectFlowOpen]=useState(false);
   const [connectFlowEntryMode,setConnectFlowEntryMode]=useState<'choose'|'add'>('choose');
   const [connectionTarget,setConnectionTarget]=useState<HomeTarget|null>(null);
@@ -716,17 +713,6 @@ function Dashboard({
                 <button
                   onClick={() => {
                     setShowMenu(false);
-                    setOnboardingOpen(true);
-                  }}
-                  className="w-full text-left px-4 py-2 text-sm text-surface-700 dark:text-surface-300 hover:bg-surface-50 dark:hover:bg-surface-700 flex items-center gap-2"
-                  data-testid="menu-getting-started"
-                >
-                  <Compass size={14} />
-                  Getting started
-                </button>
-                <button
-                  onClick={() => {
-                    setShowMenu(false);
                     setHelpOpen(true);
                   }}
                   className="w-full text-left px-4 py-2 text-sm text-surface-700 dark:text-surface-300 hover:bg-surface-50 dark:hover:bg-surface-700 flex items-center gap-2"
@@ -754,9 +740,6 @@ function Dashboard({
 
       {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
-      {onboardingOpen && (
-        <OnboardingModal onClose={() => setOnboardingOpen(false)} onOpenAgents={() => {setOnboardingOpen(false);openConnectFlow();}} />
-      )}
       {connectFlowOpen&&<AgentActionModal title={connectFlowEntryMode==='add'?'Add harness':'Connect a project agent'} presentation="drawer" wide testId="project-connect-detail" onClose={()=>setConnectFlowOpen(false)}>
         <ProjectConnectFlow entryMode={connectFlowEntryMode} identityKey={identityKey} workspace={workspaces.find(item=>item.workspace_id===workspace)??null} serverOrigin={window.location.origin}
           onClose={()=>setConnectFlowOpen(false)} onResume={item=>{setConnectFlowOpen(false);setPendingConnectionReturn({identityKey,workspaceId:item.workspace_id,openContext:true,

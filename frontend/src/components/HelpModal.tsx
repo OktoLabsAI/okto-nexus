@@ -53,43 +53,41 @@ const Li = ({ children }: { children: ReactNode }) => (
 );
 
 const SECTIONS: Section[] = [
-  {id: 'mcp-credentials', title: 'MCP credentials', icon: <KeyRound size={14} />, content: <MCPCredentialsHelp />},
   {
     id: "quickstart",
     title: "Quickstart",
     icon: <Rocket size={14} />,
     content: (
       <>
-        <H>Start the hub</H>
-        <Code>okto-nexus serve</Code>
+        <H>1. Create an agent</H>
         <P>
-          That's it: the dashboard opens at http://127.0.0.1:8202 with no key
-          (local access is trusted by design). Data lives in ~/.okto_nexus.
+          Open <b>Agents</b> and select <b>New agent</b>. Choose a harness that
+          is installed on this machine and a project folder. Its terminal opens
+          here, and you use it as in your own terminal. Open the agent again
+          to continue the same conversation.
         </P>
-        <H>Connect your first agent</H>
+        <H>2. Write to it</H>
         <P>
-          Choose Connect agent on Home or Conversations to resume an existing
-          project connection or add another harness, or run
-          <code>okto-nexus connect</code> in your project terminal. The dashboard
-          is optional. For an independently running MCP client, use the MCP
-          credentials guide; for another computer, use the Connector guide.
-          Administration remains available under <b>Advanced → Agents and execution
-          → Agent administration</b>.
+          Open <b>Conversations</b>, choose the agent and write. It answers in
+          the conversation that its terminal uses. Select <b>Ask outside its
+          conversation</b> for an answer that does not change it.
         </P>
-        <P>Home, Conversations, Graph and Artifacts are the main destinations.
-          Conversations is the chat surface; Message history under Advanced →
-          History and diagnostics is the technical message record. Needs attention
-          remains available from every page.</P>
-        <H>Watch it live</H>
+        <H>3. Connect a harness that already runs</H>
         <P>
-          The graph shows presence and traffic in real time (the ● Live chip
-          at the top). Click any element to inspect it.
+          In <b>Agents</b>, select <b>Connect a running harness</b> and run the
+          command that the window shows. The harness then appears in
+          Conversations and reads your message the next time it checks Nexus.
         </P>
-        <H>Send a smoke-test message</H>
+        <H>Files and pending items</H>
         <P>
-          Open <b>Conversations</b>, choose Message, select an audience and send
-          a turn. Replies appear in the same conversation, so it is the fastest
-          way to confirm that an agent is connected and responding.
+          <b>Files</b> has what the agents shared. The bell appears at the top
+          when something waits for you.
+        </P>
+        <H>More detail</H>
+        <P>
+          <b>Advanced</b> has the graph, the handoffs, the workspace statistics,
+          the history and the administration. The other topics of this help
+          explain them.
         </P>
       </>
     ),
@@ -144,6 +142,7 @@ const SECTIONS: Section[] = [
       </>
     ),
   },
+  {id: 'mcp-credentials', title: 'MCP credentials', icon: <KeyRound size={14} />, content: <MCPCredentialsHelp />},
   {
     id: "runtime",
     title: "Runtime setup",
@@ -461,13 +460,14 @@ okto-nexus-connector proxy show`}</Code>
   },
   {
     id: "meta-harness",
-    title: "Conversations",
+    title: "Message console",
     icon: <Bot size={14} />,
     content: (
       <>
-        <H>One conversation surface</H>
+        <H>Broadcasts and work requests</H>
         <P>
-          Conversations combines messages, agent replies, handoff requests and
+          For one chat with one agent, use <b>Conversations</b>. The message
+          console is in Advanced. It combines messages, agent replies, handoff requests and
           terminal handoff results in one chronological chat. Filter by one
           agent or keep the complete team conversation visible.
         </P>
@@ -590,16 +590,15 @@ okto-nexus-connector proxy show`}</Code>
   },
   {
     id: "artifacts",
-    title: "Artifacts",
+    title: "Files",
     icon: <Files size={14} />,
     content: (
       <>
         <H>Agent deliverables</H>
         <P>
-          Artifacts are files or structured text deliberately published by an
-          agent with <code>artifact_put</code>. Use the workspace, search and
-          type filters, then narrow the results by one or more producing agents
-          and a production date interval. Results are loaded in pages of 20.
+          Files are documents or structured text that an agent shared with
+          <code>artifact_put</code>. Search by name, or select <b>Filters</b>
+          for the type, the agent and the date. Results are loaded in pages of 20.
           Switch between the existing list and an Explorer-style grid whose
           file icons reflect common document, code, image, media, archive and
           spreadsheet types. Open a row or tile to preview text, Markdown,
