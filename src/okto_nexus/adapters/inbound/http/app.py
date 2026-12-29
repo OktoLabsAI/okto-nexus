@@ -728,6 +728,8 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
             embedded_inventory = getattr(app.state, 'embedded_inventory_owner', embedded_inventory)
             embedded_dispatch = getattr(app.state, 'embedded_dispatch_owner', embedded_dispatch)
             shutdown_coordinator = getattr(app.state, 'runtime_shutdown', shutdown_coordinator)
+            with contextlib.suppress(Exception):
+                await app.state.agent_console.shutdown()
             deps.runtime_admission_fence.close()
             runtime_boot = getattr(app.state, 'runtime_boot_owner', None)
             if runtime_boot is not None:
@@ -910,6 +912,13 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
         access=build_execution_access(deps), queries=SqliteHomeQueries(),
         attention=app.state.attention, observations=app.state.observations,
         clock=deps.clock, config=deps.config)
+    from ....application.agent_console import AgentConsoleService
+    from ...outbound.console.harnesses import InstalledHarnesses
+    from ...outbound.console.terminals import PosixTerminals
+    from ...outbound.sqlite.agent_console import SqliteAgentConsoleRepository
+    app.state.agent_console = AgentConsoleService(factory=deps.connection_factory,
+        repository=SqliteAgentConsoleRepository(), agents=deps.repos.agents, workspaces=deps.repos.workspaces,
+        harnesses=InstalledHarnesses(), terminals=PosixTerminals(), clock=deps.clock)
     app.state.workspace_analytics = workspace_analytics
     app.state.workspace_list = workspace_list
     app.state.workspace_health = workspace_health
@@ -995,6 +1004,8 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     from .observations import management_router as observation_management_router, publish_router as observation_publish_router
     app.include_router(observation_management_router(), prefix="/api/v1")
     app.include_router(observation_publish_router(), prefix="/v1")
+    from .agent_console import build_router as agent_console_router
+    app.include_router(agent_console_router(), prefix="/api/v1")
     app.include_router(stream.build_router(), prefix="/api/v1")
     app.mount("/mcp", mcp_app)
     return app

@@ -1,0 +1,230 @@
+"""Persistent agents and their terminal in the dashboard.
+
+A console has the power of a shell, so its access rule is narrower than the
+rest of the dashboard: a direct request from this machine, or a signed-in
+operator over HTTPS when remote consoles are enabled.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+from pathlib import PurePath
+from urllib.parse import urlsplit
+
+import anyio
+from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field
+from starlette.requests import HTTPConnection
+
+from ....domain.agent_console import MAX_INSTRUCTIONS, validate_size
+from ....errors import ErrorCode, OktoNexusError
+from .operator_auth import COOKIE
+from .routes import (
+    _map_error,
+    _ok,
+    _require_operator,
+    _resolve_permission_payload,
+    _run,
+)
+
+_LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
+_PROXY_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip", "via")
+_RECHECK_SECONDS = 15.0
+_MAX_FRAME = 1024 * 1024
+
+
+class ProfileBody(BaseModel):
+    harness: str = Field(min_length=1, max_length=40)
+    project_root: str = Field(min_length=1, max_length=4096)
+    model: str | None = Field(default=None, max_length=128)
+    instructions: str | None = Field(default=None, max_length=MAX_INSTRUCTIONS)
+    permission_mode: str | None = Field(default=None, max_length=40)
+
+
+class CreateBody(ProfileBody):
+    name: str = Field(min_length=1, max_length=100)
+    preset_id: str | None = None
+
+
+class OpenBody(BaseModel):
+    conversation: str = Field(default="last", min_length=1, max_length=64)
+    columns: int = Field(default=100, ge=1, le=10_000)
+    rows: int = Field(default=30, ge=1, le=10_000)
+
+
+def _from_this_machine(connection: HTTPConnection) -> bool:
+    """A direct loopback peer that also addressed this machine by a loopback name.
+
+    A proxy on this machine would make every remote person look local, and a
+    rebound domain would carry its own name in ``Host``.
+    """
+    if not getattr(connection.app.state, "local_open", False) or connection.client is None:
+        return False
+    host = (urlsplit("//" + connection.headers.get("host", "")).hostname or "").lower()
+    return (connection.client.host in _LOOPBACK and host in _LOOPBACK
+            and not any(name in connection.headers for name in _PROXY_HEADERS))
+
+
+def _signed_in(connection: HTTPConnection) -> bool:
+    return bool(connection.app.state.operator_auth.resolve(connection.cookies.get(COOKIE)))
+
+
+async def _allowed(connection: HTTPConnection) -> bool:
+    if _from_this_machine(connection):
+        return True
+    return (connection.app.state.deps.config.console_remote_enabled
+            and connection.url.scheme in ("https", "wss")
+            and await anyio.to_thread.run_sync(_signed_in, connection))
+
+
+async def _authorize(request: Request) -> None:
+    _require_operator()
+    if not await _allowed(request):
+        raise OktoNexusError(ErrorCode.PERMISSION_DENIED,
+            "Consoles are available only on the Nexus machine. To use them from another machine, enable remote "
+            "consoles on the Server, use HTTPS and sign in.", {})
+
+
+def _same_origin(ws: WebSocket) -> bool:
+    """Every browser sends ``Origin`` here, so a missing one is refused too."""
+    scheme = "https" if ws.url.scheme == "wss" else "http"
+    return ws.headers.getlist("origin") == [f"{scheme}://{ws.headers.get('host', '')}"]
+
+
+async def _send_output(ws: WebSocket, viewer) -> None:
+    while (data := await viewer.read()) is not None:
+        await ws.send_bytes(data)
+    event = {"type": "lagged"} if viewer.lagged else {"type": "ended", "code": viewer.terminal.exit_code}
+    await ws.send_text(json.dumps(event))
+
+
+async def _receive_input(ws: WebSocket, viewer) -> None:
+    while True:
+        text = await ws.receive_text()
+        if len(text) > _MAX_FRAME:
+            raise ValueError("The terminal input frame is too large.")
+        message = json.loads(text)
+        if message["type"] == "input":
+            viewer.terminal.write(message["data"].encode("utf-8", "surrogatepass"))
+        elif message["type"] == "resize":
+            viewer.terminal.resize(*validate_size(message["columns"], message["rows"]))
+
+
+async def _watch_access(ws: WebSocket, _viewer) -> None:
+    while await _allowed(ws):
+        await anyio.sleep(_RECHECK_SECONDS)
+
+
+def build_router() -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/consoles")
+    async def list_consoles(request: Request):
+        try:
+            _require_operator()
+            allowed = await _allowed(request)
+            service = request.app.state.agent_console
+            items = await anyio.to_thread.run_sync(service.describe)
+            harnesses = await anyio.to_thread.run_sync(service.harnesses)
+        except OktoNexusError as error:
+            return _map_error(error)
+        if not allowed:
+            # Another machine sees which agents exist, not where they work.
+            for item in items:
+                item["project"] = PurePath(item["project"]).name
+                item["instructions"] = None
+        return _ok({"allowed": allowed, "harnesses": harnesses, "items": items})
+
+    @router.post("/consoles")
+    async def create_persistent_agent(request: Request, body: CreateBody):
+        from ....application.agent_creation import create_agent_in_uow
+        deps, service = request.app.state.deps, request.app.state.agent_console
+
+        def create(uow):
+            flags, preset_id = _resolve_permission_payload(deps, uow, preset_id=body.preset_id, permissions=None)
+            agent_id = service.available_id(uow, body.name)
+            # The key is not shown: this agent works here, without a client to configure.
+            create_agent_in_uow(deps, uow, request.app.state.auth, agent_id=agent_id,
+                                metadata={"display_name": body.name.strip()}, permissions=flags, preset_id=preset_id)
+            service.save(uow, agent_id=agent_id, **body.model_dump(exclude={"name", "preset_id"}))
+            return agent_id
+
+        try:
+            await _authorize(request)
+            agent_id = await _run(request, create)
+        except OktoNexusError as error:
+            return _map_error(error)
+        return _ok({"agent_id": agent_id})
+
+    @router.put("/consoles/{agent_id}/profile")
+    async def save_profile(request: Request, agent_id: str, body: ProfileBody):
+        deps, service = request.app.state.deps, request.app.state.agent_console
+
+        def save(uow):
+            if agent_id == "operator" or deps.repos.agents.get(uow, agent_id) is None:
+                raise OktoNexusError(ErrorCode.NOT_FOUND, "agent not found", {})
+            service.save(uow, agent_id=agent_id, **body.model_dump())
+
+        try:
+            await _authorize(request)
+            await _run(request, save)
+        except OktoNexusError as error:
+            return _map_error(error)
+        return _ok({"agent_id": agent_id})
+
+    @router.post("/consoles/{agent_id}/open")
+    async def open_console(request: Request, agent_id: str, body: OpenBody):
+        try:
+            await _authorize(request)
+            conversation = await request.app.state.agent_console.open(
+                agent_id, conversation=body.conversation, columns=body.columns, rows=body.rows)
+        except OktoNexusError as error:
+            return _map_error(error)
+        return _ok({"agent_id": agent_id, "conversation": conversation})
+
+    @router.post("/consoles/{agent_id}/end")
+    async def end_console(request: Request, agent_id: str):
+        try:
+            await _authorize(request)
+            ended = await request.app.state.agent_console.close(agent_id)
+        except OktoNexusError as error:
+            return _map_error(error)
+        return _ok({"agent_id": agent_id, "ended": ended})
+
+    @router.websocket("/consoles/{agent_id}/stream")
+    async def console_stream(ws: WebSocket, agent_id: str):
+        # The HTTP authentication middleware does not see WebSockets.
+        if not _same_origin(ws) or not await _allowed(ws):
+            await ws.close(code=4403)
+            return
+        viewer = ws.app.state.agent_console.attach(agent_id)
+        if viewer is None:
+            await ws.close(code=4404)
+            return
+        await ws.accept()
+        close_code = 1000
+
+        async def run(job, code):
+            nonlocal close_code
+            try:
+                await job(ws, viewer)
+                close_code = code
+            except (WebSocketDisconnect, RuntimeError):
+                close_code = None  # The window is gone. The harness keeps running.
+            except (ValueError, KeyError, TypeError, AttributeError, OktoNexusError):
+                close_code = 1008
+            group.cancel_scope.cancel()
+
+        try:
+            async with anyio.create_task_group() as group:
+                group.start_soon(run, _send_output, 1000)
+                group.start_soon(run, _receive_input, 1000)
+                group.start_soon(run, _watch_access, 4403)
+            if close_code is not None:
+                with contextlib.suppress(RuntimeError):
+                    await ws.close(code=close_code)
+        finally:
+            viewer.detach()
+
+    return router

@@ -259,6 +259,9 @@ class NexusConfig:
     # Startup rollout gate. Agent/global opt-in remains independently required.
     runtime_handoff_auto_claim_enabled: bool = True
     runtime_session_interaction_enabled: bool = False
+    # A console has the same power as a shell. Other machines need this switch,
+    # HTTPS and a signed-in operator.
+    console_remote_enabled: bool = False
     # Startup-only indexed recovery of lost runtime commit notifications.
     # This is internal store polling, never native peer status polling.
     runtime_recovery_interval_seconds: int = 30
@@ -513,6 +516,9 @@ _BOOL_FIELDS: dict[str, tuple[str, str, bool]] = {
     ),
     "runtime_session_interaction_enabled": (
         "OKTO_NEXUS_RUNTIME_SESSION_INTERACTION_ENABLED", "--runtime-session-interaction-enabled", False,
+    ),
+    "console_remote_enabled": (
+        "OKTO_NEXUS_CONSOLE_REMOTE_ENABLED", "--console-remote-enabled", False,
     ),
     "auto_prune_on_start": (
         "OKTO_NEXUS_AUTO_PRUNE_ON_START",
