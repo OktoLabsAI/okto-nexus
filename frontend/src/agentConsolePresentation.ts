@@ -27,6 +27,23 @@ export function conversationLabel(timestamp: string, now = new Date()): string {
   return `${month} ${time}`;
 }
 
+interface AgentActivity {
+  active: boolean; open_conversation: string | null; answering: boolean; waiting_messages: number;
+  answers_paused: boolean; conversations: {last_opened_at: string}[];
+}
+/** One short state for the card. `live` means that the harness runs now. */
+export function agentActivity(agent: AgentActivity, now = new Date()): {text: string; live: boolean} {
+  const count = agent.waiting_messages;
+  const waiting = count === 0 ? '' : count === 1 ? '1 message waiting' : `${count} messages waiting`;
+  if (!agent.active) return {text: 'Disabled', live: false};
+  if (agent.answering) return {text: ['Answering a message', waiting].filter(Boolean).join(' · '), live: true};
+  if (agent.open_conversation) return {text: ['Terminal running', waiting].filter(Boolean).join(' · '), live: true};
+  if (agent.answers_paused) return {text: `Hourly limit reached · ${waiting}`, live: false};
+  if (waiting) return {text: waiting, live: false};
+  const last = agent.conversations[0];
+  return {text: last ? `Last used ${conversationLabel(last.last_opened_at, now)}` : 'Not used yet', live: false};
+}
+
 /** What a closed stream means. `null` means that the window should connect again. */
 export function streamClosed(code: number): string | null {
   if (code === 4403) return 'This address cannot open the console. Use Nexus on the machine where it runs.';

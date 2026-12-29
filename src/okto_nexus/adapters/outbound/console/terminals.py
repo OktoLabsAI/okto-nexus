@@ -61,8 +61,9 @@ class Viewer:
 
 
 class Terminal:
-    def __init__(self, native_session_id: str) -> None:
+    def __init__(self, native_session_id: str, on_end=lambda: None) -> None:
         self.native_session_id = native_session_id
+        self._on_end = on_end
         self.viewers: set[Viewer] = set()
         self.exit_code: int | None = None
         self.ended = asyncio.Event()
@@ -136,6 +137,7 @@ class Terminal:
         self.ended.set()
         for viewer in tuple(self.viewers):
             viewer.queue.put_nowait(None)
+        self._on_end()
 
     def attach(self) -> Viewer:
         viewer = Viewer(self, replay=self._attached and bool(self._replay))
@@ -198,10 +200,14 @@ class PosixTerminals:
 
     def __init__(self) -> None:
         self._terminals: dict[str, Terminal] = {}
+        self.on_end = lambda: None
 
     def _live(self, agent_id: str) -> Terminal | None:
         terminal = self._terminals.get(agent_id)
         return terminal if terminal is not None and not terminal.ended.is_set() else None
+
+    def running(self):
+        return frozenset(agent_id for agent_id in self._terminals if self._live(agent_id) is not None)
 
     def current(self, agent_id):
         terminal = self._live(agent_id)
@@ -213,7 +219,7 @@ class PosixTerminals:
         if sum(not item.ended.is_set() for item in self._terminals.values()) >= MAX_TERMINALS:
             raise OktoNexusError(ErrorCode.CONFLICT,
                 f"{MAX_TERMINALS} consoles are open. End one before you open another.", {})
-        terminal = Terminal(native_session_id)
+        terminal = Terminal(native_session_id, lambda: self.on_end())
         try:
             await terminal.start(command=command, directory=directory, columns=columns, rows=rows)
         except OSError as error:

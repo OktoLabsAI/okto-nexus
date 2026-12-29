@@ -6,6 +6,7 @@ the first start, so the same conversation can be resumed later.
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -13,6 +14,9 @@ from dataclasses import dataclass
 from ..errors import ErrorCode, OktoNexusError
 
 MAX_INSTRUCTIONS = 16_000
+#: Answers without a person are limited, so a mistake cannot spend an account.
+TURN_WINDOW_SECONDS = 3600
+MAX_TURNS_PER_WINDOW = 60
 MIN_COLUMNS, MAX_COLUMNS = 20, 500
 MIN_ROWS, MAX_ROWS = 5, 300
 
@@ -34,6 +38,7 @@ class ConsoleProfile:
     model: str | None = None
     instructions: str | None = None
     permission_mode: str | None = None
+    answers_messages: bool = False
 
 
 @dataclass(frozen=True)
@@ -44,6 +49,20 @@ class NativeSession:
     harness: str
     created_at: str
     last_opened_at: str
+
+
+@dataclass(frozen=True)
+class ConsoleTurn:
+    """One received message that asks this agent for an answer."""
+
+    turn_id: int
+    agent_id: str
+    stateless: bool
+    message_id: str
+    workspace_id: str
+    sender_id: str
+    subject: str | None
+    body: str | None
 
 
 def _invalid(message: str, **details) -> OktoNexusError:
@@ -99,13 +118,23 @@ def agent_id_from_name(name) -> str:
     return slug
 
 
-def harness_arguments(profile: ConsoleProfile, native_session_id: str, *, resume: bool) -> tuple[str, ...]:
-    """Arguments after the executable. They never pass through a shell."""
+def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *, resume: bool = False,
+                      turn: bool = False) -> tuple[str, ...]:
+    """Arguments after the executable. They never pass through a shell.
+
+    ``turn`` runs one request without a terminal and prints the answer. Without
+    a session identity the harness keeps nothing after that turn.
+    """
     if profile.harness == "claude_code":
-        arguments = ["--resume" if resume else "--session-id", native_session_id]
+        arguments = ["--print", "--output-format", "json"] if turn else []
+        if native_session_id is None:
+            arguments += ["--no-session-persistence"]
+        else:
+            arguments += ["--resume" if resume else "--session-id", native_session_id]
     elif profile.harness == "pi":
+        arguments = ["--print"] if turn else []
         # Pi opens the session with this identity, or creates it.
-        arguments = ["--session-id", native_session_id]
+        arguments += ["--no-session"] if native_session_id is None else ["--session-id", native_session_id]
     else:
         raise _invalid("Choose one of the supported harnesses.", supported=sorted(HARNESS_LABELS))
     if profile.model:
@@ -117,3 +146,38 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str, *, resume
         # an option or as a file name.
         arguments += ["--append-system-prompt", "Agent instructions:\n" + profile.instructions]
     return tuple(arguments)
+
+
+def turn_prompt(*, sender: str, subject: str | None, body: str | None) -> str:
+    """The text of one received message, as the harness reads it."""
+    heading = f"Message from {sender}, received through Okto Nexus."
+    parts = [heading, f"Subject: {subject}" if subject and subject != body else None, body or None,
+             "Your final answer is sent to the sender. If no answer is necessary, write only NO_REPLY."]
+    return "\n\n".join(part for part in parts if part)
+
+
+def turn_answer(harness: str, output: str, exit_code: int | None) -> str:
+    """The final answer that the harness printed. Raises when the turn failed."""
+    text, failed = output.strip(), exit_code != 0
+    if harness == "claude_code":
+        try:
+            result = json.loads(text)
+        except ValueError:
+            result = None
+        if isinstance(result, dict):
+            text, failed = str(result.get("result") or "").strip(), failed or bool(result.get("is_error"))
+        else:
+            failed = True
+    if failed or not text:
+        raise OktoNexusError(ErrorCode.CONFLICT, "The harness did not complete the answer.",
+                             {"reason": text[:500]} if text else {})
+    return text
+
+
+def fit_answer(text: str, limit: int) -> str:
+    """Keep an answer inside the message limit. The harness keeps the whole text."""
+    data = text.encode("utf-8")
+    if len(data) <= limit:
+        return text
+    note = "\n\n[The answer is longer. The complete text is in the agent's conversation.]"
+    return data[:max(0, limit - len(note))].decode("utf-8", "ignore").rstrip() + note

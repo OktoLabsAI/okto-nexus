@@ -32,3 +32,15 @@ test('Shift+Enter uses the sequence that each harness reads', () => {
   assert.equal(view.newLineSequence('claude_code'), '\x1b\r');
   assert.equal(view.newLineSequence('pi'), '\x1b[13;2u');
 });
+
+test('the card shows one state that a person understands', () => {
+  const now = new Date(2026, 11, 29, 18, 0);
+  const agent = {active: true, open_conversation: null, answering: false, waiting_messages: 0, answers_paused: false, conversations: []};
+  const text = patch => view.agentActivity({...agent, ...patch}, now);
+  assert.deepEqual(text({}), {text: 'Not used yet', live: false});
+  assert.deepEqual(text({active: false, answering: true}), {text: 'Disabled', live: false});
+  assert.deepEqual(text({open_conversation: 'x', waiting_messages: 1}), {text: 'Terminal running · 1 message waiting', live: true});
+  assert.deepEqual(text({answering: true, waiting_messages: 2}), {text: 'Answering a message · 2 messages waiting', live: true});
+  assert.deepEqual(text({waiting_messages: 3, answers_paused: true}), {text: 'Hourly limit reached · 3 messages waiting', live: false});
+  assert.equal(text({conversations: [{last_opened_at: new Date(2026, 11, 29, 9, 5).toISOString()}]}).text, 'Last used Today 09:05');
+});

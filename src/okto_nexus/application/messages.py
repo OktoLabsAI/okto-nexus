@@ -136,6 +136,7 @@ class MessageService:
         runtime_results=None,
         runtime_wake=None,
         coordination_requests=None,
+        console_answers=None,
     ) -> None:
         self._cf = connection_factory
         self._channels = channels
@@ -187,6 +188,9 @@ class MessageService:
         self._runtime_results = runtime_results
         self._runtime_wake = runtime_wake
         self._coordination_requests = coordination_requests
+        # Provider of the persistent agents that answer messages. The Server
+        # sets it after this service exists, so it is read for each send.
+        self._console_answers = console_answers or (lambda: None)
 
     @contextmanager
     def _send_uow(
@@ -276,7 +280,9 @@ class MessageService:
         session_secret: Any = None,
         no_reply: Any = False,
         client_request_id: Any = None,
+        stateless: Any = False,
         _approved_execution: bool = False,
+        _console_answer: bool = False,
         _runtime_context=None,
         _runtime_result_id=None,
         _nonexecuting_notification=False,
@@ -289,6 +295,12 @@ class MessageService:
 
         ``no_reply=True`` marks the message as final. It is delivered to every
         recipient inbox, but it never starts a runtime turn (no runtime operation).
+
+        ``stateless=True`` asks a persistent agent to answer without its saved
+        conversation: it neither reads nor changes it.
+
+        ``_console_answer`` is INTERNAL: this process ran the agent itself, so
+        no session credential exists to check. Every other gate stays active.
 
         ``_approved_execution`` is the INTERNAL one-shot bypass of the HITL
         interception (spec 2948b2a2 BR2): only the approval decision path sets
@@ -365,6 +377,8 @@ class MessageService:
         require_message_fields(from_agent_id, subject, body)
         if type(no_reply) is not bool:
             raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "no_reply must be a boolean.", {})
+        if type(stateless) is not bool:
+            raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "stateless must be a boolean.", {})
         enforce_inline_size(subject, body, self._max_inline_bytes)
         validate_target(target, now)
         # Reject targets that would broadcast against the GLOBAL registry under
@@ -441,7 +455,7 @@ class MessageService:
             # uow back, so a forged sender never persists anything. Skipped on
             # approved re-execution (spec 2948b2a2): authenticity was verified
             # at interception time and the ephemeral session may be long gone.
-            if not _approved_execution and not _runtime_result_id and not managed_binding:
+            if not _approved_execution and not _runtime_result_id and not managed_binding and not _console_answer:
                 verify_session_credentials(
                     self._sessions,
                     uow,
@@ -494,7 +508,7 @@ class MessageService:
                     request_hash=message_request_hash(subject=subject, body=body, target=target_echo,
                         channel_id=channel, artifacts=artifact_refs, parent_message_id=parent,
                         trace_id=explicit_trace, session_id=from_session_id if _is_nonempty_str(from_session_id) else None,
-                        source_session_key=source_session_key, no_reply=no_reply))
+                        source_session_key=source_session_key, no_reply=no_reply, stateless=stateless))
                 recovered = coordination.replay()
                 if recovered is not None:
                     return recovered
@@ -631,6 +645,7 @@ class MessageService:
                             "parent_message_id": parent,
                             "trace_id": resolved_trace,
                             **({"no_reply": True} if no_reply else {}),
+                            **({"stateless": True} if stateless else {}),
                             **({"_runtime_result_id": _runtime_result_id} if _runtime_result_id else {}),
                             **({'_managed_message_binding': managed_binding} if managed_binding else {}),
                             **({'_source_session_key': source_session_key} if source_session_key else {}),
@@ -673,8 +688,11 @@ class MessageService:
                     now=now, source_result_id=_runtime_result_id)
             self._agents.touch(uow, agent_id=from_agent_id, at=now)
 
+            answers = None if (_runtime_result_id or _nonexecuting_notification or no_reply) else self._console_answers()
+            answers_waiting = False
             # Fan out into each recipient's GLOBAL inbox (one delivery per agent).
             for recipient_id in recipients:
+                operation_id = None
                 delivery = self._deliveries.create(
                     uow,
                     delivery_id=new_delivery_id(),
@@ -713,6 +731,10 @@ class MessageService:
                         chain_limit=self.notify_chain_limit)
                     if operation_id:
                         runtime_operations.append(operation_id)
+                if answers is not None and not operation_id and not any(
+                        item["recipient_agent_id"] == recipient_id for item in runtime_rejections):
+                    answers_waiting |= answers.enqueue(uow, message=message, recipient_id=recipient_id,
+                                                       stateless=stateless)
 
             # Emit the single message.created event INSIDE this transaction; the
             # event_id is assigned by the Event Log slice within the same commit.
@@ -774,6 +796,9 @@ class MessageService:
                 self._runtime_wake()
             except Exception:
                 pass
+
+        if answers_waiting:
+            answers.wake()
 
         # Best-effort semantic index of the NEW message, in its OWN unit of work
         # AFTER the send committed (TR3 / br_0bdedc28): a failure here never

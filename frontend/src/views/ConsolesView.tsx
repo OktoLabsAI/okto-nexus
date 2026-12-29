@@ -1,12 +1,13 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {Pencil, Plus, SquareTerminal, Trash2} from 'lucide-react';
+import {MessageSquare, Pencil, Plus, SquareTerminal, Trash2} from 'lucide-react';
 import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
-import {conversationLabel, folderName} from '../agentConsolePresentation';
+import {agentActivity, folderName} from '../agentConsolePresentation';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from '../components/AgentActionModal';
 import {AgentConsole} from '../components/AgentConsole';
 import {AgentDefinitionForm} from '../components/AgentDefinitionForm';
+import {AgentQuestion} from '../components/AgentQuestion';
 
-type Panel = {kind: 'form'; agent: ConsoleAgent | null} | {kind: 'console' | 'remove'; agentId: string} | null;
+type Panel = {kind: 'form'; agent: ConsoleAgent | null} | {kind: 'console' | 'question' | 'remove'; agentId: string} | null;
 
 /** Agents that work in this machine's harnesses and keep their conversations there. */
 export function ConsolesView({projects}: {projects: string[]}) {
@@ -43,7 +44,7 @@ export function ConsolesView({projects}: {projects: string[]}) {
       <p className="mb-5 mt-1 text-sm text-surface-500">Choose a harness and a project folder. You work with it in its own terminal.</p>
       <button className="btn btn-primary" onClick={() => setPanel({kind: 'form', agent: null})}><Plus size={15}/>New agent</button></div>}
     <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map(agent => {
-      const last = agent.conversations[0];
+      const activity = agentActivity(agent);
       return <li key={agent.agent_id} className="panel flex flex-col p-4">
         <div className="flex items-start gap-2">
           <div className="mr-auto min-w-0"><h2 className="truncate font-semibold">{agent.name}</h2>
@@ -54,9 +55,10 @@ export function ConsolesView({projects}: {projects: string[]}) {
             onClick={() => setPanel({kind: 'remove', agentId: agent.agent_id})}><Trash2 size={15}/></button></>}
         </div>
         <div className="mt-4 flex items-center gap-2">
-          <p className="mr-auto text-xs text-surface-500">{!agent.active ? 'Disabled' : agent.open_conversation
-            ? <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400"><span className="h-2 w-2 rounded-full bg-emerald-500"/>Running</span>
-            : last ? `Last used ${conversationLabel(last.last_opened_at)}` : 'Not used yet'}</p>
+          <p className={`mr-auto inline-flex items-center gap-1.5 text-xs ${activity.live ? 'text-emerald-700 dark:text-emerald-400' : 'text-surface-500'}`}>
+            {activity.live && <span className="h-2 w-2 rounded-full bg-emerald-500"/>}{activity.text}</p>
+          {data?.allowed && agent.active && agent.answers_messages && <button className="btn btn-secondary"
+            onClick={() => setPanel({kind: 'question', agentId: agent.agent_id})}><MessageSquare size={15}/>Ask</button>}
           <button className="btn btn-primary" disabled={!data?.allowed || !agent.active}
             onClick={() => setPanel({kind: 'console', agentId: agent.agent_id})}><SquareTerminal size={15}/>Open</button>
         </div>
@@ -65,6 +67,7 @@ export function ConsolesView({projects}: {projects: string[]}) {
       projects={[...new Set([...items.map(item => item.project), ...projects])]} onClose={() => setPanel(null)}
       onSaved={agentId => {const created = !panel.agent; void load().then(() => setPanel(created ? {kind: 'console', agentId} : null));}}/>}
     {panel?.kind === 'console' && active && <AgentConsole agent={active} onClose={() => setPanel(null)} onChanged={() => void load()}/>}
+    {panel?.kind === 'question' && active && <AgentQuestion agent={active} onClose={() => setPanel(null)} onChanged={() => void load()}/>}
     {panel?.kind === 'remove' && active && <RemoveAgent agent={active} onClose={() => setPanel(null)} onRemoved={() => {setPanel(null); void load();}}/>}
   </div>;
 }

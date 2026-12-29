@@ -7,13 +7,16 @@ export interface ConsoleConversation {id: string; created_at: string; last_opene
 export interface ConsoleAgent {
   agent_id: string; name: string; active: boolean; color: string | null;
   harness: string; harness_label: string; project: string;
-  model: string | null; instructions: string | null; permission_mode: string | null;
+  model: string | null; instructions: string | null; permission_mode: string | null; answers_messages: boolean;
+  answering: boolean; waiting_messages: number; answers_paused: boolean;
   conversations: ConsoleConversation[]; open_conversation: string | null;
 }
 export interface ConsoleList {allowed: boolean; harnesses: ConsoleHarness[]; items: ConsoleAgent[]}
 export interface ConsoleDefinition {
   harness: string; project_root: string; model: string | null; instructions: string | null; permission_mode: string | null;
+  answers_messages: boolean;
 }
+export interface ConsoleAnswer {state: 'waiting' | 'running' | 'answered' | 'failed' | 'skipped'; answer: string | null}
 
 const path = (agentId: string, action: string) => `/api/v1/consoles/${encodeURIComponent(agentId)}/${action}`;
 const send = <T>(url: string, method: string, body: unknown = {}) => call<T>(url, {method, body: JSON.stringify(body)});
@@ -26,6 +29,10 @@ export const agentConsoleApi = {
     send<{agent_id: string}>(path(agentId, 'profile'), 'PUT', definition),
   open: (agentId: string, conversation: string, columns: number, rows: number) =>
     send<{conversation: string}>(path(agentId, 'open'), 'POST', {conversation, columns, rows}),
+  ask: (agentId: string, text: string, stateless: boolean) =>
+    send<{message_id: string | null; approval_required: boolean}>(path(agentId, 'ask'), 'POST', {text, stateless}),
+  answer: (agentId: string, messageId: string, signal?: AbortSignal) =>
+    call<ConsoleAnswer>(path(agentId, `answers/${encodeURIComponent(messageId)}`), {signal}),
   end: (agentId: string) => send<{ended: boolean}>(path(agentId, 'end'), 'POST'),
   remove: (agentId: string) => call<unknown>(`/api/v1/agents/${encodeURIComponent(agentId)}`, {method: 'DELETE'}),
   streamUrl: (agentId: string) =>

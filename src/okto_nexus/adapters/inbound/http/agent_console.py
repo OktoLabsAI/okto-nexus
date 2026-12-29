@@ -40,11 +40,17 @@ class ProfileBody(BaseModel):
     model: str | None = Field(default=None, max_length=128)
     instructions: str | None = Field(default=None, max_length=MAX_INSTRUCTIONS)
     permission_mode: str | None = Field(default=None, max_length=40)
+    answers_messages: bool = False
 
 
 class CreateBody(ProfileBody):
     name: str = Field(min_length=1, max_length=100)
     preset_id: str | None = None
+
+
+class AskBody(BaseModel):
+    text: str = Field(min_length=1, max_length=200_000)
+    stateless: bool = False
 
 
 class OpenBody(BaseModel):
@@ -185,6 +191,35 @@ def build_router() -> APIRouter:
         except OktoNexusError as error:
             return _map_error(error)
         return _ok({"agent_id": agent_id, "conversation": conversation})
+
+    @router.post("/consoles/{agent_id}/ask")
+    async def ask_agent(request: Request, agent_id: str, body: AskBody):
+        """Send one message from the operator. The answer arrives in Conversations."""
+        from .routes import _build_message_service
+        deps, service = request.app.state.deps, request.app.state.agent_console
+
+        def ask():
+            workspace_id = service.answering_workspace(agent_id)
+            return _build_message_service(deps).create_message(
+                workspace_id=workspace_id, from_agent_id="operator", body=body.text,
+                target={"strategy": "direct", "agent_id": agent_id}, stateless=body.stateless)
+
+        try:
+            await _authorize(request)
+            result = await anyio.to_thread.run_sync(ask)
+        except OktoNexusError as error:
+            return _map_error(error)
+        return _ok({"message_id": result.get("message_id"), "approval_required": "message_id" not in result})
+
+    @router.get("/consoles/{agent_id}/answers/{message_id}")
+    async def read_answer(request: Request, agent_id: str, message_id: str):
+        try:
+            await _authorize(request)
+            result = await anyio.to_thread.run_sync(
+                request.app.state.agent_console.answer, agent_id, message_id)
+        except OktoNexusError as error:
+            return _map_error(error)
+        return _ok(result)
 
     @router.post("/consoles/{agent_id}/end")
     async def end_console(request: Request, agent_id: str):

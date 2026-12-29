@@ -5,6 +5,7 @@ import {FitAddon} from '@xterm/addon-fit';
 import {Terminal} from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import './AgentConsole.css';
+import {ApiError} from '../api';
 import {agentConsoleApi, type ConsoleAgent} from '../agentConsoleApi';
 import {conversationLabel, endedMessage, folderName, newLineSequence, streamClosed} from '../agentConsolePresentation';
 
@@ -17,6 +18,7 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
   const [attempt, setAttempt] = useState(0);
   const [connecting, setConnecting] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
+  const [answering, setAnswering] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const screen = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -62,7 +64,7 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
       opened.onopen = () => {
         failures = 0;
         terminal.reset();
-        setConnecting(false); setNotice(null);
+        setConnecting(false); setNotice(null); setAnswering(false);
         send({type: 'resize', columns: terminal.cols, rows: terminal.rows});
         terminal.focus();
       };
@@ -91,18 +93,25 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
         timer = window.setTimeout(connect, RECONNECT_MS[failures++]);
       };
     };
-    setConnecting(true); setNotice(null);
+    setConnecting(true);
     agentConsoleApi.open(agent.agent_id, conversation, terminal.cols, terminal.rows).then(result => {
       if (stopped) return;
       setCurrent(result.conversation);
       changed.current();
       connect();
-    }).catch(error => {if (!stopped) {setConnecting(false); setNotice((error as Error).message);}});
+    }).catch(error => {
+      if (stopped) return;
+      setConnecting(false); setNotice((error as Error).message);
+      // Two processes on one conversation would mix it, so the terminal waits.
+      const answering = error instanceof ApiError && !!(error.details as {answering?: boolean} | undefined)?.answering;
+      setAnswering(answering);
+      if (answering) timer = window.setTimeout(() => setAttempt(value => value + 1), 3000);
+    });
     return () => {stopped = true; window.clearTimeout(timer); observer.disconnect(); socket?.close(); terminal.dispose();};
     // A conversation change or a new attempt starts a new terminal window.
   }, [agent.agent_id, agent.harness, agent.harness_label, conversation, attempt]);
 
-  const show = useCallback((next: string) => {setConversation(next); setAttempt(value => value + 1);}, []);
+  const show = useCallback((next: string) => {setNotice(null); setConversation(next); setAttempt(value => value + 1);}, []);
   const end = () => {agentConsoleApi.end(agent.agent_id).catch(error => setNotice((error as Error).message));};
   // The current conversation appears in the history only after its first message.
   const earlier = agent.conversations.filter(item => item.id !== current);
@@ -128,8 +137,9 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
       </header>
       <div className="agent-console-screen"><div ref={screen} data-testid="agent-console-screen"/></div>
       {(notice || connecting) && <div className="agent-console-notice" role="status">
-        <p>{notice ?? `Opening ${agent.harness_label}…`}</p>
-        {notice && <button type="button" onClick={() => show(current ?? 'last')}>Open again</button>}
+        <p>{answering ? `${agent.name} is answering a message. The terminal opens when it finishes.` : notice ?? `Opening ${agent.harness_label}…`}</p>
+        {answering ? <button type="button" onClick={() => {void agentConsoleApi.end(agent.agent_id).then(() => show('last'));}}>Stop it and open</button>
+          : notice && <button type="button" onClick={() => show(current ?? 'last')}>Open again</button>}
       </div>}
     </section>
   </div>, document.body);

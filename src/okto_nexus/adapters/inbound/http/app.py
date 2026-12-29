@@ -712,6 +712,7 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
         try:
             from ....bootstrap.server_runtime import start_runtime_services
             embedded_core_host, embedded_inventory, embedded_dispatch, shutdown_coordinator = await start_runtime_services(app)
+            await deps.console_answers.start()
             async with mcp_server.session_manager.run():
                 yield
         finally:
@@ -728,6 +729,8 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
             embedded_inventory = getattr(app.state, 'embedded_inventory_owner', embedded_inventory)
             embedded_dispatch = getattr(app.state, 'embedded_dispatch_owner', embedded_dispatch)
             shutdown_coordinator = getattr(app.state, 'runtime_shutdown', shutdown_coordinator)
+            with contextlib.suppress(Exception):
+                await deps.console_answers.shutdown()
             with contextlib.suppress(Exception):
                 await app.state.agent_console.shutdown()
             deps.runtime_admission_fence.close()
@@ -919,6 +922,14 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     app.state.agent_console = AgentConsoleService(factory=deps.connection_factory,
         repository=SqliteAgentConsoleRepository(), agents=deps.repos.agents, workspaces=deps.repos.workspaces,
         harnesses=InstalledHarnesses(), terminals=PosixTerminals(), clock=deps.clock)
+    from ....application.agent_console_answers import AgentConsoleAnswers
+    from ...outbound.console.turns import PosixHarnessTurns
+    from ..mcp.tools.inbox import build_service as build_inbox
+    from ..mcp.tools.messages import build_service as build_messages
+    deps.console_answers = AgentConsoleAnswers(factory=deps.connection_factory,
+        repository=SqliteAgentConsoleRepository(), console=app.state.agent_console, turns=PosixHarnessTurns(),
+        messages=build_messages(deps, register_approval_executor=False), inbox=build_inbox(deps),
+        agents=deps.repos.agents, clock=deps.clock, config=deps.config)
     app.state.workspace_analytics = workspace_analytics
     app.state.workspace_list = workspace_list
     app.state.workspace_health = workspace_health

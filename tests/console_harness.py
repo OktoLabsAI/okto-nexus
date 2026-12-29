@@ -1,0 +1,45 @@
+"""A small program that behaves like Claude Code in the console tests.
+
+It owns the terminal, keeps a history file after the first message, refuses to
+resume an unknown conversation and answers one request with ``--print``.
+"""
+
+HARNESS = r'''#!{python}
+import json, os, pathlib, signal, sys, time
+args = sys.argv[1:]
+root = pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"], "projects", "demo")
+if args[0] == "--print":
+    args = args[3:]
+    session = None if args[0] == "--no-session-persistence" else args[1]
+    history = root / ((session or "none") + ".jsonl")
+    if args[0] == "--resume" and not history.exists():
+        print("No conversation found"); sys.exit(1)
+    prompt = sys.stdin.read()
+    if "take long" in prompt:
+        root.mkdir(parents=True, exist_ok=True); (root.parents[1] / "started").touch(); time.sleep(60)
+    if "break" in prompt:
+        print(json.dumps(dict(type="result", is_error=True, result="Your account has no credit."))); sys.exit(1)
+    if session:
+        root.mkdir(parents=True, exist_ok=True)
+        with history.open("a") as stream: stream.write(json.dumps(prompt) + "\n")
+    seen = len(history.read_text().splitlines()) if session else 0
+    text = "NO_REPLY" if "stay quiet" in prompt else "Answer %d to: %s" % (seen, prompt.splitlines()[-3])
+    print(json.dumps(dict(type="result", is_error=False, result=text, args=args))); sys.exit(0)
+session = args[1]
+history = root / (session + ".jsonl")
+if args[0] == "--resume" and not history.exists():
+    print("No conversation found"); sys.exit(1)
+def size(*_):
+    columns, rows = os.get_terminal_size(0)
+    print("SIZE %dx%d" % (columns, rows), flush=True)
+signal.signal(signal.SIGWINCH, size)
+print("READY " + json.dumps(dict(args=args, tty=os.isatty(0), folder=os.getcwd(), term=os.environ["TERM"],
+      leaked=[k for k in os.environ if k.startswith("OKTO_NEXUS_") or k == "CLAUDECODE"],
+      foreground=os.tcgetpgrp(0) == os.getpgrp())), flush=True)
+size()
+for line in sys.stdin:
+    history.parent.mkdir(parents=True, exist_ok=True)
+    with history.open("a") as stream: stream.write(line)
+    if line.strip() == "exit": print("BYE"); sys.exit(7)
+    print("SAID " + line.strip(), flush=True)
+'''

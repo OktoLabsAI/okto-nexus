@@ -9,6 +9,7 @@ import sys
 import time
 
 import pytest
+from console_harness import HARNESS
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
@@ -33,31 +34,6 @@ from okto_nexus.errors import OktoNexusError
 
 ORIGIN = {"origin": "http://127.0.0.1:8202"}
 posix_only = pytest.mark.skipif(os.name != "posix", reason="Consoles use POSIX pseudo terminals.")
-
-# Behaves like a harness: owns the terminal, keeps a history file after the
-# first message, refuses to resume an unknown conversation.
-HARNESS = r'''#!{python}
-import json, os, pathlib, signal, sys
-args = sys.argv[1:]
-session = args[1]
-history = pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"], "projects", "demo", session + ".jsonl")
-if args[0] == "--resume" and not history.exists():
-    print("No conversation found"); sys.exit(1)
-def size(*_):
-    columns, rows = os.get_terminal_size(0)
-    print("SIZE %dx%d" % (columns, rows), flush=True)
-signal.signal(signal.SIGWINCH, size)
-print("READY " + json.dumps(dict(args=args, tty=os.isatty(0), folder=os.getcwd(), term=os.environ["TERM"],
-      leaked=[k for k in os.environ if k.startswith("OKTO_NEXUS_") or k == "CLAUDECODE"],
-      foreground=os.tcgetpgrp(0) == os.getpgrp())), flush=True)
-size()
-for line in sys.stdin:
-    history.parent.mkdir(parents=True, exist_ok=True)
-    with history.open("a") as stream: stream.write(line)
-    if line.strip() == "exit": print("BYE"); sys.exit(7)
-    print("SAID " + line.strip(), flush=True)
-'''
-
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
