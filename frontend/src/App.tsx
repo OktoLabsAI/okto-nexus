@@ -610,7 +610,7 @@ function Dashboard({
               : <button type="button" className="underline focus-visible:ring-2" onClick={() => setView(crumb.id)}>{crumb.label}</button>}
           </span>)}
         </nav>
-        <div className="ml-auto w-full sm:w-auto min-w-0 flex items-center gap-2 text-xs">
+        <div className={`ml-auto ${simple && view !== 'Artifacts' ? '' : 'w-full'} sm:w-auto min-w-0 flex items-center gap-2 text-xs`}>
           {(simple?view==='Artifacts'&&workspaces.length>1:view!=='Home')&&<label className="flex min-w-0 flex-1 sm:flex-none items-center gap-2">
           <span className="font-medium">Project</span>
           <select
