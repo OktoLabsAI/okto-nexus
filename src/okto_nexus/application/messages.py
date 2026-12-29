@@ -46,6 +46,7 @@ from ..domain.messages import (
     validate_target,
 )
 from ..domain.inbox import (
+    DELIVERY_READ,
     DELIVERY_UNREAD,
     assert_deliverable_message_target,
     new_delivery_id,
@@ -664,7 +665,8 @@ class MessageService:
                     delivery_id=new_delivery_id(),
                     message_id=message.message_id,
                     recipient_agent_id=recipient_id,
-                    status=DELIVERY_UNREAD,
+                    status=DELIVERY_READ if _runtime_result_id and self._runtime_results.stored_only(uow,
+                        result_id=_runtime_result_id, recipient_id=recipient_id) else DELIVERY_UNREAD,
                     created_at=now,
                 )
                 if self._runtime_planner and not (_runtime_result_id or _nonexecuting_notification or no_reply) and getattr(self._config, "feature_harness_integrations", False):

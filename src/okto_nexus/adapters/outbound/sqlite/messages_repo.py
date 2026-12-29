@@ -418,9 +418,10 @@ class SqliteMessageDeliveryRepo(_ClockBacked):
         try:
             uow.connection.execute(
                 "INSERT INTO message_deliveries "
-                "(delivery_id, message_id, recipient_agent_id, status, created_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (delivery_id, message_id, recipient_agent_id, status, now),
+                "(delivery_id, message_id, recipient_agent_id, status, read_at, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (delivery_id, message_id, recipient_agent_id, status,
+                 now if status == DELIVERY_READ else None, now),
             )
         except sqlite3.Error as exc:
             raise _db_error("creating message delivery", exc) from exc
@@ -429,6 +430,7 @@ class SqliteMessageDeliveryRepo(_ClockBacked):
             message_id=message_id,
             recipient_agent_id=recipient_agent_id,
             status=status,
+            read_at=now if status == DELIVERY_READ else None,
             created_at=now,
         )
 

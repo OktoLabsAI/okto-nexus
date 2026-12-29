@@ -416,17 +416,43 @@ def test_reply_with_relay_on_enqueues_one_operation_for_the_sender(relay_pair, m
     assert ops == ['subject', 'caller']
 
 
-def test_no_reply_marker_skips_relay_and_keeps_the_message(relay_pair, monkeypatch):
+def publication_status(setup, row):
+    with setup[0].connection_factory.unit_of_work(write=False) as uow:
+        return [tuple(r) for r in uow.connection.execute(
+            'SELECT recipient_agent_id,status,read_at IS NOT NULL FROM message_deliveries WHERE message_id=?',
+            (row['publication_message_id'],))]
+
+
+@pytest.mark.parametrize('output', ['NO_REPLY nothing to add', 'Work is done.\n\nNO_REPLY\n'])
+def test_no_reply_marker_skips_relay_and_keeps_the_message(relay_pair, monkeypatch, output):
     setup, _, _, peers, factory = relay_pair
-    factory.output = 'NO_REPLY nothing to add'
+    factory.output = output
     assert send(setup, monkeypatch)['ok']
     row = settled(setup, 'SKIPPED_NO_REPLY')
     assert row['publication_state'] == 'PUBLISHED' and row['publication_message_id']
     with setup[0].connection_factory.unit_of_work(write=False) as uow:
         assert uow.connection.execute('SELECT COUNT(*) FROM delivery_outbox').fetchone()[0] == 1
         assert uow.connection.execute('SELECT body FROM messages WHERE message_id=?',
-            (row['publication_message_id'],)).fetchone()[0].startswith('NO_REPLY')
+            (row['publication_message_id'],)).fetchone()[0].strip() == output.strip()
     assert row['relay_reason']
+    # The answer stays in the history of the sender, but it asks for no attention (#99).
+    assert publication_status(setup, row) == [('caller', 'read', 1)]
+
+
+@pytest.mark.parametrize('output,status', [('NO_REPLY', 'read'), ('The answer', 'unread')])
+def test_without_a_relay_only_a_real_answer_is_unread(relay_pair, monkeypatch, output, status):
+    setup, *_, factory = relay_pair
+    factory.output = output
+    with setup[0].connection_factory.unit_of_work() as uow:
+        uow.connection.execute("UPDATE agent_endpoints SET public_config=?", (json.dumps(dict(relay_results=False)),))
+    assert send(setup, monkeypatch)['ok']
+    from test_agent_recovery_isolation import eventually
+    def published():
+        with setup[0].connection_factory.unit_of_work(write=False) as uow:
+            row = uow.connection.execute("SELECT publication_message_id FROM runtime_results "
+                                         "WHERE publication_state='PUBLISHED'").fetchone()
+        return bool(row) and publication_status(setup, row)[0][1] == status
+    eventually(published)
 
 
 def test_turn_that_answers_a_lifecycle_notice_is_not_relayed(relay_pair, monkeypatch):
@@ -447,6 +473,7 @@ def test_turn_that_answers_a_lifecycle_notice_is_not_relayed(relay_pair, monkeyp
         # Only the notice delivery exists. No new turn goes to the named sender.
         assert [r[0] for r in uow.connection.execute('SELECT recipient_agent_id FROM delivery_outbox')] == ['subject']
         assert uow.connection.execute('SELECT COUNT(*) FROM runtime_relay_decisions').fetchone()[0] == 0
+    assert publication_status(setup, row) == [('caller', 'read', 1)]
 
 
 def test_verifier_reply_is_relayed_despite_automatic_completion_notice(relay_pair, monkeypatch):

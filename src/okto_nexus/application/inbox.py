@@ -51,6 +51,7 @@ from ..domain.messages import (
     MESSAGE_READ_TYPE,
     MESSAGE_STREAM,
     READ_RECEIPT_KIND,
+    is_server_notice,
     parse_target,
 )
 from ..errors import ErrorCode, OktoNexusError
@@ -563,6 +564,8 @@ class InboxService:
                 continue  # self-send: you know you read it
             if self._is_receipt(message):
                 continue  # receipts never generate receipts
+            if is_server_notice(message.message_id, message.body):
+                continue  # the named sender never wrote this notice (#95)
             groups.setdefault((sender, message.workspace_id), []).append(message)
         for (sender, workspace_id), batch in groups.items():
             if self._agents is None or self._agents.get(uow, sender) is None:

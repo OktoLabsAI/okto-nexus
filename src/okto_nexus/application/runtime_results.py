@@ -9,7 +9,7 @@ import hashlib
 from ..errors import ErrorCode, OktoNexusError
 from ..domain.runtime_context import RuntimeRequestContext
 from ..domain.inbox import requires_known_recipient
-from ..domain.messages import GENERIC_RUNTIME_SUBJECT, derive_subject, is_lifecycle_notice
+from ..domain.messages import GENERIC_RUNTIME_SUBJECT, derive_subject, is_no_reply, is_server_notice
 from ..domain.tag_selector import reachable
 from ..domain.targets import target_strategy
 from .permissions import permission_set_for
@@ -169,17 +169,33 @@ class RuntimeResultService:
             raise OktoNexusError(ErrorCode.PERMISSION_DENIED, "Result relay is not authorized or source did not succeed.", {})
         return row
 
-    NO_REPLY_MARKER = "NO_REPLY"
-
-    def _relay_skip(self, uow, row, *, message, delivery, now):
-        """Return (state, reason) when the relay must not start a new turn, else None."""
-        if (row["output_text"] or "").lstrip().startswith(self.NO_REPLY_MARKER):
-            return "SKIPPED_NO_REPLY", "The turn output starts with NO_REPLY."
+    @staticmethod
+    def _needs_no_reader(uow, row):
+        """Return (state, reason) when nobody waits for this output, else None."""
+        if is_no_reply(row["output_text"]):
+            return "SKIPPED_NO_REPLY", "The turn output declines a reply with NO_REPLY."
         # A lifecycle notice names the claimant (or the creator) as its sender, but
         # the server wrote it. A relay would wake that agent with an answer it never asked for.
         source = uow.connection.execute("SELECT body FROM messages WHERE message_id=?", (row["parent_id"],)).fetchone()
-        if source and is_lifecycle_notice(source[0]):
+        if source and is_server_notice(row["parent_id"], source[0]):
             return "SKIPPED_SYSTEM_NOTICE", "The turn answered a system notice."
+        return None
+
+    def stored_only(self, uow, *, result_id, recipient_id):
+        """Whether the publication lands as read for ``recipient_id`` (#95, #99).
+
+        Only the original sender qualifies. Other configured recipients and a
+        partial output of a failed turn stay unread.
+        """
+        row = self.row(uow, result_id)
+        return (recipient_id == row["recipient_id"] and row["delivery_outcome"] not in ("interrupted", "failed")
+                and self._needs_no_reader(uow, row) is not None)
+
+    def _relay_skip(self, uow, row, *, message, delivery, now):
+        """Return (state, reason) when the relay must not start a new turn, else None."""
+        quiet = self._needs_no_reader(uow, row)
+        if quiet:
+            return quiet
         # The agent already answered the sender with message_create during this turn.
         # Server notices, receipts and runtime publications never count as a direct answer.
         direct = uow.connection.execute(
