@@ -62,6 +62,7 @@ import {clearHomeContinuationRequests} from "./components/home/continuation";
 import {OperationalHome} from "./components/home/OperationalHome";
 import type {HomeAttentionReturn} from "./homeEntryInspection";
 import { AgentsView } from "./views/AgentsView";
+import {ConsolesView} from './views/ConsolesView';
 import { MessagesView } from "./views/MessagesView";
 import { HandoffsView } from "./views/HandoffsView";
 import { MetaHarnessView } from "./views/MetaHarnessView";
@@ -868,6 +869,7 @@ function Dashboard({
                     onRefreshAttention={attention.refresh} onNavigate={setView} workspaces={workspaces} onWorkspaceChange={pickWorkspace} onSetupAgent={openConnectFlow}/>}
             </div>
           </div>}
+          {view === 'Consoles' && <ConsolesView projects={workspaces.flatMap(item => item.root_realpath && !item.path_redacted ? [item.root_realpath] : [])}/>}
           {view === 'Advanced' && <AdvancedView memoryEnabled={memoryEnabled} onNavigate={setView}/>}
           {view === 'Attention' && <div className="h-full flex flex-col min-h-0">
             <p className="px-4 pt-3 text-xs text-surface-500">All projects and Server incidents. The project selector does not filter this queue.</p>

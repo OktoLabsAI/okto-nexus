@@ -1,0 +1,33 @@
+// Persistent agents and their terminal. The native conversation id is a handle
+// for the API and is never shown to the person.
+import {call} from './api';
+
+export interface ConsoleHarness {id: string; label: string; available: boolean; permission_modes: string[]}
+export interface ConsoleConversation {id: string; created_at: string; last_opened_at: string}
+export interface ConsoleAgent {
+  agent_id: string; name: string; active: boolean; color: string | null;
+  harness: string; harness_label: string; project: string;
+  model: string | null; instructions: string | null; permission_mode: string | null;
+  conversations: ConsoleConversation[]; open_conversation: string | null;
+}
+export interface ConsoleList {allowed: boolean; harnesses: ConsoleHarness[]; items: ConsoleAgent[]}
+export interface ConsoleDefinition {
+  harness: string; project_root: string; model: string | null; instructions: string | null; permission_mode: string | null;
+}
+
+const path = (agentId: string, action: string) => `/api/v1/consoles/${encodeURIComponent(agentId)}/${action}`;
+const send = <T>(url: string, method: string, body: unknown = {}) => call<T>(url, {method, body: JSON.stringify(body)});
+
+export const agentConsoleApi = {
+  list: (signal?: AbortSignal) => call<ConsoleList>('/api/v1/consoles', {signal}),
+  create: (name: string, definition: ConsoleDefinition) =>
+    send<{agent_id: string}>('/api/v1/consoles', 'POST', {name, ...definition}),
+  save: (agentId: string, definition: ConsoleDefinition) =>
+    send<{agent_id: string}>(path(agentId, 'profile'), 'PUT', definition),
+  open: (agentId: string, conversation: string, columns: number, rows: number) =>
+    send<{conversation: string}>(path(agentId, 'open'), 'POST', {conversation, columns, rows}),
+  end: (agentId: string) => send<{ended: boolean}>(path(agentId, 'end'), 'POST'),
+  remove: (agentId: string) => call<unknown>(`/api/v1/agents/${encodeURIComponent(agentId)}`, {method: 'DELETE'}),
+  streamUrl: (agentId: string) =>
+    `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}${path(agentId, 'stream')}`,
+};

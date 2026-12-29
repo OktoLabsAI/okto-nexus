@@ -167,6 +167,7 @@ def test_terminal_is_real_and_the_conversation_survives(setup):
     assert first.status_code == 200, first.text
     conversation = first.json()["data"]["conversation"]
     with stream(client) as ws:
+        assert ws.receive_json() == {"type": "start", "replay": False}
         seen = read_until(ws, "SIZE")
         ready = json.loads(re.search(r"READY (\{.*\})", seen)[1])
         assert ready["args"] == ["--session-id", conversation, "--model", "opus", "--permission-mode", "plan",
@@ -181,7 +182,8 @@ def test_terminal_is_real_and_the_conversation_survives(setup):
     # Closing the window keeps the harness. A new window sees the recent output.
     assert item(client)["open_conversation"] == conversation
     with stream(client) as ws:
-        read_until(ws, "SAID olá")
+        assert ws.receive_json() == {"type": "start", "replay": True}
+        assert "READY" in read_until(ws, "SAID olá")
         say(ws, "exit")
         assert '"code": 7' in read_until(ws, '"ended"')
     assert item(client)["open_conversation"] is None
@@ -207,7 +209,10 @@ def test_new_conversation_keeps_the_previous_one(setup):
     assert second != first and item(client)["open_conversation"] == second
     assert opened(first).json()["data"]["conversation"] == first
     assert opened("not-mine").status_code == 404
-    assert client.post("/api/v1/consoles/code-reviewer/end").json()["data"]["ended"] is True
+    with stream(client) as ws:
+        read_until(ws, "SIZE")
+        assert client.post("/api/v1/consoles/code-reviewer/end").json()["data"]["ended"] is True
+        assert '"ended", "code": null' in read_until(ws, '"ended"')
     assert item(client)["open_conversation"] is None
 
 

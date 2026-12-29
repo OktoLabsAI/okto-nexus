@@ -33,10 +33,10 @@ function buttons(tree,result=[]) {
   React.Children.forEach(tree.props.children,child=>buttons(child,result));return result;
 }
 
-test('actual sidebar renders only four primary destinations plus Advanced, preserving legacy IDs and unread badge',()=>{
+test('actual sidebar renders only five primary destinations plus Advanced, preserving legacy IDs and unread badge',()=>{
   const markup=html(NavigationSidebar,{view:'Home',unread:7,onNavigate(){}});
-  assert.equal((markup.match(/<button/g)||[]).length,5);
-  assert.deepEqual([...markup.matchAll(/data-view="([^"]+)"/g)].map(x=>x[1]),['Home','Meta-harness','Graph','Artifacts','Advanced']);
+  assert.equal((markup.match(/<button/g)||[]).length,6);
+  assert.deepEqual([...markup.matchAll(/data-view="([^"]+)"/g)].map(x=>x[1]),['Home','Consoles','Meta-harness','Graph','Artifacts','Advanced']);
   assert.match(markup,/Conversations/);assert.match(markup,/unread-badge-Meta-harness/);
   assert.doesNotMatch(markup,/data-view="(?:Messages|Attention|Agents|Runtimes|Settings)"/);
 });

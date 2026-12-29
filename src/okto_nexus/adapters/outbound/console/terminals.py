@@ -35,6 +35,8 @@ class Viewer:
     queue: asyncio.Queue = field(default_factory=asyncio.Queue)
     pending: int = 0
     lagged: bool = False
+    # The first chunk repeats output that another window already answered.
+    replay: bool = False
 
     def offer(self, data: bytes) -> None:
         if self.lagged:
@@ -68,6 +70,8 @@ class Terminal:
         self._master = -1
         self._replay: deque[bytes] = deque()
         self._replay_size = 0
+        self._attached = False
+        self._stopping = False
         self._input = bytearray()
         self._size = (0, 0)
         self._watcher: asyncio.Task | None = None
@@ -113,7 +117,9 @@ class Terminal:
             viewer.offer(data)
 
     async def _watch(self) -> None:
-        self.exit_code = await self._process.wait()
+        code = await self._process.wait()
+        # A requested stop ends the harness with a signal. That is not an error.
+        self.exit_code = None if self._stopping else code
         # Collect what the harness printed just before it left.
         await asyncio.sleep(0.05)
         with contextlib.suppress(OSError, ValueError):
@@ -132,7 +138,8 @@ class Terminal:
             viewer.queue.put_nowait(None)
 
     def attach(self) -> Viewer:
-        viewer = Viewer(self)
+        viewer = Viewer(self, replay=self._attached and bool(self._replay))
+        self._attached = True
         if self._replay:
             viewer.offer(b"".join(self._replay))
         if self.ended.is_set():
@@ -175,6 +182,7 @@ class Terminal:
             fcntl.ioctl(self._master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
 
     async def stop(self) -> None:
+        self._stopping = True
         for number in (signal.SIGHUP, signal.SIGTERM, signal.SIGKILL):
             if self.ended.is_set():
                 break

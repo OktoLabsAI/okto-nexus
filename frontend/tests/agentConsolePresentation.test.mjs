@@ -1,0 +1,34 @@
+import {readFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import ts from 'typescript';
+
+const source = await readFile(new URL('../src/agentConsolePresentation.ts', import.meta.url), 'utf8');
+const compiled = ts.transpileModule(source, {compilerOptions: {module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022}}).outputText;
+const view = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+
+test('a conversation is named by when it was used', () => {
+  const now = new Date(2026, 11, 29, 18, 0);
+  const at = (...parts) => view.conversationLabel(new Date(...parts).toISOString(), now);
+  assert.equal(at(2026, 11, 29, 9, 5), 'Today 09:05');
+  assert.equal(at(2026, 11, 28, 23, 59), 'Yesterday 23:59');
+  assert.equal(at(2026, 2, 12, 9, 10), '12 Mar 09:10');
+  assert.match(at(2025, 2, 12, 9, 10), /^12 Mar 2025 09:10$/);
+  assert.equal(view.conversationLabel('broken', now), 'Earlier conversation');
+});
+
+test('a project is named by its folder on every system', () => {
+  assert.equal(view.folderName('/Users/ana/projects/shop/'), 'shop');
+  assert.equal(view.folderName('C:\\work\\shop'), 'shop');
+  assert.equal(view.folderName('/'), '/');
+});
+
+test('only a lost connection connects again', () => {
+  for (const code of [4403, 4404, 1008]) assert.ok(view.streamClosed(code));
+  for (const code of [1000, 1001, 1006, 1012]) assert.equal(view.streamClosed(code), null);
+});
+
+test('Shift+Enter uses the sequence that each harness reads', () => {
+  assert.equal(view.newLineSequence('claude_code'), '\x1b\r');
+  assert.equal(view.newLineSequence('pi'), '\x1b[13;2u');
+});

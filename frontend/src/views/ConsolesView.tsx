@@ -1,0 +1,83 @@
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {Pencil, Plus, SquareTerminal, Trash2} from 'lucide-react';
+import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
+import {conversationLabel, folderName} from '../agentConsolePresentation';
+import {AgentActionModal, AgentModalFooter, ModalCancelButton} from '../components/AgentActionModal';
+import {AgentConsole} from '../components/AgentConsole';
+import {AgentDefinitionForm} from '../components/AgentDefinitionForm';
+
+type Panel = {kind: 'form'; agent: ConsoleAgent | null} | {kind: 'console' | 'remove'; agentId: string} | null;
+
+/** Agents that work in this machine's harnesses and keep their conversations there. */
+export function ConsolesView({projects}: {projects: string[]}) {
+  const [data, setData] = useState<ConsoleList | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [panel, setPanel] = useState<Panel>(null);
+  const request = useRef(0);
+  const load = useCallback(() => {
+    const id = ++request.current;
+    return agentConsoleApi.list().then(value => {if (id === request.current) {setData(value); setError(null);}})
+      .catch(reason => {if (id === request.current) setError((reason as Error).message);});
+  }, []);
+  useEffect(() => {
+    void load();
+    const timer = window.setInterval(() => void load(), 10_000);
+    return () => {window.clearInterval(timer); request.current++;};
+  }, [load]);
+  const active = panel && panel.kind !== 'form' ? data?.items.find(item => item.agent_id === panel.agentId) : undefined;
+  const items = data?.items ?? [];
+  return <div className="h-full overflow-y-auto p-4 md:p-6" data-testid="consoles-view">
+    <header className="mb-5 flex flex-wrap items-center gap-3">
+      <div className="mr-auto"><h1 className="font-display text-lg font-semibold">Agents</h1>
+        <p className="text-sm text-surface-500">Open an agent to work in its terminal. Its conversation continues where it stopped.</p></div>
+      {data?.allowed && items.length > 0 && <button className="btn btn-primary" onClick={() => setPanel({kind: 'form', agent: null})}><Plus size={15}/>New agent</button>}
+    </header>
+    {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}
+      <button className="btn btn-secondary ml-3" onClick={() => void load()}>Try again</button></p>}
+    {data && !data.allowed && <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-900/30 dark:text-amber-100">
+      Terminals open only on the machine where Nexus runs. Its administrator can allow other machines in the Server settings.</p>}
+    {!data && !error && <p className="text-sm text-surface-500">Loading…</p>}
+    {data?.allowed && items.length === 0 && <div className="panel mx-auto mt-10 max-w-md p-8 text-center">
+      <SquareTerminal className="mx-auto mb-3 text-surface-400" size={32} aria-hidden="true"/>
+      <h2 className="font-semibold">Create your first agent</h2>
+      <p className="mb-5 mt-1 text-sm text-surface-500">Choose a harness and a project folder. You work with it in its own terminal.</p>
+      <button className="btn btn-primary" onClick={() => setPanel({kind: 'form', agent: null})}><Plus size={15}/>New agent</button></div>}
+    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map(agent => {
+      const last = agent.conversations[0];
+      return <li key={agent.agent_id} className="panel flex flex-col p-4">
+        <div className="flex items-start gap-2">
+          <div className="mr-auto min-w-0"><h2 className="truncate font-semibold">{agent.name}</h2>
+            <p className="truncate text-sm text-surface-500" title={agent.project}>{agent.harness_label} · {folderName(agent.project)}</p></div>
+          {data?.allowed && <><button className="rounded-lg p-2 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-700" aria-label={`Edit ${agent.name}`} title="Edit"
+            onClick={() => setPanel({kind: 'form', agent})}><Pencil size={15}/></button>
+          <button className="rounded-lg p-2 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-700" aria-label={`Delete ${agent.name}`} title="Delete"
+            onClick={() => setPanel({kind: 'remove', agentId: agent.agent_id})}><Trash2 size={15}/></button></>}
+        </div>
+        <div className="mt-4 flex items-center gap-2">
+          <p className="mr-auto text-xs text-surface-500">{!agent.active ? 'Disabled' : agent.open_conversation
+            ? <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400"><span className="h-2 w-2 rounded-full bg-emerald-500"/>Running</span>
+            : last ? `Last used ${conversationLabel(last.last_opened_at)}` : 'Not used yet'}</p>
+          <button className="btn btn-primary" disabled={!data?.allowed || !agent.active}
+            onClick={() => setPanel({kind: 'console', agentId: agent.agent_id})}><SquareTerminal size={15}/>Open</button>
+        </div>
+      </li>;})}</ul>
+    {panel?.kind === 'form' && data && <AgentDefinitionForm agent={panel.agent} harnesses={data.harnesses}
+      projects={[...new Set([...items.map(item => item.project), ...projects])]} onClose={() => setPanel(null)}
+      onSaved={agentId => {const created = !panel.agent; void load().then(() => setPanel(created ? {kind: 'console', agentId} : null));}}/>}
+    {panel?.kind === 'console' && active && <AgentConsole agent={active} onClose={() => setPanel(null)} onChanged={() => void load()}/>}
+    {panel?.kind === 'remove' && active && <RemoveAgent agent={active} onClose={() => setPanel(null)} onRemoved={() => {setPanel(null); void load();}}/>}
+  </div>;
+}
+
+function RemoveAgent({agent, onClose, onRemoved}: {agent: ConsoleAgent; onClose: () => void; onRemoved: () => void}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return <AgentActionModal title={`Delete ${agent.name}?`} compact onClose={onClose} busy={busy} expandable={false}>
+    <p className="text-sm">The agent leaves Nexus{agent.open_conversation ? ' and its harness stops' : ''}. Its conversations stay in {agent.harness_label}, and the project files do not change.</p>
+    {error && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{error}</p>}
+    <AgentModalFooter><ModalCancelButton onClose={onClose}/><button className="btn btn-danger" disabled={busy} onClick={() => {
+      setBusy(true);
+      agentConsoleApi.remove(agent.agent_id).then(onRemoved).catch(reason => {setError((reason as Error).message); setBusy(false);});
+    }}>Delete</button></AgentModalFooter>
+  </AgentActionModal>;
+}

@@ -1,0 +1,136 @@
+import {useCallback, useEffect, useId, useRef, useState} from 'react';
+import {createPortal} from 'react-dom';
+import {Maximize2, Minimize2, Plus, Square, X} from 'lucide-react';
+import {FitAddon} from '@xterm/addon-fit';
+import {Terminal} from '@xterm/xterm';
+import '@xterm/xterm/css/xterm.css';
+import './AgentConsole.css';
+import {agentConsoleApi, type ConsoleAgent} from '../agentConsoleApi';
+import {conversationLabel, endedMessage, folderName, newLineSequence, streamClosed} from '../agentConsolePresentation';
+
+const RECONNECT_MS = [500, 1000, 2000, 4000, 8000];
+
+/** The real terminal of one agent. Closing this window keeps the harness running. */
+export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; onClose: () => void; onChanged: () => void}) {
+  const [conversation, setConversation] = useState(agent.open_conversation ?? 'last');
+  const [current, setCurrent] = useState<string | null>(agent.open_conversation);
+  const [attempt, setAttempt] = useState(0);
+  const [connecting, setConnecting] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const screen = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const changed = useRef(onChanged); changed.current = onChanged;
+
+  useEffect(() => {
+    const trigger = document.activeElement as HTMLElement | null;
+    return () => {if (trigger?.isConnected) trigger.focus({preventScroll: true});};
+  }, []);
+
+  useEffect(() => {
+    let stopped = false, socket: WebSocket | null = null, timer = 0, failures = 0, replaying = false;
+    const terminal = new Terminal({cursorBlink: true, fontSize: 13, scrollback: 10_000, allowProposedApi: false,
+      fontFamily: '"IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace', macOptionIsMeta: true,
+      theme: {background: '#0b1120', foreground: '#e2e8f0', cursor: '#38bdf8', selectionBackground: '#33507a'}});
+    const fit = new FitAddon();
+    terminal.loadAddon(fit);
+    terminal.open(screen.current!);
+    fit.fit();
+    const send = (message: object) => {if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));};
+    terminal.onData(data => {if (!replaying) send({type: 'input', data});});
+    terminal.onResize(({cols, rows}) => send({type: 'resize', columns: cols, rows}));
+    terminal.attachCustomKeyEventHandler(event => {
+      if (event.key === 'F6' && event.shiftKey) {
+        if (event.type === 'keydown') closeButton.current?.focus();
+        return false;
+      }
+      if (event.key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        if (event.type === 'keydown') {event.preventDefault(); send({type: 'input', data: newLineSequence(agent.harness)});}
+        return false;
+      }
+      return true;
+    });
+    const observer = new ResizeObserver(() => {if (screen.current?.clientHeight) fit.fit();});
+    observer.observe(screen.current!);
+
+    const connect = () => {
+      const opened = new WebSocket(agentConsoleApi.streamUrl(agent.agent_id));
+      let ended = false;
+      socket = opened;
+      opened.binaryType = 'arraybuffer';
+      opened.onopen = () => {
+        failures = 0;
+        terminal.reset();
+        setConnecting(false); setNotice(null);
+        send({type: 'resize', columns: terminal.cols, rows: terminal.rows});
+        terminal.focus();
+      };
+      opened.onmessage = event => {
+        if (typeof event.data !== 'string') {
+          terminal.write(new Uint8Array(event.data as ArrayBuffer), () => {replaying = false;});
+          return;
+        }
+        const message = JSON.parse(event.data) as {type: string; replay?: boolean; code?: number | null};
+        if (message.type === 'start') replaying = !!message.replay;
+        if (message.type === 'ended') {
+          ended = true;
+          setNotice(endedMessage(message.code, agent.harness_label));
+          changed.current();
+        }
+      };
+      opened.onclose = event => {
+        if (stopped || ended) return;
+        const reason = streamClosed(event.code);
+        if (reason) {setConnecting(false); setNotice(reason); return;}
+        if (failures >= RECONNECT_MS.length) {
+          setConnecting(false); setNotice('Nexus is not answering. The conversation is safe in the harness.');
+          return;
+        }
+        setConnecting(true);
+        timer = window.setTimeout(connect, RECONNECT_MS[failures++]);
+      };
+    };
+    setConnecting(true); setNotice(null);
+    agentConsoleApi.open(agent.agent_id, conversation, terminal.cols, terminal.rows).then(result => {
+      if (stopped) return;
+      setCurrent(result.conversation);
+      changed.current();
+      connect();
+    }).catch(error => {if (!stopped) {setConnecting(false); setNotice((error as Error).message);}});
+    return () => {stopped = true; window.clearTimeout(timer); observer.disconnect(); socket?.close(); terminal.dispose();};
+    // A conversation change or a new attempt starts a new terminal window.
+  }, [agent.agent_id, agent.harness, agent.harness_label, conversation, attempt]);
+
+  const show = useCallback((next: string) => {setConversation(next); setAttempt(value => value + 1);}, []);
+  const end = () => {agentConsoleApi.end(agent.agent_id).catch(error => setNotice((error as Error).message));};
+  // The current conversation appears in the history only after its first message.
+  const earlier = agent.conversations.filter(item => item.id !== current);
+  return createPortal(<div className="agent-console-overlay">
+    <section role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid="agent-console"
+      className={`agent-console ${expanded ? 'agent-console-expanded' : ''}`}>
+      <header>
+        <h2 id={titleId}>{agent.name}</h2>
+        <p title={agent.project}>{agent.harness_label} · {folderName(agent.project)}</p>
+        {earlier.length > 0 && <select aria-label="Conversation" value="" onChange={event => show(event.target.value)}>
+          <option value="" disabled>Earlier conversations</option>
+          {earlier.map(item => <option key={item.id} value={item.id}>{conversationLabel(item.last_opened_at)}</option>)}
+        </select>}
+        <button type="button" onClick={() => show('new')} disabled={connecting} className="inline-flex items-center gap-1"
+          title="Stops the current conversation, which stays saved, and starts a new one.">
+          <Plus size={14} aria-hidden="true"/>New conversation</button>
+        <button type="button" onClick={end} disabled={connecting || notice !== null} className="inline-flex items-center gap-1"
+          title="Stops the harness. The conversation stays saved."><Square size={12} aria-hidden="true"/>Stop</button>
+        <button type="button" aria-label={expanded ? 'Restore window' : 'Full screen'} title={expanded ? 'Restore' : 'Full screen'}
+          onClick={() => setExpanded(value => !value)}>{expanded ? <Minimize2 size={14}/> : <Maximize2 size={14}/>}</button>
+        <button type="button" ref={closeButton} aria-label="Close window" onClick={onClose}
+          title="Close this window. The harness keeps running. Shift+F6 moves here from the terminal."><X size={14}/></button>
+      </header>
+      <div className="agent-console-screen"><div ref={screen} data-testid="agent-console-screen"/></div>
+      {(notice || connecting) && <div className="agent-console-notice" role="status">
+        <p>{notice ?? `Opening ${agent.harness_label}…`}</p>
+        {notice && <button type="button" onClick={() => show(current ?? 'last')}>Open again</button>}
+      </div>}
+    </section>
+  </div>, document.body);
+}

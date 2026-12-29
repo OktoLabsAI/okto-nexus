@@ -1,7 +1,7 @@
-import {Bot, Files, House, Settings, Waypoints} from 'lucide-react';
+import {Bot, Files, House, Settings, SquareTerminal, Waypoints} from 'lucide-react';
 import {PRIMARY_NAVIGATION, SECONDARY_NAVIGATION, getNavigationSectionId, type ViewId} from '../navigationRegistry';
 
-const icons = {Home: House, 'Meta-harness': Bot, Graph: Waypoints, Artifacts: Files, Advanced: Settings};
+const icons = {Home: House, Consoles: SquareTerminal, 'Meta-harness': Bot, Graph: Waypoints, Artifacts: Files, Advanced: Settings};
 export function NavigationSidebar({view, onNavigate, unread}: {
   view: ViewId; onNavigate: (id: ViewId) => void; unread: number;
 }) {

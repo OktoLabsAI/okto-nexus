@@ -93,6 +93,9 @@ def _same_origin(ws: WebSocket) -> bool:
 
 
 async def _send_output(ws: WebSocket, viewer) -> None:
+    # A terminal answers the questions that a harness prints. The window must
+    # not answer the repeated ones, or the harness reads them as typed text.
+    await ws.send_text(json.dumps({"type": "start", "replay": viewer.replay}))
     while (data := await viewer.read()) is not None:
         await ws.send_bytes(data)
     event = {"type": "lagged"} if viewer.lagged else {"type": "ended", "code": viewer.terminal.exit_code}

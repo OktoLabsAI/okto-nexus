@@ -1,5 +1,5 @@
 /** Presentation only. Existing API authorization and feature checks remain authoritative. */
-export const VIEW_IDS = ['Home', 'Attention', 'Graph', 'Messages', 'Handoffs', 'Meta-harness',
+export const VIEW_IDS = ['Home', 'Consoles', 'Attention', 'Graph', 'Messages', 'Handoffs', 'Meta-harness',
   'Events', 'Artifacts', 'Memory', 'Workspaces', 'Agents', 'Registry', 'Policies', 'Guardrails',
   'Communication', 'Approvals', 'Runtimes', 'Execution log', 'Settings', 'Advanced'] as const;
 export type ViewId = typeof VIEW_IDS[number];
@@ -22,6 +22,7 @@ export const ADVANCED_GROUPS: readonly { readonly id: AdvancedGroupId; readonly 
 ];
 export const NAVIGATION_REGISTRY: readonly NavigationEntry[] = [
   {id: 'Home', label: 'Home', section: 'primary', description: 'Request work and follow its progress.'},
+  {id: 'Consoles', label: 'Agents', section: 'primary', description: 'Create agents and work in their terminal.'},
   {id: 'Meta-harness', label: 'Conversations', section: 'primary', description: 'Talk to agents and continue a conversation.'},
   {id: 'Graph', label: 'Graph', section: 'primary', description: 'Explore relationships, messages and work visually.'},
   {id: 'Artifacts', label: 'Artifacts', section: 'primary', description: 'Find files and other delivered artifacts.'},
@@ -53,7 +54,8 @@ export function getNavigationEntry(id: ViewId): NavigationEntry {
 /** Resolve known labels and legacy IDs; never fall back to an unrelated destination. */
 export function resolveNavigationId(value: unknown): ViewId | null {
   if (typeof value !== 'string') return null;
-  return NAVIGATION_REGISTRY.find(entry => entry.id === value || entry.label === value)?.id ?? null;
+  return (NAVIGATION_REGISTRY.find(entry => entry.id === value) ??
+    NAVIGATION_REGISTRY.find(entry => entry.label === value))?.id ?? null;
 }
 export function isNavigationVisible(entry: NavigationEntry, features: NavigationFeatures): boolean {
   return entry.feature !== 'memory' || features.memoryEnabled;
