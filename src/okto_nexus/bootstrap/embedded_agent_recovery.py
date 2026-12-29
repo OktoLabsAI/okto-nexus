@@ -521,7 +521,8 @@ class EmbeddedAgentRecovery:
             owner.sessions.pop(session_id, None)
             self.session_retry_at.pop(session_id, None)
             await asyncio.to_thread(owner._recovery_event, 'RECOVERY_SESSION_RELEASED',
-                'Failed session contained; sibling sessions preserved. Previous work was not replayed.',
+                f'Session {session_id} of agent {agent_id} contained ({_containment_reason(session)}); '
+                'sibling sessions preserved. Previous work was not replayed.',
                 agent_id=agent_id)
         except Exception as error:
             # Retry the same owned resource without escalating a local fault

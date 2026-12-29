@@ -62,6 +62,13 @@ _SCOPE = ("server_id", "executor_id", "binding_id", "agent_id", "workspace_id",
           "authorization_revision", "configuration_revision", "binding_revision", "credential_epoch")
 
 
+def _refusal_reason(error):
+    """The specific cause of a refused renewal, or its error code."""
+    details = getattr(error, 'details', None)
+    reason = details.get('reason') if isinstance(details, dict) else None
+    return reason if isinstance(reason, str) else str(getattr(error.code, 'value', error.code))
+
+
 class _WakingSessions(dict):
     """Session map that sets an event when a session is added or removed."""
 
@@ -1129,8 +1136,7 @@ class EmbeddedDispatchOwner:
                         # Retain the scoped cleanup owner even if shutdown or
                         # release proof is delayed. An unavailable stop must
                         # not escalate into containment of healthy siblings.
-                        session.setdefault('recovery_reason', str(getattr(
-                            error.code, 'value', error.code)))
+                        session.setdefault('recovery_reason', _refusal_reason(error))
                         self.agents.recover_session(session_id)
                         return
                     except Exception as containment_error:

@@ -47,8 +47,8 @@ class ExecutionChannel:
                 ('server_id', 'executor_id', 'connection_id', 'connection_generation')}
 
 
-def _conflict(message):
-    return OktoNexusError(ErrorCode.CONFLICT, message, {})
+def _conflict(message, reason=None):
+    return OktoNexusError(ErrorCode.CONFLICT, message, {'reason': reason} if reason else {})
 
 
 def _stamp(value):
@@ -104,7 +104,7 @@ class ExecutionLeaseService:
         if (server_id != channel.server_id or
                 (revisions.authorization, revisions.configuration, revisions.credential_epoch) !=
                 (scope['authorization_revision'], scope['configuration_revision'], scope['credential_epoch'])):
-            raise _conflict('The lease authority changed.')
+            raise _conflict('The lease authority changed.', 'AGENT_AUTHORITY_CHANGED')
         return frame
 
     def _authority(self, uow, scope, grant_id, channel, now, *, issued_renewal=None):
@@ -129,9 +129,10 @@ class ExecutionLeaseService:
                 row['generation'] != channel.connection_generation or row['owner_instance_id'] != channel.connection_id or
                 row['lifecycle_state'] not in ('OPEN_PENDING', 'READY') or
                 row['admission_state'] not in ('ACCEPTED', 'DISPATCH_PENDING', 'DISPATCHED', 'RESOLVED_TERMINAL') or
-                not row['source_guard_digest'] or row['source_guard_digest'] != _agent_guard(uow.connection, scope['agent_id']) or
                 json.loads(row['expected_revisions_json']) != scope):
             raise _conflict('The admitted session authority is no longer current.')
+        if not row['source_guard_digest'] or row['source_guard_digest'] != _agent_guard(uow.connection, scope['agent_id']):
+            raise _conflict('The admitted session authority is no longer current.', 'AGENT_AUTHORITY_CHANGED')
         from .execution_operator_authority import require_recorded_operator
         require_recorded_operator(uow, actor=row['actor_agent_id'], subject=scope['agent_id'],
                                   guard=row['actor_guard_digest'], access=self.access)

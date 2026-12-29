@@ -62,11 +62,17 @@ def recorded_actor_context(*, actor, subject, guard, current):
         trusted_local_operator=local, credential_binding=None if local else current.api_key_hash), None
 
 
-def agent_guard_facts(*, agent, methods, endpoints, profiles, execution_policy, runtime_policy):
+# Descriptive fields. They give a running session no authority of its own.
+PRESENTATION_FIELDS = frozenset({'role', 'metadata', 'tags', 'color'})
+
+
+def agent_guard_facts(*, agent, methods, endpoints, profiles, execution_policy, runtime_policy, presentation=True):
     if agent is None or not agent['is_active']:
         fail('The agent is unavailable.', ErrorCode.PERMISSION_DENIED)
     agent_fields = ('role', 'capabilities', 'metadata', 'api_key_hash', 'is_active',
         'permissions', 'preset_id', 'tags', 'comm_scope', 'color')
+    if not presentation:
+        agent_fields = tuple(key for key in agent_fields if key not in PRESENTATION_FIELDS)
     endpoint_fields = ('endpoint_id', 'workspace_id', 'adapter_id', 'protocol', 'contract_version',
         'profile_id', 'enabled', 'activation_state', 'health', 'priority', 'selection_group',
         'consumption', 'response_policy', 'public_config', 'revision')

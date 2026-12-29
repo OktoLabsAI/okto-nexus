@@ -32,7 +32,7 @@ def _safe_label(value: object, fallback: str) -> str:
     return value
 
 
-def _agent_guard(conn, agent_id: str) -> str:
+def _agent_guard(conn, agent_id: str, *, presentation: bool = True) -> str:
     """Hash source rows under the same transaction as proposal or apply."""
     agent = conn.execute("SELECT * FROM agents WHERE agent_id=?",
                          (agent_id,)).fetchone()
@@ -53,7 +53,14 @@ def _agent_guard(conn, agent_id: str) -> str:
     from .execution_native_facts import agent_guard_facts
     return agent_guard_facts(agent=agent, methods=methods, endpoints=endpoints, profiles=profiles,
         runtime_policy=guard(conn, agent_id), execution_policy=list(conn.execute(
-            'SELECT * FROM agent_execution_policies WHERE agent_id=?', (agent_id,))))
+            'SELECT * FROM agent_execution_policies WHERE agent_id=?', (agent_id,))), presentation=presentation)
+
+
+def agent_authority_guard(conn, agent_id: str) -> str:
+    """The agent guard without the descriptive fields (role, tags, color, metadata)."""
+    return _agent_guard(conn, agent_id, presentation=False)
+
+
 def _binding_operator(uow, *, actor_agent_id, context, access) -> bool:
     """Revalidate middleware authority inside the binding transaction."""
     if context is None and access is None:

@@ -1828,6 +1828,12 @@ def build_router() -> APIRouter:
             existing = agents.get(uow, agent_id)
             if existing is None:
                 return None
+            from ....application.agent_guard_carry import agent_edit
+            with agent_edit(uow, agent_id) as edit:
+                _apply(uow, agents, existing)
+            return agents.get(uow, agent_id), edit.sessions_contained
+
+        def _apply(uow, agents, existing):
             capabilities = _normalise_capabilities(body.capabilities)
             # Capability catalog gate (migration 014): fail-closed BEFORE the
             # upsert so nothing persists on an unregistered name.
@@ -1899,16 +1905,18 @@ def build_router() -> APIRouter:
             # already validated by the request model.
             if "color" in sent:
                 agents.set_color(uow, agent_id=agent_id, color=body.color)
-            return agents.get(uow, agent_id)
 
         try:
             _require_operator()
-            agent = await _run(request, _update)
+            updated = await _run(request, _update)
         except OktoNexusError as exc:
             return _map_error(exc)
-        if agent is None:
+        if updated is None:
             return _err(404, "NOT_FOUND", "agent not found")
-        return _ok(_public_agent(agent))
+        agent, contained = updated
+        # An authority change ends the open sessions at their next lease
+        # renewal. Say so now instead of only in the log (#101).
+        return _ok(_public_agent(agent) | {"sessions_contained": contained})
 
     @router.post("/agents/{agent_id}/regenerate-key")
     async def regenerate_key(request: Request, agent_id: str) -> JSONResponse:

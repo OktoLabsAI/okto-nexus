@@ -10,7 +10,7 @@ from nexus_connector_core import CoreError
 from nexus_connector_core.environment import child_environment
 
 from ..adapters.outbound.sqlite.execution_agent_revisions import current_agent_revisions
-from .execution_binding_proposals import _agent_guard
+from .execution_binding_proposals import agent_authority_guard
 from .execution_local_realizations import _digest, directory_identity, same_directory
 from nexus_connector_core.discovery import selected_fingerprint
 
@@ -94,7 +94,8 @@ class ApprovedLocalLaunch:
                  scope["session_owner_generation"], owner.dispatcher.owner_id, owner.generation)).fetchone()
             if row is None or not row["is_active"] or row["subject_agent_id"] != scope["agent_id"]:
                 raise _refuse()
-            guard = _agent_guard(uow.connection, scope["agent_id"])
+            # A label edit does not change what this launch may do (#101).
+            guard = agent_authority_guard(uow.connection, scope["agent_id"])
             return dict(row), guard
 
     def _read(self):
