@@ -11,7 +11,7 @@ from nexus_connector_core.environment import child_environment
 
 from ..adapters.outbound.sqlite.execution_agent_revisions import current_agent_revisions
 from .execution_binding_proposals import _agent_guard
-from .execution_local_realizations import _digest, directory_identity
+from .execution_local_realizations import _digest, directory_identity, same_directory
 from nexus_connector_core.discovery import selected_fingerprint
 
 
@@ -68,7 +68,7 @@ class ApprovedLocalLaunch:
                     epoch=owner.dispatcher.epoch, now=deps.clock.now_iso()):
                 raise _refuse()
             row = uow.connection.execute(
-                "SELECT l.local_record_json,r.configuration_digest,r.local_root_proof_digest,r.body_hash,"
+                "SELECT l.local_record_json,l.created_at AS realization_created_at,r.configuration_digest,r.local_root_proof_digest,r.body_hash,"
                 "r.local_consent_id,r.subject_agent_id,r.candidate_ref,r.inventory_revision,"
                 "p.revision AS profile_revision,p.launch_revision,ep.adapter_id,a.is_active "
                 "FROM execution_bindings b "
@@ -125,10 +125,10 @@ class ApprovedLocalLaunch:
             if (not same_installation_location(record['candidate'], asdict(candidate))
                     or selected_fingerprint(candidate) != candidate.fingerprint):
                 raise _refuse()
-            if directory_identity(record["root"]["path"]) != record["root"]:
-                raise _refuse()
-            if record["provider_home"] is not None and directory_identity(record["provider_home"]["path"]) != record["provider_home"]:
-                raise _refuse()
+            for approved in (record["root"], record["provider_home"]):
+                if approved is not None and not same_directory(approved, directory_identity(approved["path"]),
+                                                               approved_at=row["realization_created_at"]):
+                    raise _refuse()
             if self._database() != (row, guard):
                 raise _refuse()
             # Discovery is intentionally untrusted. The exact installation has

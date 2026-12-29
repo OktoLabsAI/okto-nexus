@@ -5,7 +5,7 @@ import json
 
 from ..bootstrap.execution_authority import ExecutionToolDependencies, build_execution_access
 from ..errors import ErrorCode, OktoNexusError
-from .execution_local_realizations import _digest, directory_identity, stage_embedded_realization
+from .execution_local_realizations import _digest, directory_identity, same_directory, stage_embedded_realization
 from . import agent_execution_policy, runtime_policy, runtime_mcp_presets
 
 
@@ -274,8 +274,10 @@ def _finish_setup(deps, context, owner, fresh, request, *, verified, settings):
         if active and configuration['execution_location'] != 'remote':
             if not verified:
                 raise conflict('Test this configuration successfully before finishing.')
-            if directory_identity(configuration['workspace_root']) != verified['root'] or (
-                    directory_identity(configuration['provider_home']) if configuration['provider_home'] else None) != verified['home']:
+            home = directory_identity(configuration['provider_home']) if configuration['provider_home'] else None
+            if (not same_directory(verified['root'], directory_identity(configuration['workspace_root']))
+                    or (home is None) != (verified['home'] is None)
+                    or home is not None and not same_directory(verified['home'], home)):
                 raise conflict('A configured directory changed after the test. Run the test again.')
             intent = request['client_intent_id']
             publication = stage_embedded_realization(scoped.connection_factory, owner=owner,

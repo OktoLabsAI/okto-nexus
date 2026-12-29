@@ -2,9 +2,11 @@
 from dataclasses import asdict
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import secrets
+import sys
 import time
 
 from nexus_connector_core import CoreError
@@ -12,6 +14,8 @@ from nexus_connector_core.discovery import selected_fingerprint
 from nexus_connector_core.protocol import canonical_json
 
 from ..adapters.outbound.execution.core_inventory import resolve_local_installation_selection
+from ..adapters.outbound.volume_identity import stable_volume_id
+from ..domain.base import iso_to_epoch
 from ..errors import ErrorCode, OktoNexusError
 from .execution_binding_proposals import _agent_guard, _require_binding_method
 from .execution_realizations import _persist_realization
@@ -34,9 +38,50 @@ def directory_identity(value):
         stat = path.stat()
         if not path.is_dir():
             raise ValueError()
-        return {"path":str(path), "device":str(stat.st_dev), "inode":str(stat.st_ino)}
+        identity = {"path":str(path), "device":str(stat.st_dev), "inode":str(stat.st_ino)}
+        volume = stable_volume_id(str(path), stat.st_dev)
+        return identity | ({"volume":volume} if volume else {})
     except (OSError, ValueError, TypeError):
         raise _error("The approved local directory is unavailable.") from None
+
+
+def stable_directory_facts(identity):
+    """Return the facts of an identity that survive a reboot (#104)."""
+    if not identity or not identity.get("volume"):
+        return identity
+    return {name:identity[name] for name in ("path", "volume", "inode")}
+
+
+def same_directory(recorded, current, *, approved_at=None):
+    """Whether ``current`` is still the directory that the operator approved.
+
+    The volume UUID decides when both sides have one. ``st_dev`` decides
+    otherwise. A record made before the UUID was stored has only ``st_dev``,
+    which macOS changes on reboot. ``approved_at`` lets that record match a
+    directory that already existed at the approval (see ``_predates``).
+    """
+    if recorded["path"] != current["path"] or recorded["inode"] != current["inode"]:
+        return False
+    if recorded.get("volume") and current.get("volume"):
+        return recorded["volume"] == current["volume"]
+    if recorded["device"] == current["device"]:
+        return True
+    return not recorded.get("volume") and bool(current.get("volume")) and _predates(current["path"], approved_at)
+
+
+def _predates(path, approved_at):
+    """Whether the macOS directory at ``path`` was created before ``approved_at``.
+
+    APFS never reuses an inode number, so a replaced folder on the same volume
+    has another inode. A mount point always has the same inode, so it is never
+    accepted without the volume UUID.
+    """
+    if sys.platform != "darwin" or not approved_at:
+        return False
+    try:
+        return not os.path.ismount(path) and os.stat(path).st_birthtime <= iso_to_epoch(approved_at)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
 
 
 def _validate(request):
@@ -139,7 +184,9 @@ def stage_embedded_realization(factory, *, owner, executor_id, access, context, 
             stored = json.loads(prior["local_record_json"])
             if prior["request_hash"] != request_hash:
                 raise _error("The local intent ID has different content.")
-            if stored["root"] != root or stored["provider_home"] != home or stored["candidate"] != asdict(candidate):
+            if (not same_directory(stored["root"], root) or (stored["provider_home"] is None) != (home is None)
+                    or home is not None and not same_directory(stored["provider_home"], home)
+                    or stored["candidate"] != asdict(candidate)):
                 raise _error("The approved local directory or installation changed.")
             publication = _persist_realization(uow, server_id=owner.key.server_id,
                 executor_id=executor_id, agent_id=request["agent_id"], request=stored["publication"],

@@ -5,7 +5,7 @@ from pathlib import Path
 from ..bootstrap.execution_authority import build_execution_access
 from ..errors import ErrorCode, OktoNexusError
 from .connection_setup import require_operator
-from .execution_local_realizations import _digest, directory_identity
+from .execution_local_realizations import _digest, directory_identity, same_directory, stable_directory_facts
 
 
 def project_context_in(uow, *, executor_id, project_root=None, workspace_id=None, include_private_identity=False):
@@ -34,7 +34,7 @@ def project_context_in(uow, *, executor_id, project_root=None, workspace_id=None
     if identity is None and workspace_id is None:
         raise OktoNexusError(ErrorCode.VALIDATION_ERROR, 'Select a project or an approved local directory.', {})
     rows = [] if executor['kind'] != 'embedded' else conn.execute(
-        'SELECT l.local_record_json,r.realization_ref,r.workspace_binding_id,w.workspace_id,'
+        'SELECT l.local_record_json,l.created_at,r.realization_ref,r.workspace_binding_id,w.workspace_id,'
         'p.display_name,w.revision AS mapping_revision,r.revision AS realization_revision '
         'FROM execution_local_realizations l '
         'JOIN execution_realizations r ON r.server_id=l.server_id AND r.executor_id=l.executor_id '
@@ -52,7 +52,8 @@ def project_context_in(uow, *, executor_id, project_root=None, workspace_id=None
     for row in rows:
         try:
             root = json.loads(row['local_record_json'])['root']
-            if (type(root) is not dict or set(root) != {'path', 'device', 'inode'}
+            if (type(root) is not dict or set(root) - {'volume'} != {'path', 'device', 'inode'}
+                    or 'volume' in root and (type(root['volume']) is not str or not 1 <= len(root['volume']) <= 160)
                     or type(root['path']) is not str or not 1 <= len(root['path']) <= 4096
                     or '\x00' in root['path'] or not Path(root['path']).is_absolute()
                     or any(type(root[key]) is not str or not root[key].isascii() or not root[key].isdecimal()
@@ -61,7 +62,7 @@ def project_context_in(uow, *, executor_id, project_root=None, workspace_id=None
         except (ValueError, TypeError, KeyError, RecursionError):
             raise OktoNexusError(ErrorCode.CONFLICT, 'The authorized project mapping inventory is incomplete.',
                                  {'reason': 'PROJECT_INVENTORY_INCOMPLETE'}) from None
-        same = identity is not None and root == identity
+        same = identity is not None and same_directory(root, identity, approved_at=row['created_at'])
         if same:
             matching.add(row['workspace_id'])
         if same or row['workspace_id'] == workspace_id:
@@ -74,7 +75,7 @@ def project_context_in(uow, *, executor_id, project_root=None, workspace_id=None
                                  workspace_root=root['path'], workspace_binding_id=row['workspace_binding_id'],
                                  revision=revision)
     proof = [installation[0], executor_id, executor['kind'], workspace_id,
-             dict(workspace) if workspace is not None else None, identity, proof_rows]
+             dict(workspace) if workspace is not None else None, stable_directory_facts(identity), proof_rows]
     association = 'new_project' if workspace_id is None else (
         'existing_mapping' if workspace_id in matching else 'new_mapping')
     result = dict(version=1, server_id=installation[0], executor_id=executor_id, workspace_id=workspace_id,

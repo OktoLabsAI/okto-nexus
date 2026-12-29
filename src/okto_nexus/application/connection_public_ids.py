@@ -10,7 +10,7 @@ from ..domain.connection_public_ids import canonical_reference, connect_id, norm
 from ..errors import ErrorCode, OktoNexusError
 from .connection_project_context import project_context_in
 from .connection_setup import require_operator, setup_actor
-from .execution_local_realizations import _digest
+from .execution_local_realizations import _digest, stable_directory_facts
 from .connection_catalog import _object
 
 
@@ -80,7 +80,7 @@ def reserve_public_id(deps, context, request, *, approved):
         try:
             if workspace is None:
                 draft = 'pjd_' + uuid.uuid4().hex
-                root_key = _digest(proof['_directory_identity'])
+                root_key = _digest(stable_directory_facts(proof['_directory_identity']))
                 uow.connection.execute('INSERT INTO connection_project_drafts '
                     '(server_id,project_draft_ref,executor_id,directory_key,project_revision,workspace_label,'
                     'actor_agent_id,client_intent_id,state,workspace_id,revision,created_at,updated_at) '
