@@ -15,6 +15,7 @@ def conversation_sessions(deps, context, *, workspace=None, agent=None, page=1):
         require_operator(access, context, uow)
         if not context.actor_agent_id:
             context = replace(context, actor_agent_id='operator')
+        # A session that failed before it opened has no conversation to read (#100).
         # Both runtime.start and turn.submit may reference one logical delivery.
         # Preserve retry history, deduplicate sessions and count messages once.
         source = '''WITH links AS (
@@ -36,7 +37,8 @@ def conversation_sessions(deps, context, *, workspace=None, agent=None, page=1):
             JOIN execution_bindings b USING(server_id,executor_id,binding_id)
             JOIN agent_endpoints ep ON ep.endpoint_id=b.endpoint_id
             JOIN execution_executors e USING(server_id,executor_id)
-            WHERE (? IS NULL OR s.workspace_id=?) AND (? IS NULL OR ep.agent_id=?)'''
+            WHERE (? IS NULL OR s.workspace_id=?) AND (? IS NULL OR ep.agent_id=?)
+            AND NOT (s.lifecycle_state='FAILED' AND s.lease_state IN ('NONE','CLOSED') AND s.stream_epoch IS NULL)'''
         args = (workspace, workspace, agent, agent)
         opened = "(s.lifecycle_state<>'CLOSED' AND NOT (s.lifecycle_state='FAILED' AND s.lease_state IN ('NONE','CLOSED')))"
         conn = uow.connection

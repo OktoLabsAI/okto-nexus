@@ -11,6 +11,7 @@ import json
 import sqlite3
 from typing import Any
 
+from .delivery_failures import failure_of
 from ....application.ports import UnitOfWork
 from ....domain.handoff import (
     EVENT_CLAIMED,
@@ -93,6 +94,13 @@ def _loads(text: str | None) -> Any:
 
 def _db_error(action: str, exc: sqlite3.Error) -> OktoNexusError:
     return db_error_from_exception(action, exc)
+
+
+def _delivery_row(conn, delivery) -> dict[str, Any]:
+    """One inbox delivery, with its runtime failure when it has one (#105)."""
+    row = {k: v for k, v in dict(delivery).items() if k != "runtime_recovery" or v is not None}
+    failure = failure_of(conn, row["delivery_id"])
+    return row | {"runtime_failure": failure} if failure else row
 
 
 class SqliteObservabilityQueries:
@@ -610,7 +618,7 @@ class SqliteObservabilityQueries:
                     "trace_id": row["trace_id"],
                     "kind": "receipt" if row["is_receipt"] else "message",
                     "preview": body[:MESSAGE_PREVIEW_CHARS],
-                    "deliveries": [{k:v for k,v in dict(d).items() if k!='runtime_recovery' or v is not None} for d in deliveries],
+                    "deliveries": [_delivery_row(uow.connection, d) for d in deliveries],
                 }
                 if include_body:
                     item["body"] = body

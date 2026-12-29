@@ -1793,8 +1793,10 @@ def build_router() -> APIRouter:
 
         def _list(uow):
             from ....application.agent_connection_status import agent_connection_statuses, connection_presence
-            statuses = agent_connection_statuses(uow, deps.clock.now_iso())
+            from ....adapters.outbound.sqlite.delivery_failures import blocked_agents
+            statuses, blocked = agent_connection_statuses(uow, deps.clock.now_iso()), blocked_agents(uow.connection)
             return [_public_agent(agent) | {'connection': statuses.get(agent.agent_id),
+                    'runtime_blocked': blocked.get(agent.agent_id),
                     'presence': connection_presence(statuses.get(agent.agent_id), is_active=agent.is_active)}
                     for agent in deps.repos.agents.list(uow)]
 
@@ -1808,8 +1810,10 @@ def build_router() -> APIRouter:
             agent = deps.repos.agents.get(uow, agent_id)
             if agent is None:
                 return None
+            from ....adapters.outbound.sqlite.delivery_failures import blocked_agents
             connection = agent_connection_statuses(uow, deps.clock.now_iso()).get(agent_id)
             return _public_agent(agent) | {'connection': connection,
+                'runtime_blocked': blocked_agents(uow.connection).get(agent_id),
                 'presence': connection_presence(connection, is_active=agent.is_active)}
         result = await _read(request, _get)
         if result is None:

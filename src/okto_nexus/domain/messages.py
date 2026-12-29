@@ -105,7 +105,8 @@ def is_lifecycle_notice(body: Any) -> bool:
 
 #: Id prefixes of plain-text notices that the server writes in an agent's name.
 SERVER_NOTICE_ID_PREFIXES = ("msg_claimant_contained_", "msg_runtime_release_",
-                             "msg_installation_update_", "msg_one_shot_")
+                             "msg_installation_update_", "msg_one_shot_",
+                             "msg_delivery_failed_")
 
 
 def is_server_notice(message_id: Any, body: Any) -> bool:

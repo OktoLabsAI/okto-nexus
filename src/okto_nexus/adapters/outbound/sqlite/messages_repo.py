@@ -534,6 +534,12 @@ class SqliteMessageDeliveryRepo(_ClockBacked):
             "status='unread',lease_expires_at=NULL WHERE consumer_kind='push' AND consumer_operation_id=? "
             "AND status IN ('unread','delivered')", (operation_id,)).rowcount == 1
 
+    def dismiss_failed_delivery(self, uow, *, operation_id, at):
+        """Close the inbox row of a delivery that the operator gave up on (#100)."""
+        return uow.connection.execute("UPDATE message_deliveries SET status='read',read_at=?,lease_expires_at=NULL "
+            "WHERE delivery_id=(SELECT delivery_id FROM delivery_outbox WHERE operation_id=?) AND status IN ('unread','delivered')",
+            (at, operation_id)).rowcount == 1
+
     def mark_runtime_superseded(self, uow, *, operation_id, at):
         """Consume a superseded push reservation; its text travels in the newer turn (#93).
 

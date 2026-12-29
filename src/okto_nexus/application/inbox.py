@@ -255,6 +255,10 @@ class InboxService:
         if not self._deliveries.release_runtime_reservation(uow, operation_id=operation_id):
             raise OktoNexusError(ErrorCode.CONFLICT, "The original runtime no longer owns this inbox reservation.", {})
 
+    def dismiss_failed_delivery(self, uow, *, operation_id, at):
+        """Internal operator path: close the inbox row of a failed delivery."""
+        self._deliveries.dismiss_failed_delivery(uow, operation_id=operation_id, at=at)
+
     def consume_runtime_terminal(self, uow, event):
         """Internal journal projector path; payload identity is never authority.
 

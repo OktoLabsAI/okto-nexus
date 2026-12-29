@@ -34,8 +34,10 @@ import {
   type MetaHarnessSession,
   type MetaHarnessAudience,
   type MetaHarnessKind,
+  type RuntimeFailure,
   type WorkspaceListItem,
 } from "../api";
+import { DeliveryFailure } from "../components/DeliveryFailure";
 import { CopyMessageButton } from "../components/CopyMessageButton";
 import { Markdown } from "../components/Markdown";
 import { parseStructuredMessage, StructuredMessage, type StructuredMessagePayload } from "../components/StructuredMessage";
@@ -358,6 +360,7 @@ function fullStamp(value: string | null | undefined): string {
 }
 
 function receiptState(delivery: MessageRow["deliveries"][number]): string {
+  if (delivery.runtime_failure) return "Failed";
   if (isAcknowledged(delivery)) return "Acknowledged";
   if (delivery.status === "delivered") return "Received · awaiting acknowledgement";
   if (delivery.status === "parked") return "Parked · awaiting acknowledgement";
@@ -538,6 +541,8 @@ function ChatTurn({
   onDownloadArtifact,
   showReceiptFlags,
   onOpenReceipt,
+  onSendAgain,
+  onDismissFailure,
 }: {
   entry: TimelineEntry;
   agents: AgentRow[];
@@ -547,6 +552,8 @@ function ChatTurn({
   onDownloadArtifact: (workspaceId: string, artifactId: string) => void;
   showReceiptFlags: boolean;
   onOpenReceipt: (entry: TimelineEntry) => void;
+  onSendAgain: (entry: TimelineEntry, agentId: string, failure: RuntimeFailure) => Promise<void>;
+  onDismissFailure: (failure: RuntimeFailure) => Promise<void>;
 }) {
   const outgoing = entry.direction === "outgoing";
   const structured = entry.structured ?? parseStructuredMessage(entry.content);
@@ -664,6 +671,15 @@ function ChatTurn({
               )}
             </div>
           )}
+          {entry.deliveries?.map((delivery) => delivery.runtime_failure && (
+            <DeliveryFailure
+              key={delivery.delivery_id}
+              agentId={delivery.recipient_agent_id}
+              failure={delivery.runtime_failure}
+              onSendAgain={() => onSendAgain(entry, delivery.recipient_agent_id, delivery.runtime_failure!)}
+              onDismiss={() => onDismissFailure(delivery.runtime_failure!)}
+            />
+          ))}
         </div>
       </div>
       {outgoing && (
@@ -708,6 +724,7 @@ export function MetaHarnessView({
   const bottomRef = useRef<HTMLDivElement>(null);
   const newDividerRef = useRef<HTMLDivElement>(null);
   const newDividerShownRef = useRef(false);
+  const sentAgainRef = useRef(new Map<string, string>());
   const timelineRef = useRef<HTMLDivElement>(null);
   const feedScopeRef = useRef(workspace);
   const preserveScrollRef = useRef(false);
@@ -961,6 +978,39 @@ export function MetaHarnessView({
   };
 
 
+  const dismissFailure = async (failure: RuntimeFailure, reason = "Dismissed in the dashboard") => {
+    await api.dismissDelivery(failure, reason);
+    // The row can be on an older page, which the feed does not read again.
+    setMessages((current) => current.map((message) => ({
+      ...message,
+      deliveries: message.deliveries.map((delivery) =>
+        delivery.runtime_failure?.operation_id === failure.operation_id
+          ? { ...delivery, status: "read", runtime_failure: undefined }
+          : delivery),
+    })));
+    await loadFeed();
+  };
+
+  const sendAgain = async (entry: TimelineEntry, agentId: string, failure: RuntimeFailure) => {
+    // A second click after a failed dismissal must not send a second copy.
+    if (!sentAgainRef.current.has(failure.operation_id)) {
+      const result = await api.metaHarnessSend({
+        workspace: entry.workspaceId,
+        kind: "message",
+        audience: "private",
+        to_agent_id: agentId,
+        subject: entry.subject || undefined,
+        body: entry.content,
+        artifact_ids: entry.artifacts,
+      });
+      sentAgainRef.current.set(failure.operation_id, result.message_id ?? "a new message");
+      if (result.runtime_rejections?.length) {
+        setError(result.runtime_rejections.map((item) => `${item.recipient_agent_id}: ${item.message}`).join("\n"));
+      }
+    }
+    await dismissFailure(failure, `Sent again as ${sentAgainRef.current.get(failure.operation_id)}`);
+  };
+
   const downloadArtifact = async (workspaceId: string, artifactId: string) => {
     try {
       const blob = await api.artifactBlob(workspaceId, artifactId);
@@ -1092,6 +1142,8 @@ export function MetaHarnessView({
                     }}
                     showReceiptFlags={receiptDisplay === "inline"}
                     onOpenReceipt={setReceiptEntry}
+                    onSendAgain={sendAgain}
+                    onDismissFailure={dismissFailure}
                   />
                   </Fragment>
                 ))}

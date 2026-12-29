@@ -671,6 +671,8 @@ export interface PresetsPayload {
 }
 
 export interface AgentRow {
+  // The last start was refused and nothing has repaired it since.
+  runtime_blocked?: (FailureReason & {since: string; binding_id: string | null}) | null;
   connection?: { location: 'local' | 'remote'; status: string; runtime_integrated?: boolean; hosts: {executor_id: string; label: string; status: string; last_seen_at: string | null}[] };
   agent_id: string;
   role: string | null;
@@ -719,6 +721,13 @@ export interface MetaHarnessSessions {
   items: MetaHarnessSession[]; total: number; active_count: number; page: number; has_more: boolean;
 }
 
+// Why a runtime did not finish a delivery, in words for the operator.
+export interface FailureReason { code: string; reason: string; repair: string }
+export interface RuntimeFailure extends FailureReason {
+  operation_id: string; state: 'REJECTED' | 'FAILED_FINAL';
+  attempt_id: string | null; owner_epoch: number | null; may_have_run: boolean;
+}
+
 export interface MessageRow {
   runtime_result?: { outcome: string | null; partial: boolean };
   message_id: string;
@@ -735,6 +744,7 @@ export interface MessageRow {
   trace_id?: string | null;
   deliveries: {
     runtime_recovery?: 'waiting' | 'attention';
+    runtime_failure?: RuntimeFailure;
     delivery_id: string;
     recipient_agent_id: string;
     status: string;
@@ -1239,6 +1249,11 @@ export const api = {
   runtimeOperationInspection: (operationId: string, signal?: AbortSignal) =>
     call<{items: Array<RuntimeOperationRow & Record<string, unknown>>; has_more: boolean; next_operation_id: string | null}>(
       `/api/v1/harness/outbox?operation_id=${encodeURIComponent(operationId)}`, {signal}),
+  dismissDelivery: (failure: RuntimeFailure, reason: string) =>
+    call<{reconciliation_id: string; action: string}>('/api/v1/harness/outbox', {method: 'POST', body: JSON.stringify({
+      action: 'dismiss', operation_id: failure.operation_id, expected_state: failure.state,
+      expected_attempt_id: failure.attempt_id, expected_owner_epoch: failure.owner_epoch,
+      idempotency_key: `dismiss_${failure.operation_id}`, reason})}),
   metaHarnessSessions: (workspace: string, agent: string, page: number, signal?: AbortSignal) => {
     const params = new URLSearchParams({page: String(page)});
     if (workspace && workspace !== 'all') params.set('workspace', workspace);

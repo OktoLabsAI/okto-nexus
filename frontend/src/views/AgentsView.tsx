@@ -708,6 +708,11 @@ export function AgentsView({
                         title={agent.connection.hosts.map(host => `${host.label}: ${host.status} · Last contact: ${host.last_seen_at || 'never'}`).join('\n') || 'Configured execution host'}>
                         {agent.connection.status === 'MCP only' ? 'MCP only' : `${agent.connection.location === 'remote' ? 'Remote' : 'Local'} · ${!agent.is_active ? 'Offline' : ['Ready', 'Connected'].includes(agent.connection.status) ? 'Online' : agent.connection.status}`}
                       </span>}
+                      {agent.is_active && agent.runtime_blocked && <span data-testid={`runtime-blocked-${agent.agent_id}`}
+                        className="chip bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                        title={`${agent.runtime_blocked.reason}\n${agent.runtime_blocked.repair}`}>
+                        Blocked
+                      </span>}
                       <span className={`chip ${chipCls}`} title="Effective permissions">
                         {chipLabel}
                       </span>
