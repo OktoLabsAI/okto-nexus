@@ -18,7 +18,7 @@ def drain_pending(deps):
     with deps.connection_factory.unit_of_work() as uow:
         conn=uow.connection
         automatic_recovery = defaults(conn)['automatic_recovery']
-        rows=conn.execute("SELECT p.*,d.message_id,d.recipient_agent_id,d.status delivery_status,d.consumer_kind,m.workspace_id "
+        rows=conn.execute("SELECT p.*,d.message_id,m.from_agent_id,d.recipient_agent_id,d.status delivery_status,d.consumer_kind,m.workspace_id "
             "FROM runtime_pending_deliveries p JOIN message_deliveries d USING(delivery_id) JOIN messages m USING(message_id) "
             "WHERE p.status='waiting' AND (? OR EXISTS(SELECT 1 FROM runtime_handoff_notifications n WHERE n.message_id=m.message_id)) "
             "ORDER BY p.attempts,p.created_at,p.delivery_id LIMIT 32", (automatic_recovery,)).fetchall()
@@ -57,6 +57,7 @@ def drain_pending(deps):
                     bool(set(getattr(error, 'details', {}).get('blockers', ())) & {'inventory_not_fresh', 'executor_offline', 'executor_not_ready', 'agent_recovering'}))
                 conn.execute("UPDATE runtime_pending_deliveries SET status=?,attempts=attempts+1,reason=? WHERE delivery_id=?",
                     ('waiting' if transient else 'attention', getattr(error,'code','RECOVERY_ADMISSION_FAILED'),row['delivery_id']))
+                service.notify_chain_limit(uow, error, agent_id=row['from_agent_id'], now=deps.clock.now_iso())
 
 
 def mark_recovery_attention(owner):

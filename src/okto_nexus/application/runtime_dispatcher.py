@@ -8,6 +8,7 @@ import os
 import socket
 
 from ..domain.base import iso_plus, iso_to_epoch, new_id
+from ..domain.chain_limits import CHAIN_LIMIT_REACHED, limit_of
 from ..errors import OktoNexusError
 from ..domain.runtime_commands import RuntimeCommandNotSent, RuntimeLaneBusyBeforeWrite
 
@@ -315,8 +316,9 @@ class RuntimeDispatcher:
                     return
                 try:
                     self.validate(uow, operation)
-                except OktoNexusError:
-                    self.repo.observe(uow, **key, expected="CLAIMED", status="REJECTED", now=now, reason="authorization_changed")
+                except OktoNexusError as error:
+                    self.repo.observe(uow, **key, expected="CLAIMED", status="REJECTED", now=now,
+                                      reason=CHAIN_LIMIT_REACHED if limit_of(error) else "authorization_changed")
                     return
                 if not self.repo.observe(uow, **key, expected="CLAIMED", status="SENDING", now=now):
                     return

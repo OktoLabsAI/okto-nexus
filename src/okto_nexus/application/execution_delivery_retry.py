@@ -2,6 +2,7 @@
 import json
 
 from ..domain.base import iso_plus, utc_now_iso
+from ..domain.chain_limits import CHAIN_LIMIT_REACHED, limit_of
 from ..errors import OktoNexusError
 from .runtime_policy import defaults
 
@@ -101,9 +102,9 @@ def prepare_retries(uow, owner, now):
             owner.validate(uow, operation)
             fallback_allowed = not host_proof or proof['reason'] == 'INITIAL_OPEN_FAILED'
             fallback = owner.select_fallback(uow, operation) if fallback_allowed and owner.select_fallback and operation['attempt_count'] < 3 else None
-        except OktoNexusError:
-            conn.execute("UPDATE delivery_outbox SET status='REJECTED',reason='authorization_changed',"
-                "next_attempt_at=NULL WHERE operation_id=?", (operation['operation_id'],))
+        except OktoNexusError as error:
+            conn.execute("UPDATE delivery_outbox SET status='REJECTED',reason=?,next_attempt_at=NULL WHERE operation_id=?",
+                (CHAIN_LIMIT_REACHED if limit_of(error) else 'authorization_changed', operation['operation_id']))
             continue
         history = 'execution_unsent_delivery_history' if host_proof else 'execution_delivery_attempt_history'
         conn.execute('INSERT INTO ' + history + ' '

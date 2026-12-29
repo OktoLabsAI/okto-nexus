@@ -2,6 +2,7 @@
 
 import json
 
+from ....domain.chain_limits import CHAIN_LIMIT_REACHED, limit_of
 from ....domain.session_interaction import InputDeliveryState
 from ....errors import ErrorCode, OktoNexusError
 from .session_interaction import record_input_delivery
@@ -22,10 +23,10 @@ def _key(reservation):
             reservation.owner_connection_id, reservation.owner_connection_generation)
 
 
-def _error(code, message, *, possible_effect, operation_id):
+def _error(code, message, *, possible_effect, operation_id, **extra):
     return json.dumps(dict(code=code, stage='dispatch', message=message,
         possible_effect=possible_effect, retry_safe=False, operation_id=operation_id,
-        action='Query this operation and reconcile its executor before requesting new work.'), separators=(',', ':'))
+        action='Query this operation and reconcile its executor before requesting new work.', **extra), separators=(',', ':'))
 
 
 def reject_unsent_dispatch(factory, *, reservation, error):
@@ -38,7 +39,9 @@ def reject_unsent_dispatch(factory, *, reservation, error):
             "WHERE server_id=? AND executor_id=? AND operation_id=? AND attempt_token=? AND attempt_no=? "
             "AND reservation_owner IS ? AND reservation_generation IS ? AND dispatch_state='RESERVED' "
             "AND reservation_class=? AND reserved_bytes=?",
-            (_error(error.code, error.message, possible_effect=False, operation_id=reservation.operation_id),
+            # The code stays: one-shot calls end on it. The cause is for people.
+            (_error(error.code, error.message, possible_effect=False, operation_id=reservation.operation_id,
+                    **({'cause': CHAIN_LIMIT_REACHED} if limit_of(error) else {})),
              *_key(reservation), reservation.reservation_class, reservation.reserved_bytes)).rowcount
         if changed != 1:
             # Operator cancellation may atomically resolve this exact RESERVED

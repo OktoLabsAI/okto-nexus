@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 
+from ....domain.chain_limits import CHAIN_LIMIT_REACHED
 from ....domain.delivery_failures import BLOCKING_CODES, LAUNCH_CHANGED, LAUNCH_CHANGED_STAGE, describe_failure
 
 # "Session <id>: CoreError: PROFILE_DRIFT at local_configuration"
@@ -47,7 +48,7 @@ def _failure_code(conn, row, attempts) -> str | None:
     for attempt in attempts:
         if attempt["receipt_code"]:
             return attempt["receipt_code"]
-    if row["reason"] == "authorization_changed":
+    if row["reason"] in ("authorization_changed", CHAIN_LIMIT_REACHED):
         return row["reason"]
     for attempt in attempts:
         try:
@@ -55,7 +56,7 @@ def _failure_code(conn, row, attempts) -> str | None:
         except ValueError:
             continue
         if isinstance(error, dict) and isinstance(error.get("code"), str):
-            return error["code"]
+            return CHAIN_LIMIT_REACHED if error.get("cause") == CHAIN_LIMIT_REACHED else error["code"]
     return row["reason"]
 
 

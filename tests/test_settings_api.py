@@ -218,9 +218,12 @@ def test_chain_limits_are_listed_and_editable(loopback_client):
     deps, client = loopback_client
     items = client.get("/api/v1/settings").json()["data"]["items"]
     by_key = {item["key"]: item for item in items}
-    for key in ("max_relay_depth", "max_executions_per_root", "root_deadline_seconds"):
+    for key in ("max_relay_depth", "max_generated_messages_per_root", "max_executions_per_root", "root_deadline_seconds"):
         assert by_key[key]["value"] == getattr(deps.config, key)
     response = client.patch("/api/v1/settings", json={"max_executions_per_root": 8})
     assert response.status_code == 200
     assert deps.config.max_executions_per_root == 8
     assert client.patch("/api/v1/settings", json={"root_deadline_seconds": 0}).status_code >= 400
+    assert client.patch("/api/v1/settings", json={"max_generated_messages_per_root": 64}).status_code == 200
+    assert deps.config.max_generated_messages_per_root == 64
+    assert client.patch("/api/v1/settings", json={"max_generated_messages_per_root": 4097}).status_code >= 400

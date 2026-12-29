@@ -15,6 +15,7 @@ from ..domain.targets import target_strategy
 from .permissions import permission_set_for
 from .execution_results import canonical_result_matches
 from .handoff_lease_watch import NON_NOTICE_MESSAGE_SQL
+from .runtime_handoff_notifications import has_runtime
 from .runtime_actor_authority import valid_actor_binding
 
 
@@ -213,7 +214,8 @@ class RuntimeResultService:
             return "SKIPPED_EXPLICIT_REPLY", "The turn already sent message_create to the sender."
         return None
 
-    def enqueue_relay(self, uow, *, result_id, planner, message, delivery, now, authorization_revision, emitter):
+    def enqueue_relay(self, uow, *, result_id, planner, message, delivery, now, authorization_revision, emitter,
+                      chain_limit=None):
         row = self.row(uow, result_id)
         endpoint = self.endpoints.get(uow, row["endpoint_id"])
         if not endpoint["public_config"].get("relay_results"):
@@ -236,8 +238,9 @@ class RuntimeResultService:
                 authorization_revision=authorization_revision, result_source=row)
         except OktoNexusError as exc:
             uow.connection.execute("ROLLBACK TO result_relay")
-            state, reason, operation = "BLOCKED", str(exc.code), None
+            state, reason, operation, blocked = "BLOCKED", str(exc.code), None, exc
         else:
+            blocked = None
             state, reason = ("ENQUEUED", None) if operation else ("NO_ENDPOINT", "No eligible conversation endpoint")
         finally:
             uow.connection.execute("RELEASE result_relay")
@@ -249,6 +252,9 @@ class RuntimeResultService:
                 target=json.dumps({"strategy": "direct", "agent_id": message.from_agent_id}),
                 payload={"result_id": result_id, "message_id": message.message_id,
                          "delivery_id": delivery.delivery_id, "reason": reason})
+            # A recipient without a runtime reads the result in its inbox.
+            if chain_limit is not None and has_runtime(uow, delivery.recipient_agent_id, message.workspace_id):
+                chain_limit(uow, blocked, agent_id=message.from_agent_id, now=now)
         states = {r[0] for r in uow.connection.execute("SELECT state FROM runtime_relay_decisions WHERE result_id=?", (result_id,))}
         aggregate = "PARTIAL" if "ENQUEUED" in states and len(states) > 1 else "BLOCKED" if "BLOCKED" in states else state
         uow.connection.execute("UPDATE runtime_results SET relay_state=?,relay_reason=? WHERE result_id=?",

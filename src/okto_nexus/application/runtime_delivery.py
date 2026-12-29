@@ -222,7 +222,7 @@ class RuntimeDeliveryPlanner:
             # spend a new causal budget before selecting an actual executor.
             cause = self.causality.node(uow, message.message_id)
             if cause and (cause['deadline'] <= now or cause['hop_count'] > cause['max_depth']):
-                raise OktoNexusError(ErrorCode.QUOTA_EXCEEDED, "Causal depth or root deadline exhausted.", {})
+                raise self.causality.stopped(cause, "Causal depth or root deadline exhausted.", now=now)
         try:
             candidates = self.candidates(uow, agent_id=delivery.recipient_agent_id, workspace_id=message.workspace_id,
                                          sender_agent_id=message.from_agent_id,

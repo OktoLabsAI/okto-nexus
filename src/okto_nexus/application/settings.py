@@ -176,6 +176,14 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         maximum=64,
     ),
     SettingSpec(
+        "max_generated_messages_per_root",
+        "int",
+        "Maximum messages that agents can send in one chain. Applies to "
+        "new chains only.",
+        minimum=1,
+        maximum=4096,
+    ),
+    SettingSpec(
         "max_executions_per_root",
         "int",
         "Maximum executions that one root message can start. Applies to "
