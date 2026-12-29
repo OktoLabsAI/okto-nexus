@@ -52,7 +52,8 @@ def conversation_sessions(deps, context, *, workspace=None, agent=None, page=1):
         items = []
         for row in rows:
             session = read_execution_session(deps.connection_factory, server_id=row['server_id'],
-                executor_id=row['executor_id'], session_id=row['session_id'], context=context, access=access, _uow=uow)
+                executor_id=row['executor_id'], session_id=row['session_id'], context=context, access=access,
+                include_open_error=True, _uow=uow)
             items.append(session | dict(harness=row['adapter_id'], location=row['kind'],
                 host=row['label'] or ('Nexus server' if row['kind']=='embedded' else row['executor_id']),
                 last_interaction_at=row['last_interaction_at'], interaction_count=row['interaction_count'],

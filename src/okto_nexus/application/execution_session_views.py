@@ -28,7 +28,8 @@ def agent_session_summary(deps, context, agent_id, workspace=None):
             "ORDER BY (s.lifecycle_state NOT IN ('CLOSED','FAILED')) DESC,s.rowid DESC LIMIT 101",
             (agent_id, workspace, workspace)).fetchall()
         items = [read_execution_session(deps.connection_factory, server_id=r['server_id'],
-            executor_id=r['executor_id'], session_id=r['session_id'], context=context, access=access, _uow=uow)
+            executor_id=r['executor_id'], session_id=r['session_id'], context=context, access=access,
+            include_open_error=True, _uow=uow)
             | dict(host=r['label'] or ('Nexus server' if r['kind']=='embedded' else r['executor_id']), harness=r['adapter_id'])
             for r in rows[:100]]
         return dict(items=items, has_more=len(rows)>100)
@@ -62,7 +63,7 @@ def list_execution_sessions(factory, *, server_id, context, access, executor_id,
 
 
 def read_execution_session(factory, *, server_id, session_id, context, access,
-                           executor_id=None, include_executor_kind=False, _uow=None):
+                           executor_id=None, include_executor_kind=False, include_open_error=False, _uow=None):
     actor_agent_id = context.actor_agent_id
     for value in (session_id, actor_agent_id):
         if not isinstance(value, str) or not 1 <= len(value) <= 160:
@@ -105,10 +106,6 @@ def read_execution_session(factory, *, server_id, session_id, context, access,
             "SELECT 1 FROM execution_operations WHERE server_id=? AND executor_id=? "
             "AND session_id=? AND action='runtime.close' AND admission_state='ACCEPTED' LIMIT 1",
             (server_id, row["executor_id"], session_id)).fetchone()
-        opened = conn.execute(
-            "SELECT stage,error_code FROM execution_receipts WHERE server_id=? AND executor_id=? AND operation_id=? "
-            "ORDER BY receipt_revision DESC LIMIT 1",
-            (server_id, row["executor_id"], row["open_operation_id"])).fetchone()
         expired = bool(lease and lease["status"] == "ACTIVE" and
             datetime.fromisoformat(lease["valid_until_server"].replace("Z", "+00:00")) <= datetime.now(timezone.utc))
         from .execution_agent_recovery import agent_recovering
@@ -123,9 +120,16 @@ def read_execution_session(factory, *, server_id, session_id, context, access,
             lease_state="EXPIRED" if expired and row["lease_state"] == "ACTIVE" else row["lease_state"],
             durable_release_pending=bool(closing and row["lifecycle_state"] != "CLOSED"),
             control_available=available, last_observed_at=observed,
-            containment_reason=row["containment_reason"], contained_at=row["contained_at"],
-            # Why a session ended before it was ready (#87).
-            open_error=(opened["error_code"] or "UNKNOWN") if opened and opened["stage"] in ("FAILED", "OUTCOME_UNKNOWN") else None)
+            containment_reason=row["containment_reason"], contained_at=row["contained_at"])
+        if include_open_error:
+            # Why a session ended before it was ready (#87). Only the dashboard
+            # reads it: the public session schema accepts no other property.
+            opened = conn.execute(
+                "SELECT stage,error_code FROM execution_receipts WHERE server_id=? AND executor_id=? AND operation_id=? "
+                "ORDER BY receipt_revision DESC LIMIT 1",
+                (server_id, row["executor_id"], row["open_operation_id"])).fetchone()
+            view['open_error'] = ((opened["error_code"] or "UNKNOWN")
+                if opened and opened["stage"] in ("FAILED", "OUTCOME_UNKNOWN") else None)
         if include_executor_kind:
             view['executor_kind'] = row['executor_kind']
         return view
