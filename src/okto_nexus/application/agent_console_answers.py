@@ -1,7 +1,7 @@
 """Give each message to its persistent agent at once.
 
 An open terminal receives it inside the conversation. Without a terminal the
-harness runs, answers and ends."""
+harness runs, answers and ends. The sender receives the answer in the same way."""
 
 from __future__ import annotations
 
@@ -18,7 +18,9 @@ from ..domain.agent_console import (
     turn_prompt,
 )
 from ..domain.base import iso_plus
-from ..domain.messages import is_no_reply, is_server_notice
+from ..domain.approvals import OPERATOR_AGENT_ID
+from ..domain.messages import is_no_reply, is_server_notice, parse_target
+from ..domain.targets import is_direct_target
 from ..errors import OktoNexusError
 from .agent_console import AgentConsoleService
 from .ports import AgentConsoleRepository, Clock, HarnessTurns
@@ -32,9 +34,10 @@ _LOG = logging.getLogger(__name__)
 
 
 class AgentConsoleAnswers:
-    """One owner in the Server process. An answer is a final message: it can enter
-    an open conversation, but it never starts a harness. The hourly limit also
-    stops two open agents that keep writing to each other."""
+    """One owner in the Server process. An answer is a final message: the agent
+    that asked receives it, and what it says then goes to the person and not back
+    to the other agent. A final message to a group never starts a harness. The
+    hourly limit also stops two agents that keep writing to each other."""
 
     def __init__(self, *, factory, repository: AgentConsoleRepository, console: AgentConsoleService,
                  turns: HarnessTurns, messages, inbox, agents, clock: Clock, config) -> None:
@@ -57,7 +60,8 @@ class AgentConsoleAnswers:
     def enqueue(self, uow, *, message, recipient_id, stateless, final=False) -> bool:
         if message.from_agent_id == recipient_id or is_server_notice(message.message_id, message.body):
             return False
-        if final and recipient_id not in self._console.live():
+        if final and recipient_id not in self._console.live() and not is_direct_target(
+                parse_target(message.target), recipient_id):
             return False
         return self._repository.enqueue_turn(uow, agent_id=recipient_id, message_id=message.message_id,
                                              stateless=stateless, final=final, now=self._clock.now_iso())
@@ -161,8 +165,7 @@ class AgentConsoleAnswers:
             if launch is None:
                 await asyncio.to_thread(self._set, turn, "waiting")
                 return
-            prompt = turn_prompt(sender=await asyncio.to_thread(self._name, turn.sender_id),
-                                 subject=turn.subject, body=turn.body)
+            prompt = turn_prompt(turn, sender=await asyncio.to_thread(self._name, turn.sender_id))
             output, code = await self._turns.run(command=launch.command, directory=launch.directory, prompt=prompt,
                                                  environment=launch.environment)
             text = turn_answer(launch.harness, output, code)
@@ -202,7 +205,8 @@ class AgentConsoleAnswers:
                         workspace_id=turn.workspace_id, from_agent_id=turn.agent_id,
                         subject=f"Re: {turn.subject}"[:200] if turn.subject else None,
                         body=fit_answer(answer, int(self._config.max_inline_bytes) - 1024),
-                        target={"strategy": "direct", "agent_id": turn.sender_id},
+                        target={"strategy": "direct",
+                                "agent_id": OPERATOR_AGENT_ID if turn.final else turn.sender_id},
                         parent_message_id=turn.message_id, no_reply=True, _console_answer=True)
                 self._inbox.ack(agent_id=turn.agent_id, message_ids=[turn.message_id])
             except OktoNexusError as error:

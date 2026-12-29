@@ -14,6 +14,9 @@ test('the last conversation is first and nobody talks to the operator', () => {
     agent('talked', {is_active: false})], [{peer: 'reviewer', count: 1, last_at: '2026-01-02'}, {peer: 'talked', count: 1, last_at: '2026-01-03'}]);
   assert.deepEqual(list.map(item => item.name), ['talked', 'Reviewer', 'Ana']);
   assert.equal(list[1].console.name, 'Reviewer');
+  // An answer to another agent is activity too.
+  const [busy] = chat.contactList([own({conversations: [{last_opened_at: '2026-01-05'}]})], [agent('reviewer')], [{peer: 'reviewer', count: 1, last_at: '2026-01-02'}]);
+  assert.equal(busy.lastAt, '2026-01-05');
 });
 
 test('one line says what happens with the last message', () => {
@@ -30,4 +33,19 @@ test('one line says what happens with the last message', () => {
   assert.match(outside('operator', 'unread'), /next time it checks/);
   assert.equal(outside('operator', 'read'), null);
   assert.equal(outside('laptop', 'unread'), null);
+});
+
+test('the history names the other agent and leaves the messages of the person alone', () => {
+  const name = id => ({pi: 'Pi', claude: 'Claude'})[id] ?? id;
+  const row = (from, ...to) => ({from_agent_id: from, deliveries: to.map(recipient_agent_id => ({recipient_agent_id, status: 'unread'}))});
+  const party = message => chat.otherParty({id: 'claude'}, message, name);
+  assert.equal(party(row('operator', 'claude')), null);
+  assert.equal(party(row('claude', 'operator')), null);
+  assert.equal(party(row('claude', 'pi')), 'To Pi');
+  assert.equal(party(row('claude', 'pi', 'ana')), 'To Pi and ana');
+  assert.equal(party(row('claude', 'pi', 'ana', 'zed')), 'To 3 agents');
+  assert.equal(party(row('pi', 'claude')), 'From Pi');
+  assert.equal(party(row('claude')), 'Not delivered');
+  // The line about the last message follows the person, not the other agents.
+  assert.match(chat.chatStatus({id: 'laptop', name: 'Laptop', console: null}, [row('operator', 'laptop'), row('laptop', 'pi')]), /next time it checks/);
 });

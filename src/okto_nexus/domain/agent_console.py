@@ -84,8 +84,10 @@ class ConsoleTurn:
     sender_id: str
     subject: str | None
     body: str | None
-    #: The sender expects no answer.
+    #: The sender expects no answer, for example because this is the answer.
     final: bool = False
+    #: It was written to this agent, not to a group.
+    direct: bool = True
 
 
 def _invalid(message: str, **details) -> OktoNexusError:
@@ -195,13 +197,17 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
     # The headings keep text such as "-x" or "notes.md" from being read as an
     # option or as a file name.
     system = [f"You are the agent {profile.agent_id} in Okto Nexus. The {MCP_SERVER} tools exchange messages, "
-              "files and work with the other agents."] if tools else []
+              "files and work with the other agents. agent_list shows them.\n\n"
+              f'To write to an agent, use message_create with from_agent_id "{profile.agent_id}", workspace_id '
+              f'"{profile.workspace_id}" and target {{"strategy": "direct", "agent_id": "<the other agent>"}}. When you '
+              "write first, leave no_reply false: the answer arrives later in this conversation by itself. Do not wait "
+              "for it and do not look for it."] if tools else []
     if tools and not turn:
         system.append(
             "A message from another agent or from the person can arrive in this conversation at any time. It is already "
-            f'read in your inbox. Answer it with message_create: from_agent_id "{profile.agent_id}", workspace_id '
-            f'"{profile.workspace_id}", target {{"strategy": "direct", "agent_id": "<sender>"}} and parent_message_id '
-            '"<message>". Set no_reply to true, unless you need something back. Then continue the work that you had.'
+            'read in your inbox. Answer it with message_create and parent_message_id "<message>", and set no_reply to '
+            "true, unless you need something back. If the message says that no answer is necessary, send none. Then "
+            "continue the work that you had."
             # Claude Code shows only "hook feedback" in the terminal. Pi shows the text.
             + (" The person at this terminal does not see the message, so first write one line that says who sent it "
                "and what it asks." if profile.harness == "claude_code" else ""))
@@ -255,10 +261,14 @@ def harness_models(harness: str, answers: dict[str, dict]) -> dict:
             "models": [model | {"thinking": levels} for model, levels in rows if _MODEL.fullmatch(model["id"])]}
 
 
-def turn_prompt(*, sender: str, subject: str | None, body: str | None) -> str:
+def turn_prompt(turn: ConsoleTurn, *, sender: str) -> str:
     """The text of one received message, as the harness reads it."""
-    heading = f"Message from {sender}, received through Okto Nexus."
-    parts = [heading, f"Subject: {subject}" if subject and subject != body else None, body or None,
+    parts = [f"Message from {sender}, received through Okto Nexus.",
+             f"Subject: {turn.subject}" if turn.subject and turn.subject != turn.body else None, turn.body or None,
+             # Without this rule two closed agents would thank each other for ever.
+             f"{sender} expects no answer, so do not write back only to thank or to confirm. The person reads your "
+             "final answer in your message history: say in one or two sentences what this message brings. If the person "
+             "does not need it, write only NO_REPLY." if turn.final else
              "Your final answer is sent to the sender. If no answer is necessary, write only NO_REPLY."]
     return "\n\n".join(part for part in parts if part)
 

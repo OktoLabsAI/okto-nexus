@@ -48,10 +48,11 @@ class SqliteAgentConsoleRepository:
 
     def _waiting(self, uow, *, since, per_agent):
         """Unread messages of the agents that are below their hourly limit."""
-        return [ConsoleTurn(row[0], row[1], bool(row[2]), *tuple(row)[3:8], final=bool(row[8]))
+        return [ConsoleTurn(row[0], row[1], bool(row[2]), *tuple(row)[3:8], final=bool(row[8]), direct=bool(row[9]))
                 for row in uow.connection.execute(
             "SELECT t.turn_id, t.agent_id, t.stateless, m.message_id, m.workspace_id, m.from_agent_id, m.subject, "
-            "m.body, t.final FROM agent_console_turns t JOIN messages m USING (message_id) JOIN agents a USING (agent_id) "
+            "m.body, t.final, COALESCE(CASE WHEN json_valid(m.target) THEN json_extract(m.target, '$.strategy') END, '') "
+            "= 'direct' FROM agent_console_turns t JOIN messages m USING (message_id) JOIN agents a USING (agent_id) "
             "JOIN agent_console_profiles p USING (agent_id) JOIN message_deliveries d ON d.message_id = t.message_id "
             "AND d.recipient_agent_id = t.agent_id AND d.status = 'unread' "
             "WHERE t.state = 'waiting' AND a.is_active = 1 AND p.answers_messages = 1 AND (SELECT COUNT(*) FROM "
@@ -81,7 +82,7 @@ class SqliteAgentConsoleRepository:
             "AND d.recipient_agent_id = agent_console_turns.agent_id AND d.status = 'unread')", (now,))
         claimed, taken = [], set(busy)
         for turn in self._waiting(uow, since=since, per_agent=per_agent):
-            if turn.final:
+            if turn.final and not turn.direct:
                 if turn.agent_id not in terminals:  # It stays unread in the inbox.
                     self.set_turn(uow, turn.turn_id, "skipped", now)
                 continue
@@ -96,9 +97,10 @@ class SqliteAgentConsoleRepository:
         return claimed
 
     def interrupted_turns(self, uow):
-        return [ConsoleTurn(row[0], row[1], bool(row[2]), *tuple(row)[3:]) for row in uow.connection.execute(
+        return [ConsoleTurn(row[0], row[1], bool(row[2]), *tuple(row)[3:8], final=bool(row[8]))
+                for row in uow.connection.execute(
             "SELECT t.turn_id, t.agent_id, t.stateless, m.message_id, m.workspace_id, m.from_agent_id, m.subject, "
-            "m.body FROM agent_console_turns t JOIN messages m USING (message_id) WHERE t.state = 'running' "
+            "m.body, t.final FROM agent_console_turns t JOIN messages m USING (message_id) WHERE t.state = 'running' "
             "ORDER BY t.turn_id")]
 
     def set_turn(self, uow, turn_id, state, now):

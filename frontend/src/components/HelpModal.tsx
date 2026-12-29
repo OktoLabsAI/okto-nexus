@@ -70,8 +70,9 @@ const SECTIONS: Section[] = [
         <P>
           Open <b>Conversations</b>, choose the agent and write. The message
           enters the conversation that its terminal uses. Messages between
-          agents do the same when <b>Receive messages at once</b> is on for the
-          agent that receives them. Select <b>Ask outside its
+          agents, and their answers, do the same when <b>Receive messages at
+          once</b> is on for the agent that receives them. The history of each
+          agent also shows these messages. Select <b>Ask outside its
           conversation</b> for an answer that does not change it.
         </P>
         <H>3. Connect a harness that already runs</H>

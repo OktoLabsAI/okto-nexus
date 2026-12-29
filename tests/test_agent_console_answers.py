@@ -91,7 +91,7 @@ def item(client, agent_id):
 
 def test_messages_and_the_terminal_share_one_conversation(world):
     with world.client() as client:
-        agent = world.agent(client, "Reviewer")
+        agent = world.agent(client, "Reviewer", nexus_tools=False)
         client.post("/api/v1/agents", json={"agent_id": "asker"})
         first = world.send("asker", agent, "Is the build green?")
         world.wait(lambda: world.answers("asker"))
@@ -102,7 +102,8 @@ def test_messages_and_the_terminal_share_one_conversation(world):
         world.wait(lambda: world.turns() == ["answered", "answered"])
         row = item(client, agent)
         assert len(row["conversations"]) == 1 and not row["answering"] and row["waiting_messages"] == 0
-        # The terminal opens the same conversation. New messages wait for it.
+        # The terminal opens the same conversation. New messages wait for it,
+        # because a harness without the Nexus tools could not answer them.
         opened = client.post(f"/api/v1/consoles/{agent}/open", json={}).json()["data"]["conversation"]
         assert opened == row["conversations"][0]["id"]
         world.send("asker", agent, "Still there?")
@@ -128,18 +129,33 @@ def test_a_stateless_request_leaves_no_trace_and_does_not_wait(world):
         assert client.get(path + "x").status_code == 404
 
 
-def test_answers_notices_and_final_messages_start_nobody(world):
+def test_the_answer_goes_at_once_to_the_agent_that_asked(world):
     with world.client() as client:
         one, two = world.agent(client, "One"), world.agent(client, "Two")
-        world.send(one, two, "Please check")
-        world.wait(lambda: world.turns() == ["answered"])
-        world.send(one, two, "Thanks", no_reply=True)
-        world.send(one, one, "A note to myself")
-        time.sleep(0.6)
-        assert world.turns() == ["answered"] and len(world.answers(one)) == 2
-        world.send(one, two, "stay quiet")
+        asked = world.send(one, two, "Which port is free?")
         world.wait(lambda: world.turns() == ["answered", "answered"])
-        assert len(world.answers(one)) == 2
+        answer = "Answer 1 to: Which port is free?"
+        assert world.answers(one) == [(answer, asked)] and unread(world, one) == 0
+        # What the first agent says about it is for the person. Nobody answers again.
+        assert [body for body, _ in world.answers("operator")] == [f"Answer 1 to: {answer}"]
+        time.sleep(0.6)
+        assert world.turns() == ["answered", "answered"] and len(world.answers(two)) == 1
+        history = client.get("/api/v1/messages", params={"agent": one, "include_body": "true"}).json()["data"]["items"]
+        assert {(row["from_agent_id"], row["deliveries"][0]["recipient_agent_id"]) for row in history} == {
+            (one, two), (two, one), (one, "operator")}
+
+
+def test_a_final_message_reaches_the_agent_and_nothing_goes_back(world):
+    with world.client() as client:
+        one, two = world.agent(client, "One"), world.agent(client, "Two")
+        world.send(one, two, "The build is green", no_reply=True)
+        world.wait(lambda: world.turns() == ["answered"])
+        assert world.answers(one) == [] and unread(world, two) == 0
+        assert [body for body, _ in world.answers("operator")] == ["Answer 1 to: The build is green"]
+        world.send(one, one, "A note to myself")
+        world.send(one, two, "stay quiet", no_reply=True)
+        world.wait(lambda: world.turns() == ["answered", "answered"])
+        assert len(world.answers("operator")) == 1
 
 
 def test_only_an_agent_that_answers_messages_receives_a_turn(world):
@@ -244,8 +260,9 @@ def test_turn_arguments_and_answers():
 
 def unread(world, agent_id):
     with world.deps.connection_factory.unit_of_work(write=False) as uow:
-        return uow.connection.execute("SELECT COUNT(*) FROM message_deliveries WHERE recipient_agent_id = ? "
-                                      "AND status = 'unread'", (agent_id,)).fetchone()[0]
+        return uow.connection.execute(
+            "SELECT COUNT(*) FROM message_deliveries d JOIN messages m USING (message_id) WHERE d.recipient_agent_id = ? "
+            "AND d.status = 'unread' AND m.body NOT LIKE '%read_receipt%'", (agent_id,)).fetchone()[0]
 
 
 def opened(world, client, name="Reviewer", **changes):
@@ -289,20 +306,26 @@ def test_the_answer_of_another_agent_enters_the_open_conversation(world):
         assert world.answers(agent)[0][1] == asked
 
 
-def test_a_final_message_never_starts_a_harness(world):
+def test_a_final_message_to_a_group_never_starts_a_harness(world):
     with world.client() as client:
         agent = world.agent(client, "Reviewer")
         client.post("/api/v1/agents", json={"agent_id": "asker"})
-        world.send("asker", agent, "Only for your information.", no_reply=True)
+
+        def announce(body):
+            world.messages.create_message(project_root=str(world.project), from_agent_id="asker", body=body,
+                                          target={"strategy": "mixed", "rules": [
+                                              {"strategy": "direct", "agent_id": agent}]}, no_reply=True)
+
+        announce("Only for your information.")
         assert world.turns() == [] and unread(world, agent) == 1
         # It was queued for a terminal that ended before the harness took it.
         assert client.post(f"/api/v1/consoles/{agent}/open", json={}).status_code == 200
         world.deps.console_answers._console.deliver = lambda *_: _false()
-        world.send("asker", agent, "Too late.", no_reply=True)
+        announce("Too late.")
         assert world.turns() == ["waiting"]
         client.post(f"/api/v1/consoles/{agent}/end")
         world.wait(lambda: world.turns() == ["skipped"])
-        assert unread(world, agent) == 2 and world.answers("asker") == []
+        assert unread(world, agent) == 2 and world.answers("operator") == []
 
 
 async def _false():
@@ -386,6 +409,8 @@ def test_the_harness_learns_how_a_message_arrives():
         return arguments[arguments.index("--append-system-prompt") + 1]
 
     for harness in ("claude_code", "pi"):
-        assert 'from_agent_id "reviewer", workspace_id "work_1"' in system(harness)
+        for arguments in ({}, {"turn": True}):
+            assert 'from_agent_id "reviewer", workspace_id "work_1"' in system(harness, **arguments)
+            assert "leave no_reply false" in system(harness, **arguments)
         assert "can arrive in this conversation" not in system(harness, turn=True)
     assert "who sent it" in system("claude_code") and "who sent it" not in system("pi")

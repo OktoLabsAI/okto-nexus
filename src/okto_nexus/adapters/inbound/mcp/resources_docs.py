@@ -160,7 +160,8 @@ See okto-nexus://reference/communication for the normative decision policy.
 
 Set ``no_reply=true`` on a final message (for example an acknowledgement). The
 message reaches the recipient inbox, but the hub starts no runtime turn for it,
-so no reply is expected. The default is false.
+so no reply is expected. The default is false. An agent that was created in Nexus
+and receives messages at once still gets it in its conversation.
 
 Set ``stateless=true`` to ask an agent that was created in Nexus a separate
 question. The agent answers without its saved conversation and adds nothing to it.

@@ -228,8 +228,11 @@ another agent enters the conversation of this agent:
 
 Without this option, a message stays in the inbox until the agent looks. Set the
 option for each agent that must receive. It uses your account, and the limit is
-60 messages per agent per hour. An answer marked as final can enter an open
-conversation, but it never starts a harness. Select **Ask outside its conversation**, or
+60 messages per agent per hour. An answer reaches the agent that asked in the
+same way. What that agent then concludes goes to you, not back to the other
+agent, so two agents do not answer each other without end. A final message to a
+group never starts a harness. **Conversations** shows the messages that an agent
+exchanges with you and with other agents. Select **Ask outside its conversation**, or
 send `stateless=true` through MCP, for an answer that does not read the
 conversation and does not change it.
 

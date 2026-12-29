@@ -3,7 +3,7 @@ import {MessagesSquare, SendHorizontal, SquareTerminal} from 'lucide-react';
 import {api, type AgentRow, type ConversationPeer, type MessageRow} from '../api';
 import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
 import {agentActivity, conversationLabel} from '../agentConsolePresentation';
-import {chatStatus, contactList, type Contact} from '../chatPresentation';
+import {chatStatus, contactList, otherParty, type Contact} from '../chatPresentation';
 import {Markdown} from '../components/Markdown';
 import {mcpActivity} from '../mcpConnection';
 
@@ -54,14 +54,14 @@ export function ChatView({selected, onSelect, liveTick, onOpenTerminal, onAgents
           <span className="min-w-0"><span className="block truncate font-medium">{item.name}</span>
             <span className="block truncate text-xs text-surface-500">{item.lastAt ? conversationLabel(item.lastAt) : state.text}</span></span></button>;
       })}</nav>
-    <Thread key={current.id} contact={current} allowed={!!consoles?.allowed} liveTick={liveTick} onChanged={load} onOpenTerminal={onOpenTerminal}/>
+    <Thread key={current.id} contact={current} name={id => contacts.find(item => item.id === id)?.name ?? id} allowed={!!consoles?.allowed} liveTick={liveTick} onChanged={load} onOpenTerminal={onOpenTerminal}/>
   </div>;
 }
 
 const status = (contact: Contact) => contact.console ? agentActivity(contact.console) : mcpActivity(contact.agent);
 
-function Thread({contact, allowed, liveTick, onChanged, onOpenTerminal}: {
-  contact: Contact; allowed: boolean; liveTick: number; onChanged: () => Promise<unknown>; onOpenTerminal: (agentId: string) => void;
+function Thread({contact, name, allowed, liveTick, onChanged, onOpenTerminal}: {
+  contact: Contact; name: (agentId: string) => string; allowed: boolean; liveTick: number; onChanged: () => Promise<unknown>; onOpenTerminal: (agentId: string) => void;
 }) {
   const [messages, setMessages] = useState<MessageRow[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -75,7 +75,7 @@ function Thread({contact, allowed, liveTick, onChanged, onOpenTerminal}: {
   const [error, setError] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const own = contact.console;
-  const read = useCallback((signal?: AbortSignal) => api.messages({agent: 'operator', peer: contact.id, include_body: 'true',
+  const read = useCallback((signal?: AbortSignal) => api.messages({agent: contact.id, include_body: 'true',
     page_size: String(size)}, signal).then(result => {
     setTotal(result.total);
     setMessages([...result.items].sort((a, b) => a.created_at.localeCompare(b.created_at)));
@@ -120,9 +120,10 @@ function Thread({contact, allowed, liveTick, onChanged, onOpenTerminal}: {
       {messages && total > messages.length && <p className="text-center"><button className="btn btn-secondary" onClick={() => setSize(value => value + PAGE * 2)}>Show earlier messages</button></p>}
       {messages?.length === 0 && <p className="pt-10 text-center text-sm text-surface-500">Write the first message to {contact.name}.</p>}
       {messages?.map(message => {
-        const mine = message.from_agent_id === 'operator';
+        const mine = message.from_agent_id === 'operator', party = otherParty(contact, message, name);
         return <article key={message.message_id} className={`flex ${mine ? 'justify-end' : ''}`}>
-          <div className={`max-w-[85%] rounded-2xl px-4 py-2 text-sm md:max-w-[70%] ${mine ? 'bg-accent-50 dark:bg-accent-900/40' : 'bg-surface-100 dark:bg-surface-800'}`}>
+          <div className={`max-w-[85%] rounded-2xl px-4 py-2 text-sm md:max-w-[70%] ${mine ? 'bg-accent-50 dark:bg-accent-900/40' : party ? 'border border-surface-200 dark:border-surface-700' : 'bg-surface-100 dark:bg-surface-800'}`}>
+            {party && <p className="mb-1 text-xs font-medium text-surface-500">{party}</p>}
             {mine ? <p className="whitespace-pre-wrap break-words">{message.body ?? message.preview}</p> : <Markdown text={message.body ?? message.preview}/>}
             <p className="mt-1 text-[11px] text-surface-500">{conversationLabel(message.created_at)}</p></div></article>;
       })}
