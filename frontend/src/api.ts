@@ -673,6 +673,8 @@ export interface PresetsPayload {
 export interface AgentRow {
   // The last start was refused and nothing has repaired it since.
   runtime_blocked?: (FailureReason & {since: string; binding_id: string | null}) | null;
+  // The last use of the MCP address since the Server started, and the client's own name.
+  mcp?: {at: string; client: string | null} | null;
   connection?: { location: 'local' | 'remote'; status: string; runtime_integrated?: boolean; hosts: {executor_id: string; label: string; status: string; last_seen_at: string | null}[] };
   agent_id: string;
   role: string | null;

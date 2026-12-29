@@ -8,7 +8,6 @@ import {
 } from "../api";
 
 interface MetricsSettingsPanelProps {
-  initialPrompt?: boolean;
   onClose: () => void;
   onSaved?: () => void | Promise<unknown>;
 }
@@ -70,7 +69,6 @@ function modeLabel(mode: MetricsMode): string {
 }
 
 export function MetricsSettingsPanel({
-  initialPrompt = false,
   onClose,
   onSaved,
 }: MetricsSettingsPanelProps) {
@@ -114,17 +112,13 @@ export function MetricsSettingsPanel({
   }, []);
 
   const save = async () => {
-    if (!hasUnsavedChanges) {
-      if (initialPrompt) onClose();
-      return;
-    }
+    if (!hasUnsavedChanges) return;
     setSaving(true);
     try {
       await api.updateSettings({ metrics_mode: draftMode });
       await refresh();
       await onSaved?.();
       setReport("Metrics settings saved.");
-      if (initialPrompt) onClose();
     } catch (exc) {
       setError((exc as Error).message);
     } finally {
@@ -146,7 +140,7 @@ export function MetricsSettingsPanel({
           <div>
             <h2 className="flex items-center gap-2 font-display text-sm font-semibold text-surface-900 dark:text-surface-100">
               <Gauge size={16} />
-              {initialPrompt ? "Metrics opt-in" : "Metrics"}
+              Metrics
             </h2>
             <p className="mt-1 text-xs text-surface-500 dark:text-surface-400">
               {summary
@@ -169,13 +163,6 @@ export function MetricsSettingsPanel({
           <p className="text-sm text-surface-500">Loading metrics…</p>
         ) : (
           <div className="space-y-5">
-            {initialPrompt && (
-              <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950 dark:border-sky-900/70 dark:bg-sky-950/30 dark:text-sky-100">
-                Okto Nexus starts with metrics disabled. Anonymous aggregate
-                publishing is optional and can be changed later.
-              </div>
-            )}
-
             <div className="grid grid-cols-3 gap-2">
               <Stat label="events" value={summary?.event_count} />
               <Stat label="pending" value={summary?.pending_count} />
@@ -327,11 +314,6 @@ export function MetricsSettingsPanel({
                 <Save size={14} />
                 {saving ? "Saving…" : "Save"}
               </button>
-              {initialPrompt && (
-                <button type="button" className="btn btn-secondary !text-xs" onClick={onClose}>
-                  Not now
-                </button>
-              )}
             </div>
           </div>
         )}

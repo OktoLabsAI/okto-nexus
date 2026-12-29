@@ -21,12 +21,10 @@ export const ADVANCED_GROUPS: readonly { readonly id: AdvancedGroupId; readonly 
   {id: 'system-data', label: 'System and data', description: 'Manage shared data and system configuration.'},
 ];
 export const NAVIGATION_REGISTRY: readonly NavigationEntry[] = [
-  {id: 'Home', label: 'Home', section: 'primary', description: 'Request work and follow its progress.'},
   {id: 'Consoles', label: 'Agents', section: 'primary', description: 'Create agents and work in their terminal.'},
   {id: 'Meta-harness', label: 'Conversations', section: 'primary', description: 'Talk to agents and continue a conversation.'},
-  {id: 'Graph', label: 'Graph', section: 'primary', description: 'Explore relationships, messages and work visually.'},
-  {id: 'Artifacts', label: 'Artifacts', section: 'primary', description: 'Find files and other delivered artifacts.'},
-  {id: 'Advanced', label: 'Advanced', section: 'secondary', description: 'Open administration, history and diagnostics.'},
+  {id: 'Artifacts', label: 'Files', section: 'primary', description: 'Find the files that agents delivered.'},
+  {id: 'Advanced', label: 'Settings', section: 'secondary', description: 'Open settings, administration, history and diagnostics.'},
   {id: 'Attention', label: 'Needs attention', section: 'utility', description: 'Review questions, approvals and issues requiring attention.'},
   {id: 'Agents', label: 'Agent administration', section: 'advanced', group: 'agents-execution', description: 'Inspect agent identities and configure their connections.'},
   {id: 'Runtimes', label: 'Runtime administration', section: 'advanced', group: 'agents-execution', description: 'Inspect runtime connections and diagnose execution.'},
@@ -35,6 +33,8 @@ export const NAVIGATION_REGISTRY: readonly NavigationEntry[] = [
   {id: 'Policies', label: 'Policies', section: 'advanced', group: 'policies-control', description: 'Inspect and configure policy definitions.'},
   {id: 'Guardrails', label: 'Guardrails', section: 'advanced', group: 'policies-control', description: 'Inspect and configure protective rules.'},
   {id: 'Approvals', label: 'Approval history', section: 'advanced', group: 'policies-control', description: 'Review approval history and administration.'},
+  {id: 'Home', label: 'Work overview', section: 'advanced', group: 'history-diagnostics', description: 'Follow requested work and the state of each connection.'},
+  {id: 'Graph', label: 'Activity map', section: 'advanced', group: 'history-diagnostics', description: 'Explore relationships, messages and work visually.'},
   {id: 'Messages', label: 'Message history', section: 'advanced', group: 'history-diagnostics', description: 'Inspect the technical history of messages and deliveries.'},
   {id: 'Handoffs', label: 'Work delegations', section: 'advanced', group: 'history-diagnostics', description: 'Inspect delegated work and its full history.'},
   {id: 'Events', label: 'Events', section: 'advanced', group: 'history-diagnostics', description: 'Inspect recorded events and their details.'},
@@ -70,7 +70,7 @@ export function getNavigationBreadcrumb(id: ViewId): NavigationBreadcrumb[] {
   const current = {id: entry.id, label: entry.label};
   if (entry.section !== 'advanced') return [current];
   const group = ADVANCED_GROUPS.find(value => value.id === entry.group);
-  return [{id: 'Advanced', label: 'Advanced'}, ...(group ? [{id: 'Advanced' as const, label: group.label}] : []), current];
+  return [{id: 'Advanced', label: getNavigationEntry('Advanced').label}, ...(group ? [{id: 'Advanced' as const, label: group.label}] : []), current];
 }
 /** Used for sidebar selection only, never as an access-control decision. */
 export function getNavigationSectionId(id: ViewId): ViewId {

@@ -24,21 +24,12 @@ import { AboutModal } from "./components/AboutModal";
 import { HelpModal } from "./components/HelpModal";
 import { LiveChip } from "./components/LiveChip";
 import { MetricsSettingsPanel } from "./components/MetricsSettingsPanel";
-import {
-  dismissMetricsPrompt,
-  isMetricsPromptDismissed,
-} from "./components/metricsConsentStorage";
 import { OnboardingModal } from "./components/onboarding/OnboardingModal";
 import {ProjectConnectFlow} from './components/onboarding/ProjectConnectFlow';
 import {AgentActionModal} from './components/AgentActionModal';
 import {HomeInspection} from './components/home/HomeInspection';
 import {clearExactRuntimeRequests} from './components/home/exactRuntimeOperations';
 import type {HomeTarget} from './homeTypes';
-import { shouldOfferIntroduction } from './components/onboarding/onboardingStorage';
-import {
-  isCompleted as onboardingDone,
-  reset as resetOnboarding,
-} from "./components/onboarding/onboardingStorage";
 import {
   api,
   type GraphSnapshot,
@@ -182,7 +173,7 @@ function Dashboard({
   homeAttentionReturn: {current: HomeAttentionReturn | null};
 }) {
   const { theme, toggle } = useTheme();
-  const [view, setViewState] = useState<View>("Home");
+  const [view, setViewState] = useState<View>("Consoles");
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 767px)').matches);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const navigationToggleRef=useRef<HTMLButtonElement>(null);
@@ -351,10 +342,7 @@ function Dashboard({
     window.addEventListener('nexus-auth-expired',clear);window.addEventListener('nexus-operator-logout',clear);
     return()=>{window.removeEventListener('nexus-auth-expired',clear);window.removeEventListener('nexus-operator-logout',clear);};
   },[]);
-  const [introductionChecked, setIntroductionChecked] = useState(false);
-  const [metricsPanel, setMetricsPanel] = useState<"menu" | "prompt" | null>(
-    null,
-  );
+  const [metricsPanel, setMetricsPanel] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const memoryEnabled = Boolean(info?.features?.feature_memory);
 
@@ -374,40 +362,6 @@ function Dashboard({
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
 
-  // A browser-local flag alone cannot identify a new Nexus installation.
-  useEffect(() => {
-    let active = true;
-    if (onboardingDone()) {setIntroductionChecked(true);return;}
-    api.agents().then(result => {
-      if (active && shouldOfferIntroduction(onboardingDone(), result.items)) setOnboardingOpen(true);
-    }).catch(() => undefined).finally(() => {if (active) setIntroductionChecked(true);});
-    return () => {active = false;};
-  }, []);
-
-  useEffect(() => {
-    if (!introductionChecked || onboardingOpen || metricsPanel) return;
-    if (isMetricsPromptDismissed()) return;
-    let active = true;
-    api
-      .metricsSummary()
-      .then((summary) => {
-        if (!active) return;
-        if (summary.mode === "disabled") {
-          setMetricsPanel("prompt");
-        } else {
-          dismissMetricsPrompt();
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [introductionChecked, onboardingOpen, metricsPanel]);
-
-  const closeMetricsPanel = () => {
-    if (metricsPanel === "prompt") dismissMetricsPrompt();
-    setMetricsPanel(null);
-  };
 
   useEffect(() => {
     loadInfo().catch(() => undefined);
@@ -731,7 +685,7 @@ function Dashboard({
                 <button
                   onClick={() => {
                     setShowMenu(false);
-                    setMetricsPanel("menu");
+                    setMetricsPanel(true);
                   }}
                   className="w-full text-left px-4 py-2 text-sm text-surface-700 dark:text-surface-300 hover:bg-surface-50 dark:hover:bg-surface-700 flex items-center gap-2"
                   data-testid="menu-metrics"
@@ -754,7 +708,6 @@ function Dashboard({
                 <button
                   onClick={() => {
                     setShowMenu(false);
-                    resetOnboarding();
                     setOnboardingOpen(true);
                   }}
                   className="w-full text-left px-4 py-2 text-sm text-surface-700 dark:text-surface-300 hover:bg-surface-50 dark:hover:bg-surface-700 flex items-center gap-2"
@@ -808,15 +761,10 @@ function Dashboard({
         <HomeInspection target={connectionTarget} serverId={connectionTarget.server_id} workspace={connectionTarget.workspace_id} onClose={()=>setConnectionTarget(null)}
           onChanged={()=>{setRefreshTick(value=>value+1);attention.refresh();}}/>
       </AgentActionModal>}
-      {metricsPanel && !onboardingOpen && (
-        <MetricsSettingsPanel
-          initialPrompt={metricsPanel === "prompt"}
-          onClose={closeMetricsPanel}
-          onSaved={async () => {
-            dismissMetricsPrompt();
-            await loadInfo();
-          }}
-        />
+      {/* Nothing covers the page at the start. The guide and the metrics choice
+          stay in the application menu. Metrics stay off until someone enables them. */}
+      {metricsPanel && (
+        <MetricsSettingsPanel onClose={() => setMetricsPanel(false)} onSaved={loadInfo} />
       )}
 
       {workspaceNotice && (
@@ -869,7 +817,7 @@ function Dashboard({
                     onRefreshAttention={attention.refresh} onNavigate={setView} workspaces={workspaces} onWorkspaceChange={pickWorkspace} onSetupAgent={openConnectFlow}/>}
             </div>
           </div>}
-          {view === 'Consoles' && <ConsolesView projects={workspaces.flatMap(item => item.root_realpath && !item.path_redacted ? [item.root_realpath] : [])}/>}
+          {view === 'Consoles' && <ConsolesView projects={workspaces.flatMap(item => item.root_realpath && !item.path_redacted ? [item.root_realpath] : [])} onMessage={() => setView('Meta-harness')}/>}
           {view === 'Advanced' && <AdvancedView memoryEnabled={memoryEnabled} onNavigate={setView}/>}
           {view === 'Attention' && <div className="h-full flex flex-col min-h-0">
             <p className="px-4 pt-3 text-xs text-surface-500">All projects and Server incidents. The project selector does not filter this queue.</p>

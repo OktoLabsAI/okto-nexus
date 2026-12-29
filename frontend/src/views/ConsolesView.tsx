@@ -1,23 +1,31 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {MessageSquare, Pencil, Plus, SquareTerminal, Trash2} from 'lucide-react';
+import {MessageSquare, Pencil, Plug, Plus, SquareTerminal, Trash2} from 'lucide-react';
+import {api, type AgentRow} from '../api';
 import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
 import {agentActivity, folderName} from '../agentConsolePresentation';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from '../components/AgentActionModal';
 import {AgentConsole} from '../components/AgentConsole';
 import {AgentDefinitionForm} from '../components/AgentDefinitionForm';
 import {AgentQuestion} from '../components/AgentQuestion';
+import {ConnectHarness} from '../components/ConnectHarness';
+import {mcpActivity} from '../mcpConnection';
 
-type Panel = {kind: 'form'; agent: ConsoleAgent | null} | {kind: 'console' | 'question' | 'remove'; agentId: string} | null;
+type Panel = {kind: 'connect'} | {kind: 'form'; agent: ConsoleAgent | null} | {kind: 'console' | 'question' | 'remove'; agentId: string} | null;
 
 /** Agents that work in this machine's harnesses and keep their conversations there. */
-export function ConsolesView({projects}: {projects: string[]}) {
+export function ConsolesView({projects, onMessage}: {projects: string[]; onMessage: () => void}) {
   const [data, setData] = useState<ConsoleList | null>(null);
+  const [connected, setConnected] = useState<AgentRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
   const request = useRef(0);
   const load = useCallback(() => {
     const id = ++request.current;
-    return agentConsoleApi.list().then(value => {if (id === request.current) {setData(value); setError(null);}})
+    return Promise.all([agentConsoleApi.list(), api.agents()]).then(([value, agents]) => {
+      if (id !== request.current) return;
+      const own = new Set(['operator', ...value.items.map(item => item.agent_id)]);
+      setData(value); setConnected(agents.items.filter(agent => !own.has(agent.agent_id))); setError(null);
+    })
       .catch(reason => {if (id === request.current) setError((reason as Error).message);});
   }, []);
   useEffect(() => {
@@ -25,12 +33,13 @@ export function ConsolesView({projects}: {projects: string[]}) {
     const timer = window.setInterval(() => void load(), 10_000);
     return () => {window.clearInterval(timer); request.current++;};
   }, [load]);
-  const active = panel && panel.kind !== 'form' ? data?.items.find(item => item.agent_id === panel.agentId) : undefined;
+  const active = panel && 'agentId' in panel ? data?.items.find(item => item.agent_id === panel.agentId) : undefined;
   const items = data?.items ?? [];
   return <div className="h-full overflow-y-auto p-4 md:p-6" data-testid="consoles-view">
     <header className="mb-5 flex flex-wrap items-center gap-3">
       <div className="mr-auto"><h1 className="font-display text-lg font-semibold">Agents</h1>
         <p className="text-sm text-surface-500">Open an agent to work in its terminal. Its conversation continues where it stopped.</p></div>
+      {data && <button className="btn btn-secondary" onClick={() => setPanel({kind: 'connect'})}><Plug size={15}/>Connect a running harness</button>}
       {data?.allowed && items.length > 0 && <button className="btn btn-primary" onClick={() => setPanel({kind: 'form', agent: null})}><Plus size={15}/>New agent</button>}
     </header>
     {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}
@@ -63,6 +72,15 @@ export function ConsolesView({projects}: {projects: string[]}) {
             onClick={() => setPanel({kind: 'console', agentId: agent.agent_id})}><SquareTerminal size={15}/>Open</button>
         </div>
       </li>;})}</ul>
+    {connected.length > 0 && <section className="mt-8"><h2 className="font-semibold">Connected harnesses</h2>
+      <p className="mb-3 text-sm text-surface-500">They run in your own terminals and use Nexus to exchange messages.</p>
+      <ul className="panel divide-y divide-surface-200 dark:divide-surface-700">{connected.map(agent => {
+        const activity = mcpActivity(agent), name = String(agent.metadata?.display_name || agent.agent_id);
+        return <li key={agent.agent_id} className="flex items-center gap-3 px-4 py-3">
+          <span className={`h-2 w-2 shrink-0 rounded-full ${activity.live ? 'bg-emerald-500' : 'bg-surface-300 dark:bg-surface-600'}`}/>
+          <div className="mr-auto min-w-0"><p className="truncate text-sm font-medium">{name}</p><p className="text-xs text-surface-500">{agent.mcp?.client ? `${agent.mcp.client} · ` : ''}{activity.text}</p></div>
+          <button className="btn btn-secondary" onClick={onMessage}><MessageSquare size={15}/>Conversations</button></li>;})}</ul></section>}
+    {panel?.kind === 'connect' && <ConnectHarness onClose={() => {setPanel(null); void load();}} onChanged={load}/>}
     {panel?.kind === 'form' && data && <AgentDefinitionForm agent={panel.agent} harnesses={data.harnesses}
       projects={[...new Set([...items.map(item => item.project), ...projects])]} onClose={() => setPanel(null)}
       onSaved={agentId => {const created = !panel.agent; void load().then(() => setPanel(created ? {kind: 'console', agentId} : null));}}/>}

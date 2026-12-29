@@ -11,7 +11,6 @@ async function load(path) {
   return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 }
 const {displayName, otherMetadata, identityMetadata} = await load('../src/projectIdentity.ts');
-const {shouldOfferIntroduction} = await load('../src/components/onboarding/onboardingStorage.ts');
 
 test('editing or clearing a display name preserves unrelated typed metadata', () => {
   const original = {display_name: 'Project', nested: {values: [false, null, 3]}, code: '007'};
@@ -30,20 +29,4 @@ test('legacy non-string display metadata survives an untouched edit', () => {
   }
   assert.equal(displayName(undefined), '');
   assert.deepEqual(identityMetadata(otherMetadata(null), 'Name'), {display_name: 'Name'});
-});
-
-test('only a confirmed empty installation offers introduction, ignoring the reserved operator', () => {
-  assert.equal(shouldOfferIntroduction(false, []), true);
-  assert.equal(shouldOfferIntroduction(false, [{agent_id: 'operator'}]), true);
-  for (const value of [undefined, null, {}, [null], [{}], [{agent_id: 'operator'}, {}]]) {
-    assert.equal(shouldOfferIntroduction(false, value), false);
-  }
-});
-
-test('existing identities and dismissed guidance never force setup again', () => {
-  for (const is_active of [true, false]) {
-    assert.equal(shouldOfferIntroduction(false, [{agent_id: 'operator'}, {agent_id: 'project', is_active}]), false);
-  }
-  assert.equal(shouldOfferIntroduction(true, []), false);
-  assert.equal(shouldOfferIntroduction(true, [{agent_id: 'operator'}]), false);
 });

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Moon, Sun, X } from 'lucide-react';
 import { useTheme } from '../../hooks/useTheme';
 import { runtimeApi, type ProjectPresetOverview } from '../../runtimeApi';
-import { markCompleted } from './onboardingStorage';
 import { ParticipantGuide } from '../ParticipantGuide';
 
 const TITLE = 'onboarding-title';
@@ -17,7 +16,7 @@ export function OnboardingModal({onClose, onOpenAgents}: {onClose: () => void; o
   const {theme, toggle} = useTheme();
   const panel = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
-  const close = useCallback(() => {markCompleted();onClose();}, [onClose]);
+  const close = useCallback(() => {onClose();}, [onClose]);
   useEffect(() => {
     const previous = document.activeElement;
     first.current?.focus();

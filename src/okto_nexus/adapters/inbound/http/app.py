@@ -64,6 +64,7 @@ from ..mcp.registration import (
 from . import routes, stream
 from .identity_ctx import current_agent
 from .lock import HEARTBEAT_INTERVAL_SECONDS, ServeLock
+from .mcp_contacts import McpContacts, client_name
 
 #: Paths reachable WITHOUT an API key. Everything else is key-gated.
 #: The SPA shell and its bundles are public by design - they contain no
@@ -452,6 +453,13 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
             with deps.connection_factory.unit_of_work(write=False) as uow:
                 if not method_enabled(uow, agent.agent_id, "mcp"):
                     return err(403, "PERMISSION_DENIED", "MCP is disabled for this agent.")
+            rpc = None
+            if request.method == "POST":
+                try:
+                    rpc = await request.json()
+                except (ValueError, UnicodeError):
+                    pass
+            request.app.state.mcp_contacts.record(agent.agent_id, deps.clock.now_iso(), client_name(rpc))
         token = current_agent.set(agent)
         try:
             return await call_next(request)
@@ -875,6 +883,7 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     app.state.service_lock = lock
     app.state.inventory_fresh_publications = deps.execution_fresh_publications
     app.state.auth = auth
+    app.state.mcp_contacts = McpContacts()
     from .operator_auth import OperatorAuth, router as operator_auth_router
     app.state.operator_auth = OperatorAuth(deps.config.home_dir)
     from ....application.remote_codex_presentation import RemoteCodexPresentation

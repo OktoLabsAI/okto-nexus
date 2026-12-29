@@ -1790,6 +1790,7 @@ def build_router() -> APIRouter:
     @router.get("/agents")
     async def list_agents(request: Request) -> JSONResponse:
         deps = request.app.state.deps
+        contacts = request.app.state.mcp_contacts
 
         def _list(uow):
             from ....application.agent_connection_status import agent_connection_statuses, connection_presence
@@ -1797,6 +1798,7 @@ def build_router() -> APIRouter:
             statuses, blocked = agent_connection_statuses(uow, deps.clock.now_iso()), blocked_agents(uow.connection)
             return [_public_agent(agent) | {'connection': statuses.get(agent.agent_id),
                     'runtime_blocked': blocked.get(agent.agent_id),
+                    'mcp': contacts.get(agent.agent_id),
                     'presence': connection_presence(statuses.get(agent.agent_id), is_active=agent.is_active)}
                     for agent in deps.repos.agents.list(uow)]
 
