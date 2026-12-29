@@ -542,7 +542,7 @@ add_resource(
     slug="tool-docs/identity",
     name="Tool docs - identity & sessions",
     description="Full reference for workspace/agent/session tools (resolve, whoami, register, list, get, capability_list, session open/heartbeat/close, workspace_list).",
-    version="31",
+    version="32",
     body="""\
 # Current R4 execution
 An Agent is the authenticated identity. An executor owns provider installations
@@ -799,6 +799,9 @@ different body conflicts. No mutation starts a native request:
   Generic rejection or ACK NONE alone never establishes this pre-write proof.
 - abandon_command: explicitly close administrative tracking of an uncertain
   command, with the same risk acknowledgement; it creates no inbox delivery.
+- dismiss: close a REJECTED or FAILED_FINAL conversation delivery that the
+  operator gave up on. Marks its inbox delivery read; keeps the transport state,
+  starts nothing and quarantines nothing. To repeat the work, send a new message.
 - recover_handoff: requires expected_handoff_id, expected_claim_epoch and explicit
   duplicate-risk acknowledgement. Reopens the exact CLAIMED handoff through its
   canonical service; does not release the work payload as conversation. Audit

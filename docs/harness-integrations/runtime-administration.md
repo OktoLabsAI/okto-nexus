@@ -37,7 +37,7 @@ string); its `action` defaults to `list` for endpoint/profile views. Do not pass
 |---|---|---|
 | bindings | GET /api/v1/harness/bindings | Optional agent_id, limit (1..100, default50), after_endpoint_id |
 | outbox/inspect | GET or POST /api/v1/harness/outbox | Optional operation_id, limit (1..100, default50), after_operation_id |
-| outbox/cancel_pending, release_to_inbox, abandon_command | POST /api/v1/harness/outbox | operation_id, expected_state, expected_attempt_id, expected_owner_epoch, idempotency_key, reason; uncertain actions also require acknowledge_duplicate_risk=true |
+| outbox/cancel_pending, release_to_inbox, abandon_command, dismiss | POST /api/v1/harness/outbox | operation_id, expected_state, expected_attempt_id, expected_owner_epoch, idempotency_key, reason; uncertain actions also require acknowledge_duplicate_risk=true |
 | profiles/list | GET /api/v1/harness/profiles | None |
 | profiles/create | POST /api/v1/harness/profiles | profile_id, adapter_id |
 | profiles/update | PATCH /api/v1/harness/profiles/{id} | profile_id, expected_revision and one or more mutable fields |
@@ -171,6 +171,14 @@ For an uncertain administrative command, abandon_command retires its tracking
 without creating an inbox delivery. Both uncertain actions require the explicit
 duplicate-risk acknowledgement. Managed handoffs cannot be treated as conversation;
 their canonical claim recovery remains a separate operation.
+
+Use `dismiss` for a conversation delivery that ended as `REJECTED` or
+`FAILED_FINAL` and that nobody will repair. It marks the inbox delivery read and
+keeps the transport state as history. It does not start a turn, repeat the
+message or quarantine the endpoint. In the dashboard, a failed message has
+**Send again** and **Dismiss**. **Send again** creates a new message with the
+current permissions, then dismisses the failed delivery. When the first attempt
+may have run, the dashboard says so before you decide.
 
 For a conversation rejected before any native turn write, use the same
 `release_to_inbox` action with `acknowledge_duplicate_risk: false`. The owner
