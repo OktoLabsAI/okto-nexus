@@ -961,6 +961,14 @@ class EmbeddedDispatchOwner:
                 await EmbeddedReconciliation(self).release_session(key, failed_open=not receipt.possible_effect)
                 await self.tools.release_session(key)
                 self.sessions.pop(key, None)
+                # Nexus may retry the message in a new session. Without this
+                # record the operator sees an unexplained empty one (#87).
+                try:
+                    await asyncio.to_thread(self._recovery_event, 'RECOVERY_SESSION_OPEN_FAILED',
+                        f"Session {key} of agent {frame['agent_id']} ended before it was ready "
+                        f"({receipt.error_code or 'UNKNOWN'}).", agent_id=frame['agent_id'])
+                except OktoNexusError:
+                    logging.getLogger(__name__).warning('Session %s did not open: %s', key, receipt.error_code)
             if action == "runtime.close" and receipt.stage == "SUCCEEDED":
                 await self.tools.release_session(key)
                 self.sessions.pop(key, None)

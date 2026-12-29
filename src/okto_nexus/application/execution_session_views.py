@@ -105,6 +105,10 @@ def read_execution_session(factory, *, server_id, session_id, context, access,
             "SELECT 1 FROM execution_operations WHERE server_id=? AND executor_id=? "
             "AND session_id=? AND action='runtime.close' AND admission_state='ACCEPTED' LIMIT 1",
             (server_id, row["executor_id"], session_id)).fetchone()
+        opened = conn.execute(
+            "SELECT stage,error_code FROM execution_receipts WHERE server_id=? AND executor_id=? AND operation_id=? "
+            "ORDER BY receipt_revision DESC LIMIT 1",
+            (server_id, row["executor_id"], row["open_operation_id"])).fetchone()
         expired = bool(lease and lease["status"] == "ACTIVE" and
             datetime.fromisoformat(lease["valid_until_server"].replace("Z", "+00:00")) <= datetime.now(timezone.utc))
         from .execution_agent_recovery import agent_recovering
@@ -119,7 +123,9 @@ def read_execution_session(factory, *, server_id, session_id, context, access,
             lease_state="EXPIRED" if expired and row["lease_state"] == "ACTIVE" else row["lease_state"],
             durable_release_pending=bool(closing and row["lifecycle_state"] != "CLOSED"),
             control_available=available, last_observed_at=observed,
-            containment_reason=row["containment_reason"], contained_at=row["contained_at"])
+            containment_reason=row["containment_reason"], contained_at=row["contained_at"],
+            # Why a session ended before it was ready (#87).
+            open_error=(opened["error_code"] or "UNKNOWN") if opened and opened["stage"] in ("FAILED", "OUTCOME_UNKNOWN") else None)
         if include_executor_kind:
             view['executor_kind'] = row['executor_kind']
         return view

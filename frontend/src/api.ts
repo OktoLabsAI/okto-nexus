@@ -715,6 +715,8 @@ export type MetaHarnessSession = import('./runtimeApi').RuntimeSession & {
   // Why the hub contained the session and when (migration 154). Both are null
   // for a session that was never contained.
   containment_reason?: string | null;
+  // Set when the session ended before it was ready to work.
+  open_error?: string | null;
   contained_at?: string | null;
 }
 export interface MetaHarnessSessions {
