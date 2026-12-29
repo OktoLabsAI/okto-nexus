@@ -416,17 +416,43 @@ def test_reply_with_relay_on_enqueues_one_operation_for_the_sender(relay_pair, m
     assert ops == ['subject', 'caller']
 
 
-def test_no_reply_marker_skips_relay_and_keeps_the_message(relay_pair, monkeypatch):
+def publication_status(setup, row):
+    with setup[0].connection_factory.unit_of_work(write=False) as uow:
+        return [tuple(r) for r in uow.connection.execute(
+            'SELECT recipient_agent_id,status,read_at IS NOT NULL FROM message_deliveries WHERE message_id=?',
+            (row['publication_message_id'],))]
+
+
+@pytest.mark.parametrize('output', ['NO_REPLY nothing to add', 'Work is done.\n\nNO_REPLY\n'])
+def test_no_reply_marker_skips_relay_and_keeps_the_message(relay_pair, monkeypatch, output):
     setup, _, _, peers, factory = relay_pair
-    factory.output = 'NO_REPLY nothing to add'
+    factory.output = output
     assert send(setup, monkeypatch)['ok']
     row = settled(setup, 'SKIPPED_NO_REPLY')
     assert row['publication_state'] == 'PUBLISHED' and row['publication_message_id']
     with setup[0].connection_factory.unit_of_work(write=False) as uow:
         assert uow.connection.execute('SELECT COUNT(*) FROM delivery_outbox').fetchone()[0] == 1
         assert uow.connection.execute('SELECT body FROM messages WHERE message_id=?',
-            (row['publication_message_id'],)).fetchone()[0].startswith('NO_REPLY')
+            (row['publication_message_id'],)).fetchone()[0].strip() == output.strip()
     assert row['relay_reason']
+    # The answer stays in the history of the sender, but it asks for no attention (#99).
+    assert publication_status(setup, row) == [('caller', 'read', 1)]
+
+
+@pytest.mark.parametrize('output,status', [('NO_REPLY', 'read'), ('The answer', 'unread')])
+def test_without_a_relay_only_a_real_answer_is_unread(relay_pair, monkeypatch, output, status):
+    setup, *_, factory = relay_pair
+    factory.output = output
+    with setup[0].connection_factory.unit_of_work() as uow:
+        uow.connection.execute("UPDATE agent_endpoints SET public_config=?", (json.dumps(dict(relay_results=False)),))
+    assert send(setup, monkeypatch)['ok']
+    from test_agent_recovery_isolation import eventually
+    def published():
+        with setup[0].connection_factory.unit_of_work(write=False) as uow:
+            row = uow.connection.execute("SELECT publication_message_id FROM runtime_results "
+                                         "WHERE publication_state='PUBLISHED'").fetchone()
+        return bool(row) and publication_status(setup, row)[0][1] == status
+    eventually(published)
 
 
 def test_turn_that_answers_a_lifecycle_notice_is_not_relayed(relay_pair, monkeypatch):
@@ -447,15 +473,51 @@ def test_turn_that_answers_a_lifecycle_notice_is_not_relayed(relay_pair, monkeyp
         # Only the notice delivery exists. No new turn goes to the named sender.
         assert [r[0] for r in uow.connection.execute('SELECT recipient_agent_id FROM delivery_outbox')] == ['subject']
         assert uow.connection.execute('SELECT COUNT(*) FROM runtime_relay_decisions').fetchone()[0] == 0
+    assert publication_status(setup, row) == [('caller', 'read', 1)]
 
 
-def test_explicit_message_create_to_sender_skips_relay(relay_pair, monkeypatch):
+def test_verifier_reply_is_relayed_despite_automatic_completion_notice(relay_pair, monkeypatch):
+    from test_agent_recovery_isolation import eventually
+    from test_canonical_handoff_regressions import call
+    setup, _, _, _, factory = relay_pair
+    setup[0].config.feature_verification = True
+    setup[0].config.max_relay_depth = 1
+    setup[3]['worker'] = create_agent(setup, 'worker')[3]['subject']
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
+    setup[2].headers['host'] = '127.0.0.1:8000'
+    created = call(relay_pair, 'handoff_create', from_agent_id='caller', visibility='public',
+        target={'strategy': 'direct', 'agent_id': 'worker'}, acceptance_criteria=['works'],
+        verify_by={'kind': 'agent', 'agent_id': 'subject'})
+    assert created['ok'], created
+    hid = created['data']['handoff_id']
+    assert call(relay_pair, 'handoff_claim', actor='worker', agent_id='worker', handoff_id=hid)['ok']
+    assert call(relay_pair, 'handoff_complete', actor='worker', agent_id='worker', handoff_id=hid, result='done')['ok']
+
+    def verify():
+        factory.before_result = None
+        out = call(relay_pair, 'handoff_verify', actor='subject', agent_id='subject', handoff_id=hid, verdict='pass')
+        assert out['ok'] and out['data']['notified'], out
+    factory.before_result = verify
+    assert send(setup, monkeypatch)['ok']
+
+    # The notice and the verdict can reach the caller in either order.
+    def decisions():
+        with setup[0].connection_factory.unit_of_work(write=False) as uow:
+            return sorted(tuple(r) for r in uow.connection.execute(
+                'SELECT o.recipient_agent_id, r.relay_state, o.source_result_id IS NOT NULL '
+                'FROM runtime_results r JOIN delivery_outbox o USING(operation_id)'))
+    eventually(lambda: decisions() == [
+        ('caller', 'BLOCKED', True), ('caller', 'SKIPPED_SYSTEM_NOTICE', False), ('subject', 'ENQUEUED', False)])
+
+
+@pytest.mark.parametrize('body', ['answer', '{"answer": "ok"}', 'See message.read_receipt'])
+def test_explicit_message_create_to_sender_skips_relay(relay_pair, monkeypatch, body):
     setup, _, _, peers, factory = relay_pair
     monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
     from test_pr34_remediation import tool
     def reply_directly():
         out = tool(setup[2], setup[3]['subject']['Authorization'].removeprefix('Bearer '), 'message_create',
-            dict(project_root=str(setup[-1]), from_agent_id='subject', subject='Direct answer', body='answer',
+            dict(project_root=str(setup[-1]), from_agent_id='subject', subject='Direct answer', body=body,
                  no_reply=True, target=dict(strategy='direct', agent_id='caller')))
         assert out['ok'], out
     factory.before_result = reply_directly

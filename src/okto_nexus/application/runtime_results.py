@@ -9,11 +9,12 @@ import hashlib
 from ..errors import ErrorCode, OktoNexusError
 from ..domain.runtime_context import RuntimeRequestContext
 from ..domain.inbox import requires_known_recipient
-from ..domain.messages import GENERIC_RUNTIME_SUBJECT, READ_RECEIPT_KIND, derive_subject, is_lifecycle_notice
+from ..domain.messages import GENERIC_RUNTIME_SUBJECT, derive_subject, is_no_reply, is_server_notice
 from ..domain.tag_selector import reachable
 from ..domain.targets import target_strategy
 from .permissions import permission_set_for
 from .execution_results import canonical_result_matches
+from .handoff_lease_watch import NON_NOTICE_MESSAGE_SQL
 from .runtime_actor_authority import valid_actor_binding
 
 
@@ -168,28 +169,45 @@ class RuntimeResultService:
             raise OktoNexusError(ErrorCode.PERMISSION_DENIED, "Result relay is not authorized or source did not succeed.", {})
         return row
 
-    NO_REPLY_MARKER = "NO_REPLY"
-
-    def _relay_skip(self, uow, row, *, message, delivery, now):
-        """Return (state, reason) when the relay must not start a new turn, else None."""
-        if (row["output_text"] or "").lstrip().startswith(self.NO_REPLY_MARKER):
-            return "SKIPPED_NO_REPLY", "The turn output starts with NO_REPLY."
+    @staticmethod
+    def _needs_no_reader(uow, row):
+        """Return (state, reason) when nobody waits for this output, else None."""
+        if is_no_reply(row["output_text"]):
+            return "SKIPPED_NO_REPLY", "The turn output declines a reply with NO_REPLY."
         # A lifecycle notice names the claimant (or the creator) as its sender, but
         # the server wrote it. A relay would wake that agent with an answer it never asked for.
         source = uow.connection.execute("SELECT body FROM messages WHERE message_id=?", (row["parent_id"],)).fetchone()
-        if source and is_lifecycle_notice(source[0]):
+        if source and is_server_notice(row["parent_id"], source[0]):
             return "SKIPPED_SYSTEM_NOTICE", "The turn answered a system notice."
+        return None
+
+    def stored_only(self, uow, *, result_id, recipient_id):
+        """Whether the publication lands as read for ``recipient_id`` (#95, #99).
+
+        Only the original sender qualifies. Other configured recipients and a
+        partial output of a failed turn stay unread.
+        """
+        row = self.row(uow, result_id)
+        return (recipient_id == row["recipient_id"] and row["delivery_outcome"] not in ("interrupted", "failed")
+                and self._needs_no_reader(uow, row) is not None)
+
+    def _relay_skip(self, uow, row, *, message, delivery, now):
+        """Return (state, reason) when the relay must not start a new turn, else None."""
+        quiet = self._needs_no_reader(uow, row)
+        if quiet:
+            return quiet
         # The agent already answered the sender with message_create during this turn.
-        # Receipts and runtime publications never count as a direct answer.
+        # Server notices, receipts and runtime publications never count as a direct answer.
         direct = uow.connection.execute(
             "SELECT 1 FROM messages m JOIN message_deliveries d ON d.message_id=m.message_id "
             "JOIN delivery_outbox o ON o.operation_id=? "
-            "WHERE instr(COALESCE(m.body,''), ?)=0 AND m.from_agent_id=? AND d.recipient_agent_id=? AND m.message_id<>? "
+            "WHERE m.from_agent_id=? AND d.recipient_agent_id=? AND m.message_id<>? "
             "AND m.created_at>=o.created_at AND m.created_at<=? "
+            f"AND {NON_NOTICE_MESSAGE_SQL} "
             "AND NOT EXISTS (SELECT 1 FROM runtime_results r WHERE r.publication_message_id=m.message_id) "
             "AND NOT EXISTS (SELECT 1 FROM runtime_message_causality c WHERE c.message_id=m.message_id "
             "AND c.source_result_id IS NOT NULL) LIMIT 1",
-            (row["operation_id"], READ_RECEIPT_KIND, row["recipient_agent_id"], delivery.recipient_agent_id,
+            (row["operation_id"], row["recipient_agent_id"], delivery.recipient_agent_id,
              message.message_id, now)).fetchone()
         if direct:
             return "SKIPPED_EXPLICIT_REPLY", "The turn already sent message_create to the sender."

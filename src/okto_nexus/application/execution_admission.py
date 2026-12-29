@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from .executor_inventory import load_current_executor_inventory
 
 from datetime import datetime, timezone
 import json
 import secrets
-import time
 from typing import Any, Mapping
 
 from nexus_connector_core.protocol import canonical_json
@@ -23,7 +23,7 @@ from .execution_semantics import execution_intent_hash, validate_execution_targe
 def submit_execution_operation(
     factory: ConnectionFactory, *, actor_agent_id: str,
     request: Mapping[str, Any], fresh_publications: Mapping,
-    remote_ready: bool, access=None, context=None,
+    remote_ready: bool, access=None, context=None, saved_resume_enabled: bool = False,
 ) -> tuple[dict[str, Any], bool]:
     """Commit one operation, dispatch row and optional session claim before ACK.
 
@@ -49,7 +49,8 @@ def submit_execution_operation(
     with factory.unit_of_work() as uow:
         conn = uow.connection
         intent = conn.execute(
-            "SELECT resolved_json,operation_id,source_guard_digest,actor_guard_digest,session_selection,reuse_admitted_at FROM "
+            "SELECT resolved_json,operation_id,source_guard_digest,actor_guard_digest,session_selection,reuse_admitted_at,"
+            "initial_turn_json FROM "
             "execution_client_intents WHERE server_id=? AND actor_agent_id=? "
             "AND client_intent_id=? AND intent_id GLOB 'r4intent_*'",
             (server_id, actor_agent_id, request["client_intent_id"]),
@@ -68,6 +69,12 @@ def submit_execution_operation(
                                   "The operation does not match its resolution.", {})
         scope = resolved["scope"]
         subject_agent_id = scope['agent_id']
+        saved_resume = resolved.get('saved_resume')
+        if saved_resume is not None:
+            if intent['session_selection'] != 'explicit' or resolved['semantic_intent']['action'] != 'runtime.open':
+                raise OktoNexusError(ErrorCode.CONFLICT, 'The saved session intent has inconsistent lineage.', {})
+            from .execution_saved_resume import require_saved_resume_operator
+            require_saved_resume_operator(actor=actor_agent_id, context=context, enabled=saved_resume_enabled)
         operator_containment = (actor_agent_id != subject_agent_id and
             resolved['semantic_intent']['action'] in {'turn.interrupt', 'runtime.close'})
         from .execution_operator_authority import require_operator_request, require_recorded_operator
@@ -231,6 +238,24 @@ def submit_execution_operation(
                 from .execution_identity_owner import require_identity_host
                 require_identity_host(conn, server_id=server_id,
                                       agent_id=subject_agent_id, executor_id=executor_id)
+                if (context is not None and context.authentication_source == 'operator_session'
+                        and actor_agent_id != subject_agent_id
+                        and (saved_resume is None or 'connector_source' in saved_resume)
+                        and intent['initial_turn_json'] is None):
+                    # An empty opening requested by the human terminal must
+                    # have a current grant before a session claim is written.
+                    # Dispatch checks the same authority again before launch.
+                    from .execution_operator_authority import require_subject_dispatch_grant
+                    try:
+                        require_subject_dispatch_grant(uow, access=access,
+                            subject=access.agents.get(uow, subject_agent_id), grant_id=None,
+                            action='open', endpoint_id=binding['endpoint_id'], workspace_id=scope['workspace_id'],
+                            mode='managed', consume=False, audit=False)
+                    except OktoNexusError as error:
+                        if error.code != ErrorCode.PERMISSION_DENIED:
+                            raise
+                        raise OktoNexusError(ErrorCode.PERMISSION_DENIED,
+                            'Review the project execution authorization before opening an empty session.', {}) from error
                 profile = conn.execute(
                     "SELECT enabled,revision,launch_revision FROM runtime_profiles "
                     "WHERE profile_id=?", (binding["profile_id"],),
@@ -247,6 +272,31 @@ def submit_execution_operation(
                 ).fetchone() is not None:
                     raise OktoNexusError(ErrorCode.CONFLICT,
                                           "The session claim already exists.", {})
+                if saved_resume is not None:
+                    from .execution_saved_resume import (
+                        require_saved_source_exclusive, require_saved_source_settled, saved_source)
+                    if 'connector_source' in saved_resume:
+                        from .execution_native_session_mapping import native_launch_build
+                        from .remote_saved_session import read_retired_remote_session
+
+                        semantic = resolved['semantic_intent']
+                        current, retired_scope, build, codec = read_retired_remote_session(uow, scope,
+                            session_id=saved_resume['source_session_id'],
+                            generation=saved_resume['source_session_generation'],
+                            adapter_id=semantic['payload']['adapter_id'])
+                        if (semantic.get(f'saved_{codec.name}_resume') is not True
+                                or operation_id != codec.operation_id(scope, resolved['intent_hash'],
+                                    retired_scope, current['connector_source'])
+                                or native_launch_build(snapshot, semantic['payload']) != asdict(build)):
+                            raise OktoNexusError(ErrorCode.CONFLICT, 'The reviewed saved session build changed.', {})
+                    else:
+                        current, _ = saved_source(conn, scope, saved_resume['source_session_id'],
+                                                  saved_resume['source_session_generation'],
+                                                  adapter_id=resolved['semantic_intent']['payload']['adapter_id'])
+                    if current != saved_resume:
+                        raise OktoNexusError(ErrorCode.CONFLICT, 'The saved session evidence changed.', {})
+                    require_saved_source_exclusive(conn, scope, saved_resume)
+                    require_saved_source_settled(conn, scope, saved_resume['source_session_id'])
             elif action in {"turn.submit", "turn.steer", "turn.interrupt", "runtime.close"}:
                 session = conn.execute(
                     "SELECT binding_id,workspace_id,workspace_binding_id,"
@@ -288,16 +338,30 @@ def submit_execution_operation(
                  "delivery_" + secrets.token_hex(16), "ACCEPTED", now, len(encoded_semantic), connection_key_id, boot_authority),
             )
             if action == "runtime.open":
+                from .execution_native_session_mapping import native_launch_build
+                opening = resolved["semantic_intent"]["payload"]
+                if saved_resume is None and all(opening[key] == binding[key] for key in (
+                        "adapter_id", "candidate_ref", "inventory_revision")):
+                    # The opening keeps the original consent revision on the wire.
+                    # Admission has already accepted this fresh observation of that
+                    # same candidate. Capture it without changing the intent.
+                    opening = {**opening, "inventory_revision": snapshot["inventory_revision"]}
+                launch_build = native_launch_build(snapshot, opening)
                 conn.execute(
                     "INSERT INTO execution_sessions(server_id,executor_id,"
                     "session_id,binding_id,workspace_id,workspace_binding_id,"
-                    "open_operation_id,owner_generation,lifecycle_state,lease_state,metadata_json) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    "open_operation_id,owner_generation,lifecycle_state,lease_state,metadata_json,native_launch_build_json) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     (server_id, executor_id, session_id, scope["binding_id"],
                      scope["workspace_id"], scope["workspace_binding_id"],
                      operation_id, scope["session_owner_generation"],
-                     "OPEN_PENDING", "NONE", canonical_json(resolved.get('_session_metadata', {})).decode('utf-8')),
+                     "OPEN_PENDING", "NONE", canonical_json(resolved.get('_session_metadata', {})).decode('utf-8'),
+                     canonical_json(launch_build).decode('utf-8') if launch_build else None),
                 )
+                if saved_resume is not None:
+                    conn.execute("UPDATE execution_sessions SET saved_resume_json=? WHERE server_id=? "
+                        "AND executor_id=? AND session_id=? AND open_operation_id=?",
+                        (canonical_json(saved_resume).decode(), server_id, executor_id, session_id, operation_id))
             conn.execute(
                 "INSERT INTO execution_dispatch_outbox(server_id,executor_id,"
                 "operation_id,dispatch_state,next_attempt_at) VALUES (?,?,?,'PENDING',?)",

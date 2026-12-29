@@ -11,6 +11,7 @@ from nexus_connector_core.protocol import canonical_json
 
 from ..adapters.outbound.sqlite.execution_agent_revisions import current_agent_revisions
 from ..adapters.outbound.sqlite.execution_leases import SqliteExecutionLeaseRepository
+from ..adapters.outbound.sqlite.execution_native_sources import read_native_turn_source
 from ..domain.runtime_context import RuntimeRequestContext
 from ..errors import ErrorCode, OktoNexusError
 from .execution_binding_proposals import _agent_guard
@@ -24,6 +25,7 @@ from .execution_semantics import execution_intent_hash
 
 _KEY = ("server_id", "executor_id", "binding_id", "agent_id", "workspace_id",
         "session_id", "session_owner_generation", "canonical_request_id", "kind")
+_ACTOR_PREFIX = "native-actor-v1:"
 
 
 def _fail(message, code=ErrorCode.CONFLICT):
@@ -32,6 +34,49 @@ def _fail(message, code=ErrorCode.CONFLICT):
 
 def _digest(value):
     return "sha256:" + hashlib.sha256(canonical_json(value)).hexdigest()
+
+
+def _record_actor(context, guard):
+    """Persist authenticated modality, never credentials supplied in a decision body."""
+    if guard.startswith(MANAGED_INPUT_PREFIX):
+        return guard
+    proof = dict(actor_agent_id=context.actor_agent_id or "operator", agent_guard=guard,
+        authentication_source=context.authentication_source,
+        trusted_local_operator=context.trusted_local_operator,
+        credential_binding=context.credential_binding)
+    recorded = _ACTOR_PREFIX + canonical_json(proof).decode()
+    _recorded_actor(recorded, proof["actor_agent_id"])
+    return recorded
+
+
+def _recorded_actor(recorded, actor):
+    """Internal committed provenance only; legacy guards cannot establish modality."""
+    if type(recorded) is not str:
+        _fail("The native decision authentication provenance is unavailable.", ErrorCode.PERMISSION_DENIED)
+    if recorded.startswith(MANAGED_INPUT_PREFIX):
+        return RuntimeRequestContext(actor, "session_capability"), recorded
+    try:
+        if not recorded.startswith(_ACTOR_PREFIX):
+            raise ValueError
+        proof = json.loads(recorded[len(_ACTOR_PREFIX):])
+        if not isinstance(proof, dict) or set(proof) != {
+                "actor_agent_id", "agent_guard", "authentication_source",
+                "trusted_local_operator", "credential_binding"}:
+            raise ValueError
+        source, trusted, binding = (proof["authentication_source"],
+            proof["trusted_local_operator"], proof["credential_binding"])
+        local = source in ("http_loopback", "operator_session")
+        if (proof["actor_agent_id"] != actor or type(trusted) is not bool or
+                type(proof["agent_guard"]) is not str or
+                not proof["agent_guard"].startswith("sha256:") or
+                (local and (actor != "operator" or not trusted or binding is not None)) or
+                (not local and (source != "agent_key" or trusted or
+                    type(binding) is not str or not binding))):
+            raise ValueError
+    except (ValueError, TypeError, KeyError):
+        _fail("The native decision authentication provenance is unavailable.", ErrorCode.PERMISSION_DENIED)
+    return RuntimeRequestContext(actor, source, trusted_local_operator=trusted,
+        credential_binding=binding), proof["agent_guard"]
 
 
 class NativeInputRetention:
@@ -179,43 +224,32 @@ class ExecutionNativeDecisions:
     def _live(self, uow, row, frame):
         conn = uow.connection
         scope = {name: frame[name] for name in _SCOPE}
-        authority, grant = ExecutionCapabilityService(factory=self.factory, access=self.access)._authority(uow, scope)
+        continuation = 'input.provide' if row['kind'] == 'native_input' else 'approval.decide'
+        authority, grant = ExecutionCapabilityService(factory=self.factory, access=self.access)._authority(
+            uow, scope, continuation_action=continuation)
         session = conn.execute("SELECT * FROM execution_sessions WHERE server_id=? AND executor_id=? AND session_id=?",
                                tuple(scope[name] for name in ("server_id", "executor_id", "session_id"))).fetchone()
         lease = SqliteExecutionLeaseRepository().effective(uow, scope)
         now = _stamp(self.access.clock.now_iso())
-        if (session is None or session["stream_epoch"] != row["stream_epoch"] or
-                session["lifecycle_state"] != "READY" or session["lease_state"] != "ACTIVE" or
-                _stamp(row["expires_at"]) <= now or row["state"] not in {"PENDING", "DECIDED"} or
-                lease is None or lease["status"] != "ACTIVE" or lease["applied_at"] is None or
-                not lease["scope_json"] or json.loads(lease["scope_json"]) != scope or
-                _stamp(lease["valid_until_server"]) <= now or lease["grant_id"] != grant["grant_id"] or
-                lease["connection_id"] != authority["owner_instance_id"] or
-                lease["connection_generation"] != authority["generation"] or
-                authority["control_state"] != "CONTROL_READY"):
-            _fail("The native request no longer has a live session lease.")
         endpoint = self.access.endpoints.get(uow, authority['endpoint_id'])
         profile = self.access.endpoints.profile(uow, endpoint['profile_id']) if endpoint and endpoint['profile_id'] else None
-        if profile is not None and 'approvals' in profile['config'].get('disabled_capabilities', ()):
-            _fail('The session profile does not authorize native decisions.', ErrorCode.PERMISSION_DENIED)
-        source = conn.execute("SELECT * FROM execution_operations WHERE server_id=? AND executor_id=? AND operation_id=?",
-                              (scope["server_id"], scope["executor_id"], row["source_operation_id"])).fetchone()
+        source = read_native_turn_source(conn, server_id=scope["server_id"], executor_id=scope["executor_id"],
+            session_id=scope["session_id"], operation_id=row["source_operation_id"],
+            owner_generation=scope["session_owner_generation"], stream_epoch=row["stream_epoch"])
         receipt = conn.execute("SELECT stage FROM execution_receipts WHERE server_id=? AND executor_id=? AND operation_id=? "
                                "ORDER BY receipt_revision DESC LIMIT 1",
                                (scope["server_id"], scope["executor_id"], row["source_operation_id"])).fetchone()
-        if (source is None or source["action"] != "turn.submit" or
-                source["subject_agent_id"] != scope["agent_id"] or
-                json.loads(source["expected_revisions_json"]) != scope or
-                source["admission_state"] == "RESOLVED_TERMINAL" or
-                (receipt is not None and receipt["stage"] in {"SUCCEEDED", "FAILED", "CANCELLED", "UNCERTAIN"})):
-            _fail("The native request turn is no longer active.")
+        from .execution_native_facts import require_native_live_facts
+        require_native_live_facts(scope=scope, request=row, session=session, lease=lease,
+            authority=authority, grant=grant, profile=profile, source=source, receipt=receipt, now=now)
         if authority["kind"] == "remote":
             require_execution_lane(uow, scope=scope, channel=ExecutionChannel(
                 scope["server_id"], scope["executor_id"], lease["connection_id"], lease["connection_generation"]), now=now)
         self.access.authorize(RuntimeRequestContext(scope["agent_id"], "agent_key",
             credential_binding=authority["api_key_hash"], execution_grant_id=grant["grant_id"]),
             action="send", endpoint_id=authority["endpoint_id"], represented_agent_id=scope["agent_id"],
-            workspace_id=scope["workspace_id"], uow=uow, audit=False, check_budget=False)
+            workspace_id=scope["workspace_id"], uow=uow, audit=False, check_budget=False,
+            _continuation_action=continuation)
         return scope
 
     def decide(self, uow, approval, *, approved, response, context, decided_by, replay):
@@ -306,7 +340,7 @@ class ExecutionNativeDecisions:
             actor_agent_id=decided_by, decision=native_decision, canonical_state="CONFIRMED" if approved else "DENIED",
             native_operation_id=operation_id, response_digest=response_digest, response_ref=response_ref,
             expires_at=row["expires_at"], client_intent_id=body["client_intent_id"], body_hash=body_hash,
-            actor_guard_digest=actor_guard)
+            actor_guard_digest=_record_actor(context, actor_guard))
         conn.execute("INSERT INTO execution_decisions (" + ",".join(values) + ") VALUES (" +
                      ",".join("?" for _ in values) + ")", tuple(values.values()))
         resolved = dict(scope=scope, intent_hash=intent_hash,
@@ -409,13 +443,9 @@ def validate_native_dispatch(uow, *, operation, semantic, access):
             decision["proposal_digest"] != request["request_hash"] or
             not decision["actor_guard_digest"]):
         _fail("The native decision authority changed before dispatch.")
-    actor = access.agents.get(uow, operation["actor_agent_id"])
     checker = ExecutionNativeDecisions(factory=access.cf, access=access, approvals=None)
-    managed = decision['actor_guard_digest'].startswith(MANAGED_INPUT_PREFIX)
-    checker._responder(uow, RuntimeRequestContext(operation["actor_agent_id"],
-        'session_capability' if managed else 'agent_key',
-        credential_binding=None if managed else actor.api_key_hash if actor else None), request,
-        recorded_guard=decision['actor_guard_digest'])
+    context, guard = _recorded_actor(decision["actor_guard_digest"], operation["actor_agent_id"])
+    checker._responder(uow, context, request, recorded_guard=guard)
     frame = json.loads(decision["proposal_json"])
     reduce_r4_approval_request(None, frame)
     scope = checker._live(uow, request, frame)

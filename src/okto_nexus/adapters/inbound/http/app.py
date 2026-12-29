@@ -41,6 +41,10 @@ from ....application.telemetry.schema import EVENT_HTTP, EVENT_LIFECYCLE
 from ....application.workspace_analytics import WorkspaceAnalyticsService
 from ....application.workspace_overview import WorkspaceListService
 from ....domain.approvals import OPERATOR_AGENT_ID
+from ....domain.observation_tokens import (
+    OBSERVATION_TOKEN_PREFIX,
+    is_well_formed_observation_token,
+)
 from ....domain.poll_tokens import POLL_TOKEN_PREFIX, is_well_formed_poll_token
 from ....errors import ErrorCode, OktoNexusError
 from ...outbound.embedding import resolve_embedding_provider
@@ -181,8 +185,9 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
 
     Runs for EVERY route - including the mounted MCP sub-app - except the
     public allowlist. The resolved agent is parked in ``identity_ctx`` so
-    handlers and tools can read the caller identity. The resolve itself
-    performs the only write of the read path (``last_seen_at`` touch).
+    handlers and tools can read the caller identity. Passive transport/discovery
+    and explicitly passive canonical reads authenticate freshly without the
+    ordinary activity stamp (``last_seen_at`` touch).
 
     Operator convenience (same-machine trust, the stdio rationale): when the
     serve is bound to loopback (``app.state.local_open``) AND the request
@@ -194,9 +199,78 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
     ``_loopback_trust_ok`` - a cross-origin or DNS-rebound page cannot ride it.
     """
 
+    @staticmethod
+    async def _passive_authentication(request: Request, *, path: str, is_mcp: bool) -> bool:
+        """Classify exact read contracts, never a caller-controlled bypass header."""
+        if request.method == 'GET' and path == '/v1/connections/participant':
+            return True
+        if request.method == 'GET' and re.fullmatch(
+            r'(?:/v1|/api/v1/runtime-management)/runtime/sessions/[^/]+/conversation', path
+        ):
+            return True
+        if request.method == 'POST' and path in {
+                prefix + '/connections/remote-setup:' + action
+                for prefix in ('/v1', '/api/v1/runtime-management')
+                for action in ('review', 'bootstrap', 'recover', 'materialization')}:
+            # Current operator authority is revalidated inside the setup UoW.
+            return True
+        if path == '/api/v1/observations' or path.startswith('/api/v1/observations/'):
+            # Management commands revalidate the current canonical principal
+            # in their own transaction; authentication itself records no activity.
+            return True
+        if not is_mcp:
+            return False
+        if request.method in ('GET', 'DELETE'):
+            return True
+        if request.method != 'POST':
+            return False
+        try:
+            rpc = await request.json()
+        except (ValueError, UnicodeError):
+            return False
+        if type(rpc) is not dict or rpc.get('jsonrpc') != '2.0':
+            return False
+        method = rpc.get('method')
+        if type(method) is not str:
+            return False
+        if method in {
+                'initialize', 'notifications/initialized', 'tools/list', 'resources/list',
+                'resources/read', 'resources/templates/list', 'ping'}:
+            return True
+        params = rpc.get('params')
+        if method != 'tools/call' or type(params) is not dict:
+            return False
+        name = params.get('name')
+        if name in ('nexus_info', 'coordination_request_get'):
+            return True
+        arguments = params.get('arguments')
+        if name == 'message_status':
+            return type(arguments) is dict and arguments.get('include_replies') is True
+        return (name in ('event_get', 'event_cursor', 'event_wait', 'handoff_get')
+                and type(arguments) is dict and arguments.get('passive') is True)
+
     async def dispatch(self, request: Request, call_next) -> Response:
         path = request.url.path.rstrip("/") or "/"
         is_v1 = path == "/v1" or path.startswith("/v1/")
+        observation_credentials = [
+            *request.query_params.getlist('api_key'),
+            *request.headers.getlist('x-api-key'),
+            *(value[7:].strip() for value in request.headers.getlist('authorization')
+              if value.lower().startswith('bearer ')),
+        ]
+        if request.method == 'POST' and request.url.path == '/v1/observations/activity':
+            if (len(request.headers.getlist('authorization')) != 1 or
+                    not is_well_formed_observation_token(extract_bearer(request)) or
+                    'api_key' in request.query_params or 'x-api-key' in request.headers):
+                return v1_err(401, 'AUTH_FAILED',
+                    'Use only an observation publish-token bearer on this endpoint.')
+            # Shape only: the route authenticates the stored digest, current
+            # source/instance generations and permissions atomically with admission.
+            # Never resolve a canonical agent or inherit local/operator authority.
+            return await call_next(request)
+        if any(value.startswith(OBSERVATION_TOKEN_PREFIX) for value in observation_credentials):
+            return (v1_err if is_v1 else err)(401, 'AUTH_FAILED',
+                'Observation tokens are accepted only on their publish endpoint.')
         if is_v1 and (request.query_params.get("api_key") or
                       request.headers.get("x-api-key")):
             return v1_err(401, "AUTH_FAILED", "Use only the Authorization bearer header on /v1.")
@@ -302,6 +376,8 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
                 request.app.state.operator_auth.resolve, request.cookies.get(COOKIE))
             if human and not same_origin_request(request):
                 return err(403, 'CROSS_ORIGIN_BLOCKED', 'Use the Nexus dashboard for operator requests.')
+        if request.headers.get('x-nexus-operator-session-required') == '1' and not human:
+            return err(401, 'AUTH_FAILED', 'An active human operator session is required.')
         if (
             not is_mcp
             and not is_v1
@@ -354,10 +430,11 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
         auth: AgentKeyAuthService = request.app.state.auth
         deps: Deps = request.app.state.deps
         api_key = extract_bearer(request) if is_v1 else extract_api_key(request)
+        passive = await self._passive_authentication(request, path=path, is_mcp=is_mcp)
 
         def _resolve():
-            with deps.connection_factory.unit_of_work() as uow:
-                return auth.resolve(uow, api_key)
+            with deps.connection_factory.unit_of_work(write=not passive) as uow:
+                return auth.resolve_readonly(uow, api_key) if passive else auth.resolve(uow, api_key)
 
         try:
             agent = await anyio.to_thread.run_sync(_resolve)
@@ -485,7 +562,7 @@ def ensure_operator_key(
         return OPERATOR_AGENT_ID, plaintext
 
 
-def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_url: str | None = None, bind_host: str = "127.0.0.1", bind_port: int | None = None) -> FastAPI:
+def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_url: str | None = None, bind_host: str = "127.0.0.1", bind_port: int | None = None, release_lock: bool = True) -> FastAPI:
     """Assemble the serve application (REST + SSE + MCP mount + static)."""
     deps.runtime_owner_api_url = runtime_owner_api_url
     auth = AgentKeyAuthService(deps.repos.agents, deps.clock)
@@ -497,11 +574,24 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     # bootstrap resolved from the un-overridden config. Without this ordering a
     # dashboard-set embedding_mode stayed inert across restarts (the capability
     # was resolved before its override was applied).
+    policy_owner_generation = lock.generation if lock is not None else None
+    def owns_effective_policy():
+        return bool(lock is not None and lock.owned and policy_owner_generation
+            and lock.generation == policy_owner_generation
+            and lock.home_dir == deps.config.home_dir.resolve()
+            and lock.db_path == deps.config.db_path.resolve())
     settings_service = SettingsService(
-        deps.config, deps.clock, detect_pinned_fields(deps.config)
+        deps.config, deps.clock, detect_pinned_fields(deps.config),
+        effective_policy_owner=owns_effective_policy if lock is not None else None,
     )
     with deps.connection_factory.unit_of_work() as uow:
         settings_service.apply_overrides(uow)
+    # Binding approval and Finish validate the same effective policy/pins.
+    from ....application.execution_binding_approvals import BINDING_APPROVAL_ACTION, ExecutionBindingApprovals
+    from ....bootstrap.execution_authority import build_execution_access
+    binding_decisions = ExecutionBindingApprovals(access=build_execution_access(deps), settings=settings_service)
+    deps.approvals.register_transactional_decision(
+        BINDING_APPROVAL_ACTION, binding_decisions.decide, detail=binding_decisions.detail)
     # Re-resolve the embedding capability from the NOW-effective mode so a
     # stored embedding_mode (off/stub/local) actually takes effect. Cheap: the
     # real model is lazy-loaded (serve warms it separately). Skip when the
@@ -557,6 +647,10 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
+        # Incidental bootstrap/build_app/MCP construction never advances an
+        # episode. Only this resolved Server, holding both OS locks, publishes.
+        with deps.connection_factory.unit_of_work() as uow:
+            settings_service.start_server_policy(uow)
         from ....application.execution_revocation import repair_revoked_sessions
         from ....bootstrap.remote_connection_recovery import fence_remote_connections_after_restart
         await anyio.to_thread.run_sync(
@@ -584,7 +678,7 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
 
         # The mounted MCP sub-app's own lifespan never runs under a parent
         # FastAPI, so its session manager is driven from here (SDK-documented
-        # mounting pattern). The lock heartbeat keeps takeover honest (D4).
+        # mounting pattern). The heartbeat is diagnostic; OS locks govern ownership.
         heartbeat_task: asyncio.Task | None = None
         metrics_task: asyncio.Task | None = None
         embedded_core_host: EmbeddedRuntimeHost | None = None
@@ -596,7 +690,7 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
             async def _beat() -> None:
                 while True:
                     await asyncio.sleep(HEARTBEAT_INTERVAL_SECONDS / 2)
-                    lock.heartbeat()
+                    await lock.heartbeat_async()
 
             heartbeat_task = asyncio.create_task(_beat())
         telemetry = getattr(deps, "telemetry", None)
@@ -647,7 +741,7 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
             if getattr(app.state, 'connection_tests', None) is not None:
                 await app.state.connection_tests.shutdown()
             if shutdown_coordinator is not None:
-                await shutdown_coordinator.request()
+                await shutdown_coordinator.request_safety_shutdown()
                 await shutdown_coordinator.wait()
             embedded_shutdown_error: Exception | None = None
             if embedded_dispatch is not None:
@@ -698,14 +792,15 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
                 heartbeat_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await heartbeat_task
-            if lock is not None:
-                lock.release()
             if deps.native_decisions is not None:
                 deps.native_decisions.inputs.close()
             # Close the reusable connections, so SQLite checkpoints the WAL.
             close_connections = getattr(deps.connection_factory, "close", None)
             if close_connections is not None:
                 close_connections()
+            settings_service.stop_server_policy()
+            if lock is not None and release_lock:
+                lock.release()
             if embedded_shutdown_error is not None:
                 raise embedded_shutdown_error
 
@@ -722,9 +817,19 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     # becomes the documented envelope.
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request, exc: RequestValidationError):
+        if request.url.path == '/api/v1/attention' or request.url.path.startswith('/api/v1/attention/'):
+            response = err(422, 'VALIDATION_ERROR', 'The request does not match the attention contract.')
+            response.headers['Cache-Control'] = 'no-store'
+            return response
         if request.url.path.startswith('/api/v1/operator-auth/'):
             return err(422, 'VALIDATION_ERROR',
                        'Enter a username (1–80 characters) and a password. New passwords require 12–1024 characters.')
+        if re.fullmatch(r'/api/v1/runtime-management/runtime/sessions/[^/]+/'
+                        r'(?:inputs(?:/queue-state|/[^/]+/(?:cancel|promote))?|interrupt|steer|commands:execute)/?', request.url.path):
+            response = v1_err(422, 'VALIDATION_ERROR', 'The request does not match the session interaction contract.',
+                              stage='validation')
+            response.headers['Cache-Control'] = 'no-store'
+            return response
         if re.fullmatch(r"/v1/runtime/sessions/[^/]+/capability/?", request.url.path):
             response = v1_err(422, "VALIDATION_ERROR",
                               "The capability request does not match the R4 contract.",
@@ -762,14 +867,49 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
         )
 
     app.state.deps = deps
+    app.state.service_lock = lock
     app.state.inventory_fresh_publications = deps.execution_fresh_publications
     app.state.auth = auth
     from .operator_auth import OperatorAuth, router as operator_auth_router
     app.state.operator_auth = OperatorAuth(deps.config.home_dir)
+    from ....application.remote_codex_presentation import RemoteCodexPresentation
+    from ....application.remote_claude_presentation import RemoteClaudePresentation
+    from ....application.remote_pi_presentation import RemotePiPresentation
+    app.state.remote_codex_presentation = RemoteCodexPresentation(
+        deps.connection_factory, authority_fence=app.state.operator_auth.authority_fence, clock=deps.clock)
+    app.state.remote_pi_presentation = RemotePiPresentation(
+        deps.connection_factory, authority_fence=app.state.operator_auth.authority_fence, clock=deps.clock,
+        links=app.state.remote_codex_presentation.links)
+    app.state.remote_claude_presentation = RemoteClaudePresentation(
+        deps.connection_factory, authority_fence=app.state.operator_auth.authority_fence, clock=deps.clock,
+        links=app.state.remote_codex_presentation.links)
     app.include_router(operator_auth_router())
     app.state.observability = observability
     app.state.search = search_service
     app.state.settings_service = settings_service
+    from ....application.attention import AttentionService
+    from ...outbound.sqlite.attention import SqliteAttentionQueries
+    from ....bootstrap.execution_authority import build_execution_access
+    app.state.attention = AttentionService(
+        factory=deps.connection_factory, access=build_execution_access(deps),
+        queries=SqliteAttentionQueries(decision_registry=deps.approvals.attention_decision_actions),
+        clock=deps.clock, config=deps.config)
+    from ....application.observations import ObservationService
+    from ...outbound.sqlite import observation_correlation_projection
+    app.state.observations = ObservationService(deps=deps, access=build_execution_access(deps),
+        correlations=observation_correlation_projection)
+    from ....application.observation_correlation_service import ObservationCorrelationService
+    from ...outbound.sqlite.observation_correlation_facts import SqliteObservationCorrelationFacts
+    from ....bootstrap.observation_correlation_proof import NativeObservationCorrelationProof
+    app.state.observation_correlations = ObservationCorrelationService(observations=app.state.observations,
+        repository=deps.repos.observation_correlations, facts=SqliteObservationCorrelationFacts())
+    app.state.observation_correlation_proof = NativeObservationCorrelationProof(app.state)
+    from ....application.home import HomeOverviewService
+    from ...outbound.sqlite.home import SqliteHomeQueries
+    app.state.home = HomeOverviewService(factory=deps.connection_factory,
+        access=build_execution_access(deps), queries=SqliteHomeQueries(),
+        attention=app.state.attention, observations=app.state.observations,
+        clock=deps.clock, config=deps.config)
     app.state.workspace_analytics = workspace_analytics
     app.state.workspace_list = workspace_list
     app.state.workspace_health = workspace_health
@@ -778,6 +918,9 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     # Direct loopback peers retain keyless UI access even on a LAN bind.
     # Agent transports never inherit this trust or human session cookies.
     app.state.local_open = True
+
+    from .service_lifecycle import build_router as service_lifecycle_router
+    app.include_router(service_lifecycle_router(lock), prefix='/api/v1')
 
     app.add_middleware(TelemetryMiddleware)
     app.add_middleware(ApiKeyAuthMiddleware)
@@ -837,10 +980,21 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     # capability issuance and executor publication are not dashboard surfaces.
     from .dashboard_runtime import build_router as dashboard_runtime_router
     app.include_router(dashboard_runtime_router(), prefix="/api/v1/runtime-management")
+    from .connection_catalog import build_router as connection_catalog_router
+    app.include_router(connection_catalog_router(), prefix="/api/v1/runtime-management")
     from .native_actions_v1 import build_router as native_actions_router
     app.include_router(native_actions_router(), prefix="/v1")
     app.include_router(executor_link_router(), prefix="/v1")
     app.include_router(routes.build_router(), prefix="/api/v1")
+    from .attention import build_router as attention_router
+    app.include_router(attention_router(), prefix="/api/v1")
+    from .home import build_router as home_router
+    app.include_router(home_router(), prefix="/api/v1")
+    from ....bootstrap.home_entries import install_home_entries
+    install_home_entries(app, app.state.home)
+    from .observations import management_router as observation_management_router, publish_router as observation_publish_router
+    app.include_router(observation_management_router(), prefix="/api/v1")
+    app.include_router(observation_publish_router(), prefix="/v1")
     app.include_router(stream.build_router(), prefix="/api/v1")
     app.mount("/mcp", mcp_app)
     return app

@@ -259,11 +259,15 @@ def project_released_deliveries(conn, *, server_id, executor_id, session_id, pro
     caused effects. Never replay it, fabricate a receipt or publish partial text
     as a completed response.
     """
-    if not conn.execute("SELECT 1 FROM execution_sessions WHERE server_id=? AND executor_id=? "
+    session = conn.execute("SELECT owner_generation FROM execution_sessions WHERE server_id=? AND executor_id=? "
             "AND session_id=? AND lifecycle_state='CLOSED' AND lease_state='CLOSED'",
-            (server_id, executor_id, session_id)).fetchone():
+            (server_id, executor_id, session_id)).fetchone()
+    if session is None:
         raise ValueError('Delivery release requires a closed canonical session.')
+    from ..adapters.outbound.sqlite.session_interaction import project_released_inputs
     from .execution_released_closes import settle_released_closes
+    project_released_inputs(conn, server_id=server_id, executor_id=executor_id,
+                            session_id=session_id, owner_generation=session['owner_generation'])
     settle_released_closes(conn, server_id=server_id, executor_id=executor_id,
         session_id=session_id, proof=proof)
     rows = conn.execute("SELECT m.domain_operation_id,p.operation_id FROM execution_operations p "
@@ -275,7 +279,7 @@ def project_released_deliveries(conn, *, server_id, executor_id, session_id, pro
         "AND d.status IN ('PENDING','CLAIMED','SENDING','ACCEPTED','SENT_UNCONFIRMED','OUTCOME_UNKNOWN') "
         "AND (SELECT stage FROM execution_receipts r WHERE r.server_id=p.server_id "
         "AND r.executor_id=p.executor_id AND r.operation_id=p.operation_id "
-        "ORDER BY receipt_revision DESC LIMIT 1) IN ('SUBMISSION_STARTED','SUBMITTED','RUNNING','OUTCOME_UNKNOWN')",
+        "ORDER BY receipt_revision DESC LIMIT 1) IN ('SUBMISSION_STARTED','SUBMITTED','ACCEPTED','RUNNING','OUTCOME_UNKNOWN')",
         (server_id, executor_id, session_id)).fetchall()
     for row in rows:
         conn.execute("INSERT INTO execution_delivery_releases VALUES(?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) "

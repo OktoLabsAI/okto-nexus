@@ -1,5 +1,187 @@
 # Current development dependency
 
+Nexus 0.3.10 and Connector 0.0.16 use Core 0.0.17 from `6f071e7b8bb8a2a6fbfd0e6b68557a81567f78af`.
+The Connector CI wheel is from `57be879eac3e56ca1f533b8373721bb82647b6ab`.
+Both wheel hashes are pinned in `vendor/ci/manifest.json`.
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `db402559ea571365dbe83833fe41d837618c177d`.
+The unpublished wheel SHA-256 is `f8a3dcb553613b23f380e38c09f183f6cfd809ccd08188a824da8075b9585876`.
+Core checks the retired Pi file immediately before spawn and confirms the original native branch before publishing the opening.
+The Nexus CI manifest identifies the Connector wheel from `558cecf345a74074e34421cf81464006eedbd9ab`.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `184a821fcb2bcd9fe3fa716a2109dcf7fc293447`.
+The unpublished wheel SHA-256 is `e0041fbfcb0ef230d6b5d31754c7e91e6977778caf43d6c0228ee338e52047f0`.
+Core verifies one idle hosted Pi owner's saved file against its exact in-memory branch.
+The Nexus CI manifest identifies the Connector wheel from `80af7bfdbf2c81237ed7f17ae0d9655201f94a1e`.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `9b2e4a4d53ffe40fe2c331ab5fcfedab7351d757`.
+The unpublished wheel SHA-256 is `fb9e03da85b19d3b9d9484eabb338e45806b67378a608ae93b368facc2bcdd8f`.
+Core validates the negotiated Claude history probe and requires a scoped envelope for a saved opening.
+The Nexus CI manifest identifies the matching Connector wheel from `f9a6fe2c02842235f058683f6dfe8909245246a6`.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `da0676237759bf76381df56d85f3f7c722f74cbe`.
+The unpublished wheel SHA-256 is `8bad4dcc44a4fe91d72fb61f5882b1de3a9d1a019cdfec4f0b0e9176689bbd88`.
+Core observes the exact latest confirmed Claude dialogue under the same process and lease.
+The Nexus CI manifest identifies the matching Connector wheel.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `a8444e2dec972535670dff8376a945e7201ff701`.
+The unpublished wheel SHA-256 is `4d7ae0178a143c9bca0b11dc456f19dfc1661d2a304b2e67fcdd9134c0daa52d`.
+Core binds saved Codex openings to the exact origin and successor and shares private rollout staging.
+The Nexus CI manifest identifies the matching Connector wheel.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `eedaa814d6d43ef553c6369e63c2e87c2eaed796`.
+The unpublished wheel SHA-256 is `5788d81c09b97592a2c1066561cb5c66ff56acf9db13313bf9f11ec358716424`.
+Core validates retired Codex availability probes built from canonical public facts.
+The Nexus CI manifest identifies the matching Connector wheel.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `e10fb4c0189930ec0686d8d71105e13d72b2724d`.
+The unpublished wheel SHA-256 is `94d292ce1296762376666c8ab7d7bfee6e9096bdb8587918678e6062892244c1`.
+Core reads the exact Codex rollout under live ownership and keeps rollout paths out of events.
+The Nexus CI manifest identifies the matching Connector wheel.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `8153311bf66a16f386ea73b8a8478fcac5bc8bd4`.
+The unpublished wheel SHA-256 is `809002514144def6c5894cbf4df5d1bd1b98e8992cc2cd9e4ac205d249b277dd`.
+The Core binds remote Claude interrupts to the reviewed operation through a separately negotiated R4 extension.
+The Nexus CI manifest identifies the matching Connector wheel.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `a7b22737bc86485d45dd5ad0a1a49e18d46ddd5d`.
+The unpublished wheel SHA-256 is `6efd71674e39964f866778abb9ddc4a714bb38c85f7c454cec8686e2519a18cb`.
+The Core validates negotiated read-only Claude terminal frames and shares the reviewed Claude profile checks.
+The Nexus CI manifest identifies the matching Connector wheel.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `bf783fe7ab9ed88214ac6dcc444302bf520d895a`.
+The unpublished wheel SHA-256 is `4b72410c11b8921eb13bb81faec09607f8962815f187d6d0f84f99ba01bec843`.
+The reviewed Claude terminal can open an empty session and verify its saved dialogue on canonical close.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `20a3d31b4e97be1bf07d2d31233cf738a0e03420`.
+The unpublished wheel SHA-256 is `2d38a81a5e107b50e8a7fb43063847bfdfad5800b21346cc3694edfba5e55d1e`.
+Claude history verification accepts an empty file snapshot when it matches the exact main-thread user message.
+The Nexus CI manifest identifies the matching Connector wheel.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `ea339aee529feddde5e46f6857164dfefc557065`.
+The unpublished wheel SHA-256 is `1f4587c47247c90668203fa88e8de257cf945d69008dec9bb0159512e43b5812`.
+The managed Claude terminal retains filtered text and can open a new reader after output eviction.
+The Nexus CI manifest identifies the matching Connector wheel.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `226db2c143f92c6c6da2484e7974fd3c4f28887a`.
+The unpublished wheel SHA-256 is `e378513e9b720372bdaec9e03f24d2da1844d931057afbe36f0ae4c19b97824b`.
+The Pi renderer admits two independent readers alongside its single editor.
+The Nexus CI manifest identifies the matching Connector wheel.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `f07c643451c59f54f80298110de1e0c81bbfb48d`.
+The unpublished wheel SHA-256 is `76b203cf4a67857f791cba1c54f2a98396d37b6b5f4817b03afa1a6399b965b1`.
+R4 negotiates explicit literal Pi turns and binds the literal intent to the live and recovered operation receipts.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `af7e9d3193a1e6c39fa1b5b636325d406817eedb`.
+The unpublished wheel SHA-256 is `f90386e467cc6291012d34d490c23d8561573fff765653d8eb746562d1a8b0dd`.
+The reviewed Pi RPC owner accepts explicit literal turns and refuses them before starting a turn when request-rewriting hooks are active.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `26a157abcc4d8fc79ac92cfb6a456747f19f36d1`.
+The unpublished wheel SHA-256 is `f88f0e24036df292164e8b9168e2097b0e47ec575611b476e1fbb6a080353441`.
+Codex launches with a project MCP preset honor the global MCP inheritance setting even when no Nexus tools are injected.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `2c034665508a9bca61d2b59b74964cef862fcf60`.
+The unpublished wheel SHA-256 is `04bfa3bbef7ff3c9083453c37b1a3837ff5d3460714c59c4318b9474e29b1d97`.
+For the qualified Codex 0.157.0 build, the Core records acceptance when the native acknowledgement names the reviewed turn.
+
+## Previous development dependency
+
+Nexus 0.3.8 and Connector 0.0.15 pin Core 0.0.16 from `43a663efad7e0c4ca91970dc9b6a6e1432df88ae`.
+The unpublished wheel SHA-256 is `8468cd7c1778ce34d6b42841d5ec054dbe110ca0aba63bf16d382a59cd72c0ad`.
+Reviewed Claude reorientation checks the original operation before writing and waits for its confirmed interruption before sending the replacement.
+The reviewed hosted Pi RPC owner checks the approved run immediately before abort. Its terminal event retains the exact run.
+The Nexus CI manifest also identifies the matching Connector wheel.
+
+## Previous development dependency
+
+Core 0.0.15 is built from `c706d19` for the session interaction feature branches.
+Nexus 0.3.8 and Connector 0.0.14 consume the same unpublished wheel with SHA-256
+`02c9454d10633ba760ac1c2d268e84704fbba607a2295ed3161a1df5e5f66657`.
+After normalizing line endings, its 168 package files differ from the previous
+pin only in the version declaration. This milestone establishes package
+compatibility. Session interaction capabilities still require separate evidence.
+
+## Previous development dependency
+
+Core 0.0.14 is built from commit `497ee2b7a14b99c50cba97eac74f3b00d4863f26`.
+Both consumers use identical unpublished wheel bytes, SHA-256 `ea1797805279667a5b39fdb6e9e6185ed8dcb958a1c7f98e91651e841754dca5`.
+This includes explicit, bounded PowerShell native permission approval/denial;
+it does not bypass operator decisions or persist permission suggestions.
+
+Installed qualification: 48 Core, 44 Nexus and 6 unique Connector cases passed.
+The Connector CI wheel in this qualification was built from `165a01f9c2acbc8e40388706f86534434968ed72`
+(including vault consent reload and pre-readiness drain fixes), SHA-256 `75f28674d175bec1a8797299a8e255834d5216510e0917aa33e8680171ca7b0b`.
+Nexus backend qualification uses archived commit `9a3675dde09b3c6d939af5b480ed807eb538902d`;
+the subsequent Home UI milestone is independent. See `qualification-core-497ee2/`
+for build versions, exact source/wheel hashes, installed origins, XML and retained
+fixture failures. Existing campaign environments were not changed. No provider
+was invoked, no release was published, and this is not a new M1 acceptance claim.
+
+## Previous dependency record
+
+Core 0.0.14 is pinned by Nexus 0.3.3 and Connector 0.0.12. Both consumers use
+the same unpublished validation wheel with SHA-256
+`609e0fbbb20855c6b788d2523b0aeb6cdfbf4b3f5c9792c9e4a080284729c9dd`.
+
+This candidate retains bounded, redacted Codex thread response configuration
+as a session-scoped lifecycle observation without changing native execution.
+126 Core, 7 Nexus and 26 Connector installed cases passed. This observes reported
+metadata and does not qualify a real provider campaign or publish a release.
+
+## Previous dependency record
+
+Core 0.0.14 is pinned by Nexus 0.3.3 and Connector 0.0.12. Both consumers use
+the same unpublished validation wheel with SHA-256
+`4e677a205f5a486ef7134b8411983420c1c763c3dda274128a9c623ad1b1775d`.
+
+This candidate preserves exact local release evidence during cooperative drain,
+without rewriting historical claims, receipts or ACKs. Missing proof after
+restart and other unresolved resources remain UNKNOWN. The Core candidate has
+59 installed regression cases; its consumers have 18 Nexus and 26 Connector
+cases. This does not qualify a fresh real provider campaign or publish a release.
+
+## Previous dependency record
+
+Core 0.0.14 is pinned by Nexus 0.3.3 and Connector 0.0.12 for the agent-operations
+R3 implementation. Both consumers use identical candidate wheel bytes. The
+authoritative SHA-256 is in `../ci/manifest.json`. This preparation only bumps
+package metadata from the refreshed main branches; protocol revisions are
+unchanged. This is an unpublished validation artifact, not provider qualification.
+
+## Historical dependency records
+
 Core 0.0.11 is required by Nexus 0.3.0 and Connector 0.0.9.
 Shared wheel SHA-256: c475bc793605b6f375c4e88140764e90425f43d83b67dc96c86b2d95cc83f6d1.
 Built from feature/v0.0.11 with the local handoff capacity, recovery and
@@ -11,7 +193,7 @@ a published release or independent-host qualification.
 
 ## Historical dependency records
 
-# Current development dependency
+## Previous development dependency
 
 Core 0.0.10 is required by Nexus 0.3.0 and Connector 0.0.8.
 Shared wheel SHA-256: `d66b60df1db82fafd0f9f9da1a786f229a41e4fe15eacbf158ad836651fad73e`.

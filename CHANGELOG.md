@@ -4,6 +4,63 @@ All notable changes to Okto Nexus are documented in this file.
 
 ## Unreleased
 
+### 0.3.10
+
+No database migration. Core stays at 0.0.17 and Connector at 0.0.16.
+
+Failed deliveries and blocked agents
+
+- Show a failed delivery in the Meta-harness thread with its cause and repair,
+  send one operator notice for each cause a day, and mark a blocked agent in the
+  Agents view (#105).
+- Add **Send again** and **Dismiss** for a failed message, and the `dismiss`
+  maintenance action. Hide sessions that failed before they opened (#100).
+- Let an unedited **Finish** repair a blocked connection, and say in the
+  Connections wizard when a repair is needed (#106).
+- Keep an approved folder valid after a macOS reboot changes the device number
+  of its volume (#104).
+
+Sessions and handoffs
+
+- Keep live sessions when only the role, tags, color or metadata of an agent
+  change. `PATCH /agents/{id}` reports `sessions_contained` (#101).
+- Reopen the handoffs of a contained local session at once, and show the turn
+  state of a claimant (#97, #98, #102). Claims of Connector sessions still wait
+  for their lease.
+- Record and show why a session ended before it was ready. Release messages name
+  the session, the agent and the reason (#87).
+- Keep runtime admission off when a writer waited for the disable (#88).
+
+Messages
+
+- Store server notices and declined replies as read, so they do not fill an
+  inbox or start a turn. An agent ends a turn with `NO_REPLY` alone on the last
+  line when no answer is needed (#95, #96, #99).
+- Ignore server notices when Nexus looks for an explicit reply (#107).
+
+Command line, documentation and tests
+
+- Print a dashboard address that opens when `serve` binds a wildcard (#103).
+- List every CLI command in the README, and explain a port in use (#126, #129).
+- Add a pull request template and a fast lint workflow (#127, #128).
+- Add tests for the dashboard time and label helpers (#122, #123).
+
+### 0.3.7 development
+
+- Evolve the opt-in operational Home with separate current connection,
+  productive work and human-blocking evidence. Keep independent work in Active
+  while its request appears in Needs You; fully blocked harnesses move there.
+- Distinguish turn output, task completion and delivery verification in Results,
+  using the exact canonical delivery/claim proof. Missing native application
+  confirmation remains explicit after an operator decision.
+- Keep contextual reads available while the board is paused. Identical polls
+  do not announce updates, exact sessions open directly when unambiguous, and
+  fresh partial coverage is distinct from an unsuccessful refresh.
+- Preserve version-1 consumers, classic Home, the global bell and terminal/CLI
+  workflows. This change does not migrate the database, change Core/Connector
+  pins, stop services or enable the presentation by default. Qualification and
+  remaining gates are tracked in `NEXUS_HOME_ESTADOS_R1`.
+
 ### 0.2.2
 
 - Add global MCP inheritance defaults, nullable agent overrides and explicit

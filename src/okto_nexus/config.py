@@ -48,6 +48,31 @@ DEFAULT_MAX_EVENT_LIMIT = 1000
 #: Default TTL (seconds) for ephemeral poll tokens used by remote monitors.
 DEFAULT_POLL_TOKEN_TTL_SECONDS = 3600
 
+# External activity telemetry is opt-in and independent of runtime admission.
+# Each entry is (default, inclusive minimum, inclusive hard maximum). These
+# finite bounds prevent unlimited storage/rate policy; they are not throughput
+# measurements. HTTP body/batch/queue and credential lifetime stay protocol
+# constants. Omitted report TTL stays 90s in schema v1 for replay stability;
+# lowering max TTL below 90 requires new reports to specify a smaller TTL.
+OBSERVATION_INTEGER_LIMITS: dict[str, tuple[int, int, int]] = {
+    "observation_max_valid_for_seconds": (3600, 1, 3600),
+    "observation_future_tolerance_seconds": (30, 0, 300),
+    "observation_source_stale_seconds": (30, 1, 3600),
+    "observation_source_rate_per_minute": (60, 1, 6000),
+    "observation_source_burst": (20, 1, 1024),
+    "observation_agent_rate_per_minute": (1920, 1, 60000),
+    "observation_agent_burst": (80, 1, 4096),
+    "observation_installation_rate_per_minute": (8192, 1, 600000),
+    "observation_installation_burst": (512, 1, 16384),
+    "observation_max_sources_per_agent": (32, 1, 1024),
+    "observation_max_sources": (4096, 1, 65536),
+    "observation_max_instances": (4096, 1, 65536),
+    "observation_max_correlation_records": (4096, 1, 65536),
+    "observation_max_tokens_per_source": (8, 1, 64),
+    "observation_event_retention_days": (7, 1, 90),
+    "observation_max_events": (20000, 1, 1000000),
+}
+
 # --------------------------------------------------------------------------- #
 # Anonymous usage metrics (Pulse-derived pattern). This is opt-in and keeps the
 # Nexus runtime portable: the application layer owns the bounded contract while
@@ -209,8 +234,31 @@ class NexusConfig:
     feature_dag: bool = False
     feature_memory: bool = False
     feature_harness_integrations: bool = True
+    # Operator attention is independent of runtime admission and native actions.
+    feature_attention: bool = True
+    attention_unclaimed_seconds: int = 300
+    attention_disconnected_seconds: int = 300
+    # External observations never enable runtime, HITL or canonical presence.
+    feature_observations: bool = False
+    observation_max_valid_for_seconds: int = 3600
+    observation_future_tolerance_seconds: int = 30
+    observation_source_stale_seconds: int = 30
+    observation_source_rate_per_minute: int = 60
+    observation_source_burst: int = 20
+    observation_agent_rate_per_minute: int = 1920
+    observation_agent_burst: int = 80
+    observation_installation_rate_per_minute: int = 8192
+    observation_installation_burst: int = 512
+    observation_max_sources_per_agent: int = 32
+    observation_max_sources: int = 4096
+    observation_max_instances: int = 4096
+    observation_max_correlation_records: int = 4096
+    observation_max_tokens_per_source: int = 8
+    observation_event_retention_days: int = 7
+    observation_max_events: int = 20000
     # Startup rollout gate. Agent/global opt-in remains independently required.
     runtime_handoff_auto_claim_enabled: bool = True
+    runtime_session_interaction_enabled: bool = False
     # Startup-only indexed recovery of lost runtime commit notifications.
     # This is internal store polling, never native peer status polling.
     runtime_recovery_interval_seconds: int = 30
@@ -227,7 +275,15 @@ class NexusConfig:
     feature_replay: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.feature_observations) is not bool:
+            raise OktoNexusError(ErrorCode.CONFIG_ERROR, "feature_observations must be a boolean.", {})
+        for name, (_, low, high) in OBSERVATION_INTEGER_LIMITS.items():
+            value = getattr(self, name)
+            if type(value) is not int or not low <= value <= high:
+                raise OktoNexusError(ErrorCode.CONFIG_ERROR, f"{name} must be an integer within {low}..{high}.", {})
         for name, low, high in (("runtime_recovery_interval_seconds", 1, 86400),
+                ("attention_unclaimed_seconds", 0, 86400),
+                ("attention_disconnected_seconds", 0, 86400),
                 ("runtime_idle_interval_ms", 100, 60000),
                 ("max_relay_depth", 0, 64), ("max_generated_messages_per_root", 1, 4096),
                 ("max_executions_per_root", 1, 1024), ("root_deadline_seconds", 1, 86400),
@@ -254,6 +310,14 @@ _PATH_FIELDS: dict[str, tuple[str, str]] = {
 }
 
 _INT_FIELDS: dict[str, tuple[str, str, int, int]] = {
+    **{name: ("OKTO_NEXUS_" + name.upper(), "--" + name.replace("_", "-"), default, low)
+       for name, (default, low, _) in OBSERVATION_INTEGER_LIMITS.items()},
+    "attention_unclaimed_seconds": (
+        "OKTO_NEXUS_ATTENTION_UNCLAIMED_SECONDS", "--attention-unclaimed-seconds", 300, 0,
+    ),
+    "attention_disconnected_seconds": (
+        "OKTO_NEXUS_ATTENTION_DISCONNECTED_SECONDS", "--attention-disconnected-seconds", 300, 0,
+    ),
     "runtime_recovery_interval_seconds": (
         "OKTO_NEXUS_RUNTIME_RECOVERY_INTERVAL_SECONDS",
         "--runtime-recovery-interval-seconds", 30, 1,
@@ -447,6 +511,9 @@ _BOOL_FIELDS: dict[str, tuple[str, str, bool]] = {
         "--runtime-handoff-auto-claim-enabled",
         True,
     ),
+    "runtime_session_interaction_enabled": (
+        "OKTO_NEXUS_RUNTIME_SESSION_INTERACTION_ENABLED", "--runtime-session-interaction-enabled", False,
+    ),
     "auto_prune_on_start": (
         "OKTO_NEXUS_AUTO_PRUNE_ON_START",
         "--auto-prune-on-start",
@@ -492,6 +559,12 @@ _BOOL_FIELDS: dict[str, tuple[str, str, bool]] = {
         "OKTO_NEXUS_FEATURE_HARNESS_INTEGRATIONS",
         "--feature-harness-integrations",
         True,
+    ),
+    "feature_attention": (
+        "OKTO_NEXUS_FEATURE_ATTENTION", "--feature-attention", True,
+    ),
+    "feature_observations": (
+        "OKTO_NEXUS_FEATURE_OBSERVATIONS", "--feature-observations", False,
     ),
     "feature_health": (
         "OKTO_NEXUS_FEATURE_HEALTH",
@@ -757,4 +830,10 @@ def load_config(env: Mapping[str, str], argv: list[str] | None = None) -> NexusC
     for field_name, (env_var, flag, default) in _BOOL_FIELDS.items():
         kwargs[field_name] = _resolve_bool(field_name, flag, env_var, default, env, cli)
 
-    return NexusConfig(**kwargs)
+    config = NexusConfig(**kwargs)
+    # Presence matters: explicitly choosing the default is still an operator
+    # policy and must not be overwritten by stored settings or onboarding.
+    config._explicit_fields = frozenset(
+        name for fields in (_PATH_FIELDS, _BOOL_FIELDS, _ENUM_FIELDS, _FLOAT_FIELDS, _INT_FIELDS, _STRING_FIELDS)
+        for name, definition in fields.items() if definition[0] in env or definition[1] in cli)
+    return config

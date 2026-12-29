@@ -102,6 +102,34 @@ def is_lifecycle_notice(body: Any) -> bool:
     kind = data.get("kind") if isinstance(data, dict) else None
     return isinstance(kind, str) and kind.startswith(LIFECYCLE_NOTICE_KIND_PREFIX)
 
+
+#: Id prefixes of plain-text notices that the server writes in an agent's name.
+SERVER_NOTICE_ID_PREFIXES = ("msg_claimant_contained_", "msg_runtime_release_",
+                             "msg_installation_update_", "msg_one_shot_",
+                             "msg_delivery_failed_")
+
+
+def is_server_notice(message_id: Any, body: Any) -> bool:
+    """Whether the server wrote this message in the name of an agent.
+
+    The named sender never wrote it, so a read receipt or an answer to it only
+    fills that agent's inbox (#95).
+    """
+    return (isinstance(message_id, str) and message_id.startswith(SERVER_NOTICE_ID_PREFIXES)
+            or is_lifecycle_notice(body))
+
+
+#: An agent writes this marker when its final answer needs no reader.
+NO_REPLY_MARKER = "NO_REPLY"
+
+
+def is_no_reply(output: Any) -> bool:
+    """Whether a turn output declines a reply, at its start or as its last line (#96)."""
+    text = output.strip() if isinstance(output, str) else ""
+    if text.startswith(NO_REPLY_MARKER):
+        return True
+    return bool(text) and text.splitlines()[-1].strip().strip("`*.").strip() == NO_REPLY_MARKER
+
 #: Subject that the runtime gave to every captured reply. It carries no
 #: information, so a subject derived from the body replaces it.
 GENERIC_RUNTIME_SUBJECT = "Runtime result"

@@ -1,0 +1,31 @@
+name: Lint
+
+# A quick answer on the lockfile and on real Python errors. The heavy installed
+# regression stays in ci.yml.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Check the lockfile
+        run: uv lock --check
+      - name: Check for syntax errors and undefined names
+        run: uvx ruff check --select E9,F63,F7,F82 src tests tools scripts
+      # The repository has many findings that predate this workflow, and it has
+      # no ruff configuration on purpose. Report them without a failed job.
+      - name: Report all findings
+        if: always()
+        continue-on-error: true
+        run: uvx ruff check . --statistics

@@ -309,6 +309,7 @@ class DecisionBody(BaseModel):
     decision: str = Field(min_length=1)
     justification: str | None = None
     response: dict[str, Any] | None = None
+    expected_decision_revision: int | None = Field(default=None, strict=True, ge=0)
 
 
 class SteeringBody(BaseModel):
@@ -685,6 +686,7 @@ def build_router() -> APIRouter:
                 "service": "okto-nexus",
                 "package_version": package_version,
                 "schema_version": schema_version,
+                "home_presentation_versions": [1, 2],
                 "trust_mode": deps.config.trust_mode,
                 # Set by `serve --project-root`; the dashboard opens scoped
                 # to this workspace by default (spec S2 AC1).
@@ -906,7 +908,12 @@ def build_router() -> APIRouter:
         until: str | None = None,
         from_agent: str | None = None,
         to_agent: str | None = None,
+        handoff_id: str | None = None,
     ) -> JSONResponse:
+        if handoff_id is not None and (not handoff_id.strip() or len(handoff_id) > 2048
+                or any(ord(char) < 32 for char in handoff_id)
+                or len(request.query_params.getlist('handoff_id')) != 1):
+            return _err(422, 'INVALID_PARAM', 'handoff_id must be one nonempty canonical reference.')
         observability = request.app.state.observability
         try:
             rows = await _read(
@@ -919,6 +926,7 @@ def build_router() -> APIRouter:
                     until_iso=until,
                     from_agent_id=from_agent,
                     to_agent_id=to_agent,
+                    handoff_id=handoff_id,
                 ),
             )
         except OktoNexusError as exc:
@@ -1746,49 +1754,14 @@ def build_router() -> APIRouter:
         auth = request.app.state.auth
 
         def _create(uow):
-            agents = deps.repos.agents
-            # Reserved operator identity (spec 2948b2a2 BR4, fail-closed, no
-            # flag): checked BEFORE the exists-lookup so every spelling of
-            # the reserved name (case/whitespace variants included) is a 422,
-            # never a 409 or a fresh look-alike row.
-            if is_reserved_agent_id(body.agent_id):
-                raise OktoNexusError(
-                    ErrorCode.VALIDATION_ERROR,
-                    f"agent_id '{body.agent_id}' is reserved for the human "
-                    "operator and cannot be created.",
-                    {"agent_id": body.agent_id, "reserved": OPERATOR_AGENT_ID},
-                )
-            if agents.get(uow, body.agent_id) is not None:
-                raise OktoNexusError(
-                    ErrorCode.VALIDATION_ERROR,
-                    "agent already exists; use PATCH to update or "
-                    "regenerate-key to rotate its key.",
-                    {"agent_id": body.agent_id},
-                )
+            from ....application.agent_creation import create_agent_in_uow, require_available_id
+            # Reserved/existing identity checks still precede preset resolution.
+            require_available_id(deps, uow, body.agent_id)
             flags, preset_id = _resolve_permission_payload(
-                deps, uow, preset_id=body.preset_id, permissions=body.permissions
-            )
-            capabilities = _normalise_capabilities(body.capabilities)
-            # Capability catalog gate (migration 014): fail-closed BEFORE the
-            # upsert so nothing persists on an unregistered name.
-            _ensure_capabilities_registered(deps, uow, capabilities)
-            agent = agents.upsert(
-                uow,
-                agent_id=body.agent_id,
-                role=body.role,
-                capabilities=capabilities,
-                metadata=body.metadata,
-                color=body.color,
-            )
-            if flags is not None or preset_id is not None:
-                agents.set_permissions(
-                    uow,
-                    agent_id=agent.agent_id,
-                    permissions=flags,
-                    preset_id=preset_id,
-                )
-            plaintext = auth.issue_key(uow, agent_id=agent.agent_id)
-            return agents.get(uow, agent.agent_id), plaintext
+                deps, uow, preset_id=body.preset_id, permissions=body.permissions)
+            return create_agent_in_uow(deps, uow, auth, agent_id=body.agent_id,
+                role=body.role, capabilities=body.capabilities, metadata=body.metadata,
+                color=body.color, permissions=flags, preset_id=preset_id)
 
         try:
             _require_operator()
@@ -1820,8 +1793,10 @@ def build_router() -> APIRouter:
 
         def _list(uow):
             from ....application.agent_connection_status import agent_connection_statuses, connection_presence
-            statuses = agent_connection_statuses(uow, deps.clock.now_iso())
+            from ....adapters.outbound.sqlite.delivery_failures import blocked_agents
+            statuses, blocked = agent_connection_statuses(uow, deps.clock.now_iso()), blocked_agents(uow.connection)
             return [_public_agent(agent) | {'connection': statuses.get(agent.agent_id),
+                    'runtime_blocked': blocked.get(agent.agent_id),
                     'presence': connection_presence(statuses.get(agent.agent_id), is_active=agent.is_active)}
                     for agent in deps.repos.agents.list(uow)]
 
@@ -1835,8 +1810,10 @@ def build_router() -> APIRouter:
             agent = deps.repos.agents.get(uow, agent_id)
             if agent is None:
                 return None
+            from ....adapters.outbound.sqlite.delivery_failures import blocked_agents
             connection = agent_connection_statuses(uow, deps.clock.now_iso()).get(agent_id)
             return _public_agent(agent) | {'connection': connection,
+                'runtime_blocked': blocked_agents(uow.connection).get(agent_id),
                 'presence': connection_presence(connection, is_active=agent.is_active)}
         result = await _read(request, _get)
         if result is None:
@@ -1855,6 +1832,12 @@ def build_router() -> APIRouter:
             existing = agents.get(uow, agent_id)
             if existing is None:
                 return None
+            from ....application.agent_guard_carry import agent_edit
+            with agent_edit(uow, agent_id) as edit:
+                _apply(uow, agents, existing)
+            return agents.get(uow, agent_id), edit.sessions_contained
+
+        def _apply(uow, agents, existing):
             capabilities = _normalise_capabilities(body.capabilities)
             # Capability catalog gate (migration 014): fail-closed BEFORE the
             # upsert so nothing persists on an unregistered name.
@@ -1926,16 +1909,18 @@ def build_router() -> APIRouter:
             # already validated by the request model.
             if "color" in sent:
                 agents.set_color(uow, agent_id=agent_id, color=body.color)
-            return agents.get(uow, agent_id)
 
         try:
             _require_operator()
-            agent = await _run(request, _update)
+            updated = await _run(request, _update)
         except OktoNexusError as exc:
             return _map_error(exc)
-        if agent is None:
+        if updated is None:
             return _err(404, "NOT_FOUND", "agent not found")
-        return _ok(_public_agent(agent))
+        agent, contained = updated
+        # An authority change ends the open sessions at their next lease
+        # renewal. Say so now instead of only in the log (#101).
+        return _ok(_public_agent(agent) | {"sessions_contained": contained})
 
     @router.post("/agents/{agent_id}/regenerate-key")
     async def regenerate_key(request: Request, agent_id: str) -> JSONResponse:
@@ -2433,11 +2418,18 @@ def build_router() -> APIRouter:
         except OktoNexusError as exc:
             return _map_error(exc)
         encoded_filename = quote(filename, safe="")
+        active_document = media_type.split(';', 1)[0].strip().lower() in {
+            'text/html', 'application/xhtml+xml', 'image/svg+xml',
+        }
+        disposition = 'attachment' if active_document else 'inline'
         return Response(
             content=payload,
             media_type=media_type,
             headers={
-                "Content-Disposition": (f"inline; filename*=UTF-8''{encoded_filename}")
+                "Content-Disposition": (f"{disposition}; filename*=UTF-8''{encoded_filename}"),
+                "Content-Security-Policy": "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'",
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
             },
         )
 
@@ -3364,6 +3356,7 @@ def build_router() -> APIRouter:
                 justification=body.justification,
                 response=body.response,
                 decision_context=_binding_decision_context(),
+                expected_decision_revision=body.expected_decision_revision,
             )
 
         try:

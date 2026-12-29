@@ -4,8 +4,8 @@ Fail-closed bootstrap order (FR1):
 
 1. parse serve flags (``--port``/``--host``/``--project-root``); remaining
    flags go through the standard fail-closed ``load_config`` parser
-2. ``bootstrap`` (config -> home dir -> connections -> migrations -> repos)
-3. single-server lock (decision D4) - BEFORE anything else can mutate state
+2. resolve configuration and acquire OS exclusion for the canonical home/database
+3. ``bootstrap`` (connections -> migrations -> repos), while retaining exclusion
 4. remote dashboard uses a separately configured human operator account
 5. uvicorn serves /mcp + /api/v1 + the dashboard root
 
@@ -115,12 +115,25 @@ def _split_serve_args(
     return port, host, project_root, log_level, rest
 
 
+def _url_host(host: str) -> str:
+    """The host to print in a URL that a person opens on this computer.
+
+    A wildcard bind address is no destination: the hub refuses the keyless
+    dashboard on it (#103). A literal IPv6 address needs brackets.
+    """
+    if host == "::":
+        return "[::1]"  # asyncio binds an IPv6 wildcard for IPv6 only.
+    if host in ("0.0.0.0", ""):
+        return "127.0.0.1"
+    return f"[{host}]" if ":" in host and not host.startswith("[") else host
+
+
 def _mcp_json_snippet(host: str, port: int, api_key: str) -> str:
     return json.dumps(
         {
             "mcpServers": {
                 "okto-nexus": {
-                    "url": f"http://{host}:{port}/mcp",
+                    "url": f"http://{_url_host(host)}:{port}/mcp",
                     "headers": {"Authorization": f"Bearer {api_key}"},
                 }
             }
@@ -160,6 +173,8 @@ Options:
   --runtime-handoff-auto-claim-enabled true|false
                       Startup rollout gate (default true); agent opt-in and
                       execution grants are also required. Off preserves recovery.
+  --runtime-session-interaction-enabled true|false
+                      Enable exact-session input dispatch at startup (default false).
   --log-level L       Console verbosity: critical|error|warning|info|debug|
                       trace (default warning; env OKTO_NEXUS_LOG_LEVEL). Only
                       warnings/errors show unless raised to info or higher.
@@ -256,7 +271,7 @@ def _configure_logging(level: str) -> None:
 
 
 def _watch_ready(
-    server: "object", host: str, port: int, embeddings_done: "object"
+    server: "object", host: str, port: int, embeddings_done: "object", service_log=None
 ) -> None:
     """Announce readiness ONLY once uvicorn flips ``started`` - which by
     construction means the lifespan completed (the MCP session manager is
@@ -272,19 +287,21 @@ def _watch_ready(
         if getattr(server, "should_exit", False):
             return
         time.sleep(0.1)
+    if service_log is not None:
+        service_log.write('READY_FOR_QUERIES', state='READY')
     print(
         f"[okto-nexus] MCP Server initialized successfully - "
-        f"http://{host}:{port}/mcp",
+        f"http://{_url_host(host)}:{port}/mcp",
         file=sys.stderr,
     )
     print(
         f"[okto-nexus] API Server initialized successfully - "
-        f"http://{host}:{port}/api/v1",
+        f"http://{_url_host(host)}:{port}/api/v1",
         file=sys.stderr,
     )
     print(
         f"[okto-nexus] Dashboard initialized successfully - "
-        f"http://{host}:{port}",
+        f"http://{_url_host(host)}:{port}",
         file=sys.stderr,
     )
     # Hold "ready" until the embedding warm-up resolves; bail out promptly if
@@ -424,9 +441,39 @@ def _warm_embeddings(deps: "object", done_event: "object") -> None:
         done_event.set()
 
 
-def run_serve(args: list[str], env: Mapping[str, str] | None = None) -> int:
+def _bind_failure_code(error: BaseException) -> str | None:
+    """Classify the listener failure without retaining exception text.
+
+    Uvicorn converts create_server's OSError to SystemExit while preserving
+    the exception context. Unrelated startup failures must remain unrelated.
+    """
+    import errno
+
+    cause = error.__context__ if isinstance(error, SystemExit) else error
+    if not isinstance(cause, OSError):
+        return None
+    trace = cause.__traceback__
+    while trace is not None:
+        frame = trace.tb_frame
+        if (frame.f_code.co_name == 'create_server'
+                and frame.f_globals.get('__name__', '').startswith('asyncio.')):
+            break
+        trace = trace.tb_next
+    if trace is None:
+        return None
+    number = cause.errno
+    if number in {errno.EADDRINUSE, 10048}:
+        return 'PORT_IN_USE'
+    if number in {errno.EADDRNOTAVAIL, errno.EACCES, 10049, 10013}:
+        return 'BIND_FAILED'
+    return None
+
+
+def run_serve(args: list[str], env: Mapping[str, str] | None = None, *,
+              acquired_lock=None, supervisor: str = 'foreground', settings_pinned_fields=None,
+              settings_provenance_legacy=False) -> int:
     """Console entry for the ``serve`` subcommand. Returns an exit code."""
-    env = env if env is not None else os.environ
+    env = dict(env if env is not None else os.environ)
 
     if any(token in ("-h", "--help") for token in args):
         print(SERVE_USAGE)
@@ -459,8 +506,19 @@ def run_serve(args: list[str], env: Mapping[str, str] | None = None) -> int:
         _configure_logging(log_level)
         from ....bootstrap.local_discovery import split_discovery_args
         discovery, rest = split_discovery_args(rest)
-        deps = bootstrap(env, rest)
-        deps.local_discovery = discovery
+        from ....config import load_config
+        config = load_config(env, rest)
+        if settings_pinned_fields is not None:
+            # Service arguments freeze every value; only the saved original
+            # choices are pins. Direct foreground CLI/env keeps its provenance.
+            config._explicit_fields = frozenset(settings_pinned_fields)
+        elif supervisor != 'foreground':
+            # Old frozen contexts cannot distinguish default arguments from
+            # explicit choices. Preserve their prior stored-override semantics;
+            # this ambiguity cannot authorize onboarding policy initialization.
+            config._explicit_fields = frozenset()
+            settings_provenance_legacy = True
+        config._legacy_settings_provenance = settings_provenance_legacy
     except OktoNexusError as exc:
         print(
             f"[okto-nexus] serve bootstrap failed: {exc.code}: {exc.message}",
@@ -468,14 +526,70 @@ def run_serve(args: list[str], env: Mapping[str, str] | None = None) -> int:
         )
         return 1
 
-    lock = ServeLock(deps.config.home_dir)
+    from ...outbound.service_manager.local import launch_exclusion
+    from ...outbound.service_manager.locking import LockBusy
+    lock = acquired_lock or ServeLock(config.home_dir, db_path=config.db_path)
     try:
-        lock.acquire()
+        if acquired_lock is None:
+            config.home_dir.mkdir(parents=True, exist_ok=True)
+            config.db_path.parent.mkdir(parents=True, exist_ok=True)
+            with launch_exclusion(config.home_dir.resolve(), config.db_path.resolve()):
+                if ((config.home_dir / 'service-installation.json').exists()
+                        or config.db_path.with_name(config.db_path.name + '.service-installation.json').exists()):
+                    print('[okto-nexus] This instance has an installed supervisor. Use service start '
+                          'or uninstall the user integration before foreground startup.', file=sys.stderr)
+                    return 1
+                lock.acquire()
+        elif (not lock.owned or lock.home_dir != config.home_dir.resolve()
+              or lock.db_path != config.db_path.resolve()):
+            raise ValueError('The supplied service owner does not match the configuration')
     except OktoNexusError as exc:
         print(f"[okto-nexus] {exc.message}", file=sys.stderr)
         return 1
+    except OSError as exc:
+        print(f"[okto-nexus] Cannot acquire Server instance exclusion: {exc}", file=sys.stderr)
+        return 1
+    except LockBusy:
+        print('[okto-nexus] Another lifecycle operation is selecting this instance; retry after it completes.', file=sys.stderr)
+        return 1
 
+    service_log = None
+    shutdown_state = 'UNCONFIRMED'
+    clean_exit = False
+    run_marker = False
     try:
+        from ...outbound.service_manager.context import CONTEXT_NAME, atomic_json, read_json
+        from ....service_environment import verify_context
+        try:
+            recorded = read_json(config.home_dir / CONTEXT_NAME)
+        except FileNotFoundError:
+            recorded = {}
+        try:
+            verify_context(recorded)
+        except (OSError, ValueError) as error:
+            print(f'[okto-nexus] Service environment is unavailable: {error}', file=sys.stderr)
+            return 1
+        from ...outbound.service_manager.identity import server_instance_id
+        run_document = {'revision': 1, 'instance_id': server_instance_id(config.home_dir, config.db_path),
+            'generation': lock.generation}
+        atomic_json(config.home_dir / 'service-run.json', {**run_document, 'state': 'starting'})
+        run_marker = True
+        from ...outbound.service_manager.logs import ServiceLog
+        try:
+            service_log = ServiceLog(config.home_dir, generation=lock.generation, supervisor=supervisor)
+            service_log.write('STARTING', state='STARTING')
+        except OSError:
+            print('[okto-nexus] LOG_UNAVAILABLE: service diagnostics could not be opened.', file=sys.stderr)
+        try:
+            deps = bootstrap(env, rest)
+            deps.config._explicit_fields = config._explicit_fields
+            deps.config._legacy_settings_provenance = config._legacy_settings_provenance
+            deps.local_discovery = discovery
+        except OktoNexusError as exc:
+            if service_log is not None:
+                service_log.write('BOOTSTRAP_FAILED', error_code=exc.code)
+            print(f"[okto-nexus] serve bootstrap failed: {exc.code}: {exc.message}", file=sys.stderr)
+            return 1
         maybe_auto_prune(deps)
 
         local_open = host in ("127.0.0.1", "localhost", "::1")
@@ -486,9 +600,11 @@ def run_serve(args: list[str], env: Mapping[str, str] | None = None) -> int:
             default_workspace = None  # dashboard falls back to "all workspaces"
 
         owner_host = "[::1]" if ":" in host else "127.0.0.1"
-        app = build_app(deps, lock=lock, runtime_owner_api_url=f"http://{owner_host}:{port}", bind_host=host, bind_port=port)
+        app = build_app(deps, lock=lock, runtime_owner_api_url=f"http://{owner_host}:{port}",
+                        bind_host=host, bind_port=port, release_lock=False)
         app.state.default_workspace_id = default_workspace
         app.state.project_root = project_root
+        app.state.service_supervisor = supervisor
         # Trust actual loopback peers regardless of the listening address.
         # Remote humans use operator sessions; agent transports keep their keys.
         app.state.local_open = True
@@ -527,7 +643,7 @@ def run_serve(args: list[str], env: Mapping[str, str] | None = None) -> int:
         ).start()
         threading.Thread(
             target=_watch_ready,
-            args=(server, host, port, embeddings_done),
+            args=(server, host, port, embeddings_done, service_log),
             daemon=True,
         ).start()
         # Adapters establish ownership at native process birth. The compatibility
@@ -537,6 +653,16 @@ def run_serve(args: list[str], env: Mapping[str, str] | None = None) -> int:
         try:
             try:
                 server.run()
+            except (SystemExit, OSError) as exc:
+                code = _bind_failure_code(exc) if not server.started else None
+                if code is None:
+                    raise
+                if service_log is not None:
+                    service_log.write(code, state='STARTING')
+                print(f'[okto-nexus] {code}: cannot bind the configured HTTP endpoint. '
+                      'Inspect the selected address and port before explicitly retrying.',
+                      file=sys.stderr)
+                return 1
             except KeyboardInterrupt:
                 # uvicorn already completed its graceful shutdown and
                 # re-raised the captured CTRL+C (its signal-forwarding
@@ -545,6 +671,19 @@ def run_serve(args: list[str], env: Mapping[str, str] | None = None) -> int:
                 # the operator expects.
                 print("[okto-nexus] Shutdown complete.", file=sys.stderr)
         finally:
+            shutdown_owner = getattr(app.state, 'runtime_shutdown', None)
+            if shutdown_owner is not None:
+                from ...outbound.service_manager.context import atomic_json
+                shutdown_state = shutdown_owner.status()['state']
+                if service_log is not None:
+                    service_log.write('SHUTDOWN_REPORTED', state=shutdown_state)
+                try:
+                    atomic_json(lock.home_dir / 'service-shutdown.json', {
+                        'revision': 1, 'generation': lock.generation,
+                        'state': shutdown_state})
+                except OSError:
+                    print('[okto-nexus] Shutdown receipt could not be persisted; '
+                          'post-exit observation will remain unconfirmed.', file=sys.stderr)
             # EV-OPS-001: reap any harness session still live at this point
             # (server exiting - clean, SIGINT, or SIGTERM - while a session
             # was never explicitly closed) BEFORE the lock is released, so a
@@ -563,6 +702,23 @@ def run_serve(args: list[str], env: Mapping[str, str] | None = None) -> int:
             # moot; stop it explicitly rather than leaving it to notice on
             # its own next poll. See `_stop_harness_orphan_watchdog`.
             _stop_harness_orphan_watchdog(watchdog)
+        clean_exit = True
         return 0
+    except BaseException as exc:
+        if service_log is not None:
+            service_log.write('EXIT_FAILED', error_code=getattr(exc, 'code', ErrorCode.INTERNAL_ERROR.value))
+        raise
     finally:
-        lock.release()
+        if run_marker:
+            try:
+                atomic_json(config.home_dir / 'service-run.json', {**run_document,
+                    'state': 'drained' if clean_exit and shutdown_state == 'DRAINED' else 'unconfirmed'})
+            except OSError:
+                print('[okto-nexus] Run completion could not be persisted; upgrade remains unconfirmed.', file=sys.stderr)
+        if service_log is not None:
+            service_log.write('SERVICE_EXIT', state=shutdown_state)
+            service_log.close()
+            if service_log.handler.failed:
+                print('[okto-nexus] LOG_WRITE_UNCONFIRMED: some service diagnostics could not be persisted.', file=sys.stderr)
+        if acquired_lock is None:
+            lock.release()

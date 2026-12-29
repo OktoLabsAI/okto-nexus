@@ -1,0 +1,162 @@
+# Vite preserves source HTML newlines in the packaged entrypoint.
+frontend/index.html text eol=lf
+src/okto_nexus/adapters/inbound/http/static/index.html text eol=lf
+# Generated bundles contain upstream shader strings; preserve their build bytes.
+src/okto_nexus/adapters/inbound/http/static/assets/*.js -whitespace
+# Retained qualification hashes describe exact report bytes on every platform.
+plans/agent_ops/evidence/pr06-attention-*.xml text eol=lf
+# PR-07 artifact manifests retain raw browser and test report byte hashes.
+plans/agent_ops/evidence/pr07-attention-ui*.xml -text
+plans/agent_ops/evidence/pr07-attention-ui*.json -text
+plans/agent_ops/evidence/pr07-attention-ui/** -text
+# PR-08 manifests retain original test, installed-wheel and browser bytes.
+plans/agent_ops/evidence/pr08-observations*.json -text
+plans/agent_ops/evidence/pr08-observations/** -text
+# PR-09 retains exact report bytes, including original CRLF and diagnostic spaces.
+plans/agent_ops/evidence/pr09-herdr/** -text -whitespace
+plans/agent_ops/evidence/pr09-herdr*.json -text -whitespace
+# PR-10 retains original qualification bytes for raw-file and staged-blob hashes.
+plans/agent_ops/evidence/pr10-external/** -text -whitespace
+plans/agent_ops/evidence/pr10-correlation/** -text -whitespace
+# The diagnostics contract pin is calculated from the shared original bytes.
+tests/fixtures/diagnostics_v1/** -text -whitespace
+# Remote bootstrap reports retain exact original qualification bytes.
+plans/agent_ops/evidence/pr03-remote-bootstrap/** -text -whitespace
+plans/agent_ops/evidence/pr03-remote-renewal/** -text -whitespace
+# Public participant-guide evidence retains original artifact bytes.
+plans/agent_ops/evidence/pr04-participant-guide/** -text -whitespace
+plans/agent_ops/evidence/r3-qualification-readiness/** -text -whitespace
+# Joint installed-contract reports retain their original qualification bytes.
+plans/agent_ops/evidence/r3-joint-contracts/** -text -whitespace
+plans/agent_ops/evidence/r3-public-artifact-review/** -text -whitespace
+# Preserve the redacted historical UAT artifact bytes and its correction hash.
+docs/harness-integrations/evidence/EV-UAT-05-target-grammar-results.json -text whitespace=cr-at-eol
+plans/agent_ops/evidence/r3-compatibility-boundaries/** -text -whitespace
+plans/agent_ops/evidence/r3-task-reconciliation/** -text -whitespace
+plans/agent_ops/evidence/r3-service-boundaries/** -text -whitespace
+plans/agent_ops/evidence/r3-cooperative-drain/** -text -whitespace
+plans/agent_ops/evidence/r3-campaign-proposals/** -text -whitespace
+plans/agent_ops/evidence/r3-invariant-reconciliation/** -text -whitespace
+plans/agent_ops/evidence/r3-contract-closure/** -text -whitespace
+plans/agent_ops/evidence/r3-dx-final-contracts/** -text -whitespace
+plans/agent_ops/evidence/r3-service-restart-contracts/** -text -whitespace
+plans/agent_ops/evidence/r3-acceptance-contracts/** -text -whitespace
+plans/agent_ops/evidence/r3-two-existing-mcp-clients/** -text -whitespace
+plans/agent_ops/evidence/r3-two-mcp-cooperation/** -text -whitespace
+plans/agent_ops/evidence/r3-remaining-task-contracts/** -text -whitespace
+plans/agent_ops/evidence/r3-dx04-native-startup/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-budget-update/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-execution-context/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-response-loss/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-token-accounting/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-controller/** -text -whitespace
+plans/agent_ops/evidence/r3-campaign-execution-authorization/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-path-normalization/** -text -whitespace
+plans/agent_ops/evidence/r3-native-user-service-execution/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-partial-execution/** -text -whitespace
+plans/agent_ops/evidence/r3-released-session-drain/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-authorized-containment/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-onboarding-reconciliation/** -text -whitespace
+plans/agent_ops/evidence/r3-codex-thread-configuration/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-v8-preparation/** -text -whitespace
+plans/agent_ops/evidence/r3-remaining-service-scope/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-v8-authorization/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-v8-execution/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-check-recovery/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-v9-preparation/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-v9-authorization/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-v9-execution/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-recovery-diagnostics/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-installed-recovery-diagnostics/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-v10-observer-component/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-v10-pty-component/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-v10-preparation/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-v10-authorization/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-v10-execution/** -text -whitespace
+plans/agent_ops/evidence/r3-environment-streaming/** -text whitespace=cr-at-eol
+# Preserve original preparation and execution artifact bytes, including diagnostics.
+plans/agent_ops/evidence/r3-svc-t15-package2-real/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-request12-package2-closure/** -text -whitespace
+plans/agent_ops/evidence/r3-work-readiness-preflight/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-revision15-preparation/** -text -whitespace
+plans/agent_ops/evidence/r3-m1-revision15-migration/** -text -whitespace
+
+plans/agent_ops/evidence/r3-m1-revision15-execution/** -text -whitespace
+
+plans/agent_ops/evidence/r3-native-decision-authentication-provenance/** -text -whitespace
+
+plans/agent_ops/evidence/r3-m1-revision16-preparation/** -text -whitespace
+
+plans/agent_ops/evidence/r3-m1-revision16-migration/** -text -whitespace
+
+plans/agent_ops/evidence/r3-m1-revision16-execution/** -text -whitespace
+
+plans/agent_ops/evidence/r3-m1-revision17-preparation/** -text -whitespace
+
+plans/agent_ops/evidence/r3-m1-revision17-preflight-failure/** -text -whitespace
+
+plans/agent_ops/evidence/r3-m1-revision17-recovery-preparation/** -text -whitespace
+
+plans/agent_ops/evidence/r3-m1-revision17-recovery-start-grant/** -text -whitespace
+
+plans/agent_ops/evidence/r3-m1-revision17-recovery-execution/** -text -whitespace
+plans/agent_ops/evidence/r3-dx43-local-real-configuration/** -text -whitespace
+plans/agent_ops/evidence/r3-svc20-configured-nexus-next-connect/** -text -whitespace
+plans/agent_ops/evidence/r3-sonnet-phase1-operator/** -text -whitespace
+plans/agent_ops/evidence/r3-sonnet-remote-review/** -text -whitespace
+plans/agent_ops/evidence/r3-sonnet-remote-transfer-unconfirmed/** -text -whitespace
+plans/agent_ops/evidence/r3-credential-stdin-consent-fix/** -text -whitespace
+plans/agent_ops/evidence/r3-sonnet-recovery-package-upgrades/** -text -whitespace
+plans/agent_ops/evidence/r3-sonnet-recovery-draft02/** -text -whitespace
+plans/agent_ops/evidence/r3-binding02-svc20-preparation-base06-timing/** -text -whitespace
+plans/agent_ops/evidence/r3-session-events-offline-preparation/** -text -whitespace
+plans/agent_ops/evidence/r3-post-svc20-paid-context-preparation/** -text -whitespace
+plans/agent_ops/evidence/r3-sonnet-authorized-rotation-execution/** -text -whitespace
+plans/agent_ops/evidence/r3-sonnet-probe-vault-drain-recovery/** -text -whitespace
+plans/agent_ops/evidence/r3-sonnet-authorized-force-restart/** -text -whitespace
+plans/agent_ops/evidence/r3-sonnet-done-configured-connector-next-connect/** -text -whitespace
+plans/agent_ops/evidence/r3-sonnet-useful01-observation-fault/** -text -whitespace
+plans/agent_ops/evidence/r3-sonnet-useful03-native-permission-refusal/** -text -whitespace
+
+plans/agent_ops/evidence/r3-home-overview-clarification/** -text -whitespace
+
+plans/agent_ops/evidence/r3-core-powershell-permission-source/** -text -whitespace
+
+plans/agent_ops/evidence/r3-core-powershell-consumer-integration/** -text -whitespace
+
+plans/agent_ops/evidence/r3-base06-stage-measurement-consolidation/** -text -whitespace
+
+plans/agent_ops/evidence/r3-sonnet-observer-timeout-current-scope/** -text -whitespace
+
+plans/agent_ops/evidence/r3-windows-current-history-supplement/** -text -whitespace
+
+plans/agent_ops/evidence/r3-connector-reconciliation-retirement-checkpoint/** -text -whitespace
+
+plans/agent_ops/evidence/r3-sonnet-successor03-offline-candidate/** -text -whitespace
+
+plans/agent_ops/evidence/r3-sonnet-corrected-package-observer-preparation/** -text -whitespace
+
+plans/agent_ops/evidence/r3-sonnet-authorized-current-force-stop/** -text -whitespace
+
+plans/agent_ops/evidence/r3-nexus-passive-status-stale-discovery/** -text -whitespace
+
+plans/agent_ops/evidence/r3-canonical-environment-upgrades/** -text -whitespace
+
+plans/agent_ops/evidence/r3-sonnet-denial05-native07-svc09/** -text -whitespace
+plans/agent_ops/evidence/r3-windows-automatic-event-preparation/** -text
+plans/agent_ops/evidence/r3-sonnet09-10-remote-useful-success/** -text
+plans/agent_ops/evidence/r3-user-discarded-windows-scenarios/** -text
+plans/home_evolution/source-plan.md -text -whitespace
+plans/home_evolution/evidence/** -text -whitespace
+# The human-preview manifest pins the exact validation-script bytes.
+tests/home_evolution/browser_human_preview.js -text
+# UI-R1 inputs and evidence retain their original byte hashes.
+NEXUS_UI_R1/** -text -whitespace
+NEXUS_QUICK_CONNECT_R1/** -text -whitespace
+# These fixture sources are pinned by UI-R1 qualification evidence.
+tests/ui_simplification/** -text
+# Keep the qualified Quick Connect regression fixture bytes stable across OSes.
+tests/quick_connect/** text eol=lf
+NEXUS_HOME_ESTADOS_R1/** -text -whitespace
+NEXUS_SESSOES_INTERATIVAS_R1/input/** -text -whitespace
+tests/home_states/** text eol=lf

@@ -6,6 +6,7 @@ import os
 import secrets
 import time
 from urllib.parse import urlsplit
+from pathlib import Path
 
 from nexus_connector_core import CoreError
 from nexus_connector_core.harness_config import harness_http_template
@@ -114,6 +115,18 @@ class EmbeddedToolsOwner:
             raise CoreError('WORKSPACE_UNAVAILABLE', 'mcp_client_configuration',
                             message='Configure the harness directory to include its global MCPs.')
         provider_home_http=not native and launch.record["provider_home"] is not None and (not launch.auth_refs or inherit_mcps)
+        if (adapter == 'claude_stream' and self.owner.deps.config.runtime_session_interaction_enabled
+                and launch.record['provider_home'] and not always_allow and not inherit_mcps
+                and not frame['payload'].get('mcp_preset')
+                and frame['payload'].get('harness_settings', {}).get('permission_mode') == 'plan'):
+            from nexus_connector_core.native.claude_terminal_profile import observe_claude_resume_profile
+            home_path = Path(launch.record['provider_home']['path'])
+            if (home_path / '.claude').is_dir():
+                home_path = home_path / '.claude'
+            if await asyncio.to_thread(observe_claude_resume_profile, str(home_path), launch.workspace_root):
+                # A new scoped HTTP credential does not require copying the
+                # Claude state directory. The reviewed profile denies tools.
+                provider_home_http = True
         process_http=not native and (provider_home_http or always_allow)
         audience="nexus-native-session" if native else "nexus-mcp-session"
         from ..application.execution_tools import NATIVE_ACTIONS
@@ -135,6 +148,21 @@ class EmbeddedToolsOwner:
         await asyncio.to_thread(persisted)
         await asyncio.to_thread(launch.check)
         deadline=start+cap["expires_in"]-.5
+        def current_transport_deadline():
+            self.owner.verify()
+            sent_at=time.monotonic()
+            current=service.describe_opening_transport(context=context,session_id=frame["session_id"],
+                binding_id=frame["binding_id"],capability_id=cap["capability_id"],
+                request_id="capmeta_"+secrets.token_hex(16),mcp_url=self.origin.rstrip("/")+"/mcp")
+            self.owner.verify()
+            if (current["scope"]!=cap["scope"] or current["capability_ref"]!=cap["capability_ref"]
+                    or current["audience"]!=cap["audience"] or current["actions"]!=cap["actions"]):
+                raise CoreError("PROFILE_DRIFT","local_tool_configuration")
+            return sent_at+current["expires_in"]-.5
+        if not native and deadline<=time.monotonic():
+            # Lease renewal may have extended this very capability while local
+            # preparation ran. Read its authority; never issue new material.
+            deadline=await asyncio.to_thread(current_transport_deadline)
         if deadline<=time.monotonic():
             raise CoreError("AUTH_EXPIRED","local_tools")
         home,template,native_factory=None,None,None
@@ -169,7 +197,8 @@ class EmbeddedToolsOwner:
                 home=await asyncio.to_thread(session_mcp_home,self.owner.deps.config.home_dir/"session-mcp",
                     frame=frame,configuration_digest=launch._snapshot,template=template)
         self.configurations[frame["session_id"]]=dict(cap=cap,deadline=deadline,home=home,template=template,
-            request_id=request_id,native_factory=native_factory,snapshot=launch._snapshot,process_http=process_http)
+            request_id=request_id,native_factory=native_factory,snapshot=launch._snapshot,process_http=process_http,
+            current_transport_deadline=None if native else current_transport_deadline)
 
     def decorate(self, launch):
         config=self.configurations.get(launch.scope["session_id"])

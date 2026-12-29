@@ -234,6 +234,23 @@
           "type": "string",
           "maxLength": 4096
         },
+        "capabilities": {
+          "type": "object",
+          "properties": {
+            "remote_setup": {
+              "type": "object",
+              "properties": {
+                "revision": { "const": 1 },
+                "draft_version": { "const": 1 },
+                "handoff_version": { "const": 1 }
+              },
+              "required": ["revision", "draft_version", "handoff_version"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["remote_setup"],
+          "additionalProperties": false
+        },
         "permissions": {
           "type": "array",
           "items": {
@@ -1307,6 +1324,16 @@
             "null"
           ],
           "description": "Portable version 2 connection preferences and finite execution limits included in the immutable approval diff. Validated by Core; no identity, credentials or destination paths."
+        },
+        "project_preset": {
+          "type": ["object", "null"],
+          "properties": {
+            "id": {"const": "project-generalist"},
+            "revision": {"type": "integer", "const": 1}
+          },
+          "required": ["id", "revision"],
+          "additionalProperties": false,
+          "description": "Optional project preset origin. Its native-decision policy effect joins the immutable operator review and canonical Finish; explicit Server policy is preserved."
         }
       },
       "required": [
@@ -2764,6 +2791,7 @@
           "type": "string",
           "enum": [
             "runtime.start",
+            "runtime.resume_saved",
             "turn.submit",
             "turn.steer",
             "turn.interrupt",
@@ -2795,6 +2823,11 @@
         "new_session": {
           "type": "boolean"
         },
+        "source_session_generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
         "text": {
           "type": "string",
           "maxLength": 65536
@@ -2808,6 +2841,17 @@
         "intent",
         "binding_id",
         "workspace_binding_id"
+      ],
+      "allOf": [
+        {
+          "if": { "properties": { "intent": { "const": "runtime.resume_saved" } } },
+          "then": {
+            "required": ["agent_id", "session_id", "source_session_generation"],
+            "properties": { "session_id": { "type": "string" } },
+            "not": { "anyOf": [{"required": ["new_session"]}, {"required": ["text"]}, {"required": ["target"]}] }
+          },
+          "else": { "not": { "required": ["source_session_generation"] } }
+        }
       ],
       "additionalProperties": false
     },
@@ -2869,6 +2913,17 @@
         },
         "dispatch_owner": {
           "const": "server"
+        },
+        "saved_resume": {
+          "type": "object",
+          "properties": {
+            "source_session_id": { "type": "string", "minLength": 1, "maxLength": 160 },
+            "source_session_generation": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+            "source_close_operation_id": { "type": "string", "minLength": 1, "maxLength": 160 },
+            "source_release_digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+          },
+          "required": ["source_session_id", "source_session_generation", "source_close_operation_id", "source_release_digest"],
+          "additionalProperties": false
         }
       },
       "required": [

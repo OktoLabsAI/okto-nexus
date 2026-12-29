@@ -24,6 +24,54 @@ def _digest(value: object) -> str:
     return "sha256:" + hashlib.sha256(canonical_json(value)).hexdigest()
 
 
+def _configuration_digest(agent, endpoints, profiles) -> str:
+    return _digest({
+        "metadata": agent["metadata"],
+        "capabilities": agent["capabilities"],
+        "endpoints": [
+            {key: row[key] for key in (
+                "endpoint_id", "workspace_id", "adapter_id", "protocol",
+                "contract_version", "profile_id", "priority",
+                "selection_group", "consumption", "response_policy",
+                "public_config", "revision")}
+            for row in endpoints
+        ],
+        "profiles": [
+            {key: row[key] for key in (
+                "profile_id", "adapter_id", "config", "secret_refs",
+                "inherit_ambient", "enabled", "revision")}
+            for row in profiles
+        ],
+    })
+
+
+def _endpoints(conn, agent_id: str) -> list[dict]:
+    return [dict(row) for row in conn.execute(
+        "SELECT * FROM agent_endpoints WHERE agent_id=? ORDER BY endpoint_id",
+        (agent_id,),
+    )]
+
+
+def _profiles(conn, agent_id: str) -> list[dict]:
+    return [dict(row) for row in conn.execute(
+        "SELECT DISTINCT p.* FROM runtime_profiles p JOIN agent_endpoints e "
+        "ON e.profile_id=p.profile_id WHERE e.agent_id=? ORDER BY p.profile_id",
+        (agent_id,),
+    )]
+
+
+def rebase_configuration_digest(conn, *, agent_id: str) -> None:
+    """Accept the current configuration without a new revision.
+
+    Only for an edit that changed nothing but descriptive metadata. The caller
+    proves that and holds the transaction of the edit.
+    """
+    agent = conn.execute("SELECT * FROM agents WHERE agent_id=?", (agent_id,)).fetchone()
+    digest = _configuration_digest(agent, _endpoints(conn, agent_id), _profiles(conn, agent_id))
+    conn.execute("UPDATE execution_agent_revisions SET configuration_digest=? WHERE agent_id=?",
+                 (digest, agent_id))
+
+
 def current_agent_revisions(factory: ConnectionFactory, *,
                             agent_id: str, uow=None,
                             require_active: bool = True, persist: bool = True) -> tuple[str, AgentExecutionRevisions, dict]:
@@ -54,15 +102,8 @@ def current_agent_revisions(factory: ConnectionFactory, *,
             "SELECT * FROM agent_connection_methods WHERE agent_id=? ORDER BY method",
             (agent_id,),
         )]
-        endpoints = [dict(row) for row in conn.execute(
-            "SELECT * FROM agent_endpoints WHERE agent_id=? ORDER BY endpoint_id",
-            (agent_id,),
-        )]
-        profiles = [dict(row) for row in conn.execute(
-            "SELECT DISTINCT p.* FROM runtime_profiles p JOIN agent_endpoints e "
-            "ON e.profile_id=p.profile_id WHERE e.agent_id=? ORDER BY p.profile_id",
-            (agent_id,),
-        )]
+        endpoints = _endpoints(conn, agent_id)
+        profiles = _profiles(conn, agent_id)
         auth_digest = _digest({
             "permissions": agent["permissions"],
             "comm_scope": agent["comm_scope"],
@@ -75,24 +116,7 @@ def current_agent_revisions(factory: ConnectionFactory, *,
                 for row in endpoints
             ],
         })
-        config_digest = _digest({
-            "metadata": agent["metadata"],
-            "capabilities": agent["capabilities"],
-            "endpoints": [
-                {key: row[key] for key in (
-                    "endpoint_id", "workspace_id", "adapter_id", "protocol",
-                    "contract_version", "profile_id", "priority",
-                    "selection_group", "consumption", "response_policy",
-                    "public_config", "revision")}
-                for row in endpoints
-            ],
-            "profiles": [
-                {key: row[key] for key in (
-                    "profile_id", "adapter_id", "config", "secret_refs",
-                    "inherit_ambient", "enabled", "revision")}
-                for row in profiles
-            ],
-        })
+        config_digest = _configuration_digest(agent, endpoints, profiles)
         credential_digest = _digest({"api_key_hash": agent["api_key_hash"]})
         old = conn.execute(
             "SELECT * FROM execution_agent_revisions WHERE server_id=? AND agent_id=?",

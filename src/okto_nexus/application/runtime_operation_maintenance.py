@@ -26,8 +26,8 @@ class RuntimeOperationMaintenanceService:
             if any(value is not None for value in (expected_state, expected_attempt_id, expected_owner_epoch, idempotency_key, reason, expected_handoff_id, expected_claim_epoch)) or acknowledge_duplicate_risk:
                 raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "Inspection does not accept mutation fields.", {})
             return self._inspect(context, operation_id=operation_id, after_operation_id=after_operation_id, limit=limit)
-        recover_work = action == "recover_handoff"
-        if (not isinstance(action, str) or action not in {"cancel_pending", "release_to_inbox", "abandon_command", "recover_handoff"} or after_operation_id is not None or limit != 50
+        recover_work, dismiss = action == "recover_handoff", action == "dismiss"
+        if (not isinstance(action, str) or action not in {"cancel_pending", "release_to_inbox", "abandon_command", "recover_handoff", "dismiss"} or after_operation_id is not None or limit != 50
                 or not isinstance(operation_id, str) or not 1 <= len(operation_id) <= 128 or not isinstance(expected_state, str)
                 or not isinstance(idempotency_key, str) or not 1 <= len(idempotency_key) <= 128
                 or not isinstance(reason, str) or not 1 <= len(reason) <= 512 or not reason.strip()
@@ -69,9 +69,11 @@ class RuntimeOperationMaintenanceService:
                 row = uow.connection.execute("SELECT * FROM runtime_commands WHERE operation_id=?", (operation_id,)).fetchone()
             if (not row or row["reconciliation_id"] or row["status"] != expected_state or
                     row["attempt_id"] != expected_attempt_id or row["owner_epoch"] != expected_owner_epoch
-                    or ((row["terminal_event_id"] or (table == 'delivery_outbox' and row['canonical_terminal_operation_id'])) and not recover_work)):
+                    or ((row["terminal_event_id"] or (table == 'delivery_outbox' and row['canonical_terminal_operation_id'])) and not (recover_work or dismiss))):
                 raise conflict("Operation changed, completed, or was already reconciled; refresh its snapshot.")
-            if table == 'delivery_outbox':
+            if dismiss and (table != "delivery_outbox" or row["status"] not in {"REJECTED", "FAILED_FINAL"} or acknowledge_duplicate_risk):
+                raise conflict("Only a rejected or failed delivery can be dismissed.")
+            if table == 'delivery_outbox' and not dismiss:
                 self._require_canonical_recovery(uow, operation_id, action)
             binding = uow.connection.execute("SELECT handoff_id,claim_epoch FROM runtime_handoff_bindings WHERE operation_id=?", (operation_id,)).fetchone()
             if binding and not recover_work:
@@ -107,6 +109,8 @@ class RuntimeOperationMaintenanceService:
             if pending:
                 if (row["status"] not in {"PENDING", "CLAIMED"} and not safe_wait) or acknowledge_duplicate_risk:
                     raise conflict("Cancellation requires an attempt before send-intent or a proven-safe retry wait.")
+            elif dismiss:
+                pass  # The attempt is final. Only its place in the lists changes.
             elif not_sent:
                 if acknowledge_duplicate_risk:
                     raise conflict("A proven pre-write rejection requires no duplicate-risk acknowledgement.")
@@ -123,30 +127,33 @@ class RuntimeOperationMaintenanceService:
                 if uow.connection.execute("SELECT 1 FROM runtime_open_requests WHERE endpoint_id=? AND status='RESERVED' LIMIT 1",
                                           (row["endpoint_id"],)).fetchone():
                     raise conflict("An endpoint start remains reserved.")
+            takeover = not (pending or not_sent or dismiss)
             rid = new_id("reconcile")
             response = {"reconciliation_id": rid, "operation_id": operation_id, "action": action,
                 "transport_state": "CANCELLED" if pending else row["status"], "previous_transport_state": row["status"],
                 "ack_level": row["ack_level"], "native_replayed": False, "result_invented": False,
-                "duplicate_risk_acknowledged": not pending and not not_sent, "inbox_released": table == "delivery_outbox" and not recover_work,
-                "endpoint_quarantined": not pending and not not_sent}
+                "duplicate_risk_acknowledged": takeover, "inbox_released": table == "delivery_outbox" and not recover_work and not dismiss,
+                "endpoint_quarantined": takeover}
             if recover_work:
                 response["handoff"] = self.handoffs.recover_runtime_claim(uow, context=context, operation=row,
                     handoff_id=expected_handoff_id, claim_epoch=expected_claim_epoch, reason=reason, reconciliation_id=rid)
             uow.connection.execute("INSERT INTO runtime_operation_reconciliations(reconciliation_id,operation_id,source_kind,actor_agent_id,"
                 "idempotency_key,request_hash,action,previous_state,attempt_id,owner_epoch,endpoint_id,duplicate_risk_acknowledged,reason,response,created_at) "
                 "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (rid, operation_id, table, actor, idempotency_key, digest,
-                "abandon_command" if recover_work else action, row["status"],
-                row["attempt_id"], row["owner_epoch"], row["endpoint_id"], int(not pending and not not_sent), reason, json.dumps(response, sort_keys=True), now))
+                "abandon_command" if recover_work or dismiss else action, row["status"],
+                row["attempt_id"], row["owner_epoch"], row["endpoint_id"], int(takeover), reason, json.dumps(response, sort_keys=True), now))
             if recover_work:
                 uow.connection.execute("UPDATE runtime_operation_reconciliations SET canonical_action='reopen_handoff',handoff_id=?,claim_epoch=? WHERE reconciliation_id=?",
                                        (expected_handoff_id, expected_claim_epoch, rid))
             uow.connection.execute(f"UPDATE {table} SET reconciliation_id=?,updated_at=?" +
                 (",status='CANCELLED',reason='operator_cancelled_before_send'" if pending else "") + " WHERE operation_id=?", (rid, now, operation_id))
-            if table == "delivery_outbox" and not recover_work:
+            if dismiss:
+                self.inbox.dismiss_failed_delivery(uow, operation_id=operation_id, at=now)
+            elif table == "delivery_outbox" and not recover_work:
                 self.inbox.release_runtime_reservation(uow, operation_id=operation_id)
                 if pending:
                     self.cancellations.cancel(uow, operation_id)
-            if not pending and not not_sent:
+            if takeover:
                 uow.connection.execute("UPDATE agent_endpoints SET health='quarantined',health_reason='operator_takeover',updated_at=? WHERE endpoint_id=?",
                                        (now, row["endpoint_id"]))
                 self.access.endpoints.invalidate_configuration(uow, endpoint_ids=[row["endpoint_id"]], now=now)
@@ -198,7 +205,7 @@ class RuntimeOperationMaintenanceService:
                 item = dict(row)
                 for field in ("admission_binding", "next_binding"):
                     item[field] = json.loads(item[field]) if item[field] else None
-                audit = uow.connection.execute("SELECT reconciliation_id,action,canonical_action,handoff_id,claim_epoch,previous_state,duplicate_risk_acknowledged,reason,created_at "
+                audit = uow.connection.execute("SELECT reconciliation_id,COALESCE(json_extract(response,'$.action'),action) AS action,canonical_action,handoff_id,claim_epoch,previous_state,duplicate_risk_acknowledged,reason,created_at "
                     "FROM runtime_operation_reconciliations WHERE reconciliation_id=?", (row["reconciliation_id"],)).fetchone()
                 item["reconciliation"] = dict(audit) if audit else None
                 binding = uow.connection.execute("SELECT handoff_id,claim_epoch FROM runtime_handoff_bindings WHERE operation_id=?",

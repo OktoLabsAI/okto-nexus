@@ -8,18 +8,22 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
 import secrets
-import time
 from typing import Mapping
 
 from nexus_connector_core import CoreError, R4_PREVIEW_REVISION, decode_r4_frame
+from nexus_connector_core.targeted_control_link import (
+    CLAUDE_OPERATION_INTERRUPT_CODEC, CLAUDE_OPERATION_STEER_CODEC, PI_RUN_CONTROL_CODEC,
+)
+from nexus_connector_core.turn_operation import PI_LITERAL_INPUT_REVISION
 from nexus_connector_core.protocol import canonical_json
 
 from ..adapters.outbound.sqlite.connection import ConnectionFactory
 from ..adapters.outbound.sqlite.execution_agent_revisions import current_agent_revisions
+from ..adapters.outbound.sqlite.execution_dispatch_ownership import record_saved_opening_reservation_release
 from ..errors import ErrorCode, OktoNexusError
-from ..domain.runtime_context import RuntimeRequestContext
 from .execution_binding_proposals import _agent_guard
-from .execution_leases import ExecutionChannel, require_execution_lane
+from .execution_leases import ExecutionChannel, require_applied_dispatch_lease, require_execution_lane
+from .execution_operator_authority import require_subject_dispatch_grant
 from .execution_semantics import (
     execution_intent_hash, execution_wire_intent, validate_execution_target,
 )
@@ -28,6 +32,12 @@ from .execution_semantics import (
 _CONTROL = frozenset({"turn.steer", "turn.interrupt", "runtime.close",
                       "approval.decide", "input.provide"})
 _REGULAR = frozenset({"runtime.open", "turn.submit"})
+_TARGETED_CONTROLS = {
+    ('claude_stream', 'turn.steer'): CLAUDE_OPERATION_STEER_CODEC,
+    ('claude_stream', 'turn.interrupt'): CLAUDE_OPERATION_INTERRUPT_CODEC,
+    ('pi_rpc', 'turn.steer'): PI_RUN_CONTROL_CODEC,
+    ('pi_rpc', 'turn.interrupt'): PI_RUN_CONTROL_CODEC,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +51,8 @@ class DispatchReservation:
     reserved_bytes: int
     owner_connection_id: str | None = None
     owner_connection_generation: int | None = None
+    session_input: bool = False
+    session_control: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +66,7 @@ class AuthorizedDispatch:
     grant_id: str
     scope: dict
     frame: dict = field(repr=False)
+    wire_extension: bytes | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +85,7 @@ class AuthorizedOpenBootstrap:
     grant_id: str
     scope: dict
     frame: dict
+    wire_extension: bytes | None = field(default=None, repr=False)
 
 
 def reserve_execution_dispatch(
@@ -232,6 +246,16 @@ def reserve_execution_dispatch(
                 + ("AND (" + pool_open + ") " if lane == 'opening' else
                    "AND NOT (" + pool_open + ") " if lane == 'regular' else "") +
                 "AND length(CAST(p.semantic_payload AS BLOB))<=? "
+                "AND (p.action<>'turn.submit' OR NOT EXISTS (SELECT 1 FROM session_interaction_pending_inputs i "
+                "WHERE i.server_id=p.server_id AND i.executor_id=p.executor_id AND i.session_id=p.session_id "
+                "AND i.operation_id IS NOT NULL AND ("
+                "(i.operation_id=p.operation_id AND (i.capacity_state IS NOT 'CONSUMED' OR EXISTS ("
+                "SELECT 1 FROM session_interaction_queues q WHERE q.server_id=i.server_id AND q.executor_id=i.executor_id "
+                "AND q.session_id=i.session_id AND q.paused_owner_generation IS NOT NULL))) OR "
+                "(i.operation_id<>p.operation_id AND (i.status IN ('DISPATCHING','DELIVERY_UNKNOWN') OR "
+                "(i.status='ACCEPTED_NATIVE' AND EXISTS (SELECT 1 FROM execution_operations earlier_input "
+                "WHERE earlier_input.server_id=i.server_id AND earlier_input.executor_id=i.executor_id "
+                "AND earlier_input.operation_id=i.operation_id AND earlier_input.admission_state<>'RESOLVED_TERMINAL'))))))) "
                 # Administrative turns have no domain-delivery mapping. They
                 # still share the native session with a delivery awaiting a
                 # proven-unsent retry. Its immutable failed attempt identifies
@@ -289,11 +313,16 @@ def reserve_execution_dispatch(
             if changed != 1:
                 raise OktoNexusError(ErrorCode.CONFLICT,
                                       "The dispatch row changed during reservation.", {})
+            linked_input = conn.execute("SELECT 1 FROM session_interaction_inputs WHERE server_id=? "
+                "AND executor_id=? AND operation_id=?", (server_id, executor_id, row["operation_id"])).fetchone()
+            linked_control = conn.execute("SELECT 1 FROM session_interaction_controls WHERE server_id=? "
+                "AND executor_id=? AND operation_id=?", (server_id, executor_id, row["operation_id"])).fetchone()
             return DispatchReservation(
                 server_id, executor_id, row["operation_id"], token,
                 row["attempt_no"] + 1, reservation_class, cost,
                 channel.connection_id if channel else None,
-                channel.connection_generation if channel else None)
+                channel.connection_generation if channel else None,
+                linked_input is not None, linked_control is not None)
     return None
 
 
@@ -304,6 +333,7 @@ def release_unsent_dispatch(factory: ConnectionFactory, *,
         raise OktoNexusError(ErrorCode.VALIDATION_ERROR,
                               "Invalid dispatch reservation.", {})
     with factory.unit_of_work() as uow:
+        record_saved_opening_reservation_release(uow.connection, reservation)
         changed = uow.connection.execute(
             "UPDATE execution_dispatch_outbox SET dispatch_state='PENDING',"
             "attempt_token=NULL,reservation_class=NULL,reserved_bytes=0,"
@@ -327,6 +357,10 @@ def begin_execution_send(
     remote_ready: bool, fresh_publications: Mapping, access,
     channel: ExecutionChannel | None = None,
     resolve_native_input=None,
+    resolve_session_input_human=None,
+    session_input_capability_revision=None,
+    session_interrupt_capability_revision=None,
+    session_steer_revisions=None,
 ) -> AuthorizedDispatch | AuthorizedOpenBootstrap:
     """Revalidate after queue wait, then fence the exact attempt as SENDING.
 
@@ -377,11 +411,26 @@ def begin_execution_send(
                     "ACCEPTED", "DISPATCH_PENDING"}):
             raise OktoNexusError(ErrorCode.CONFLICT,
                                   "The dispatch reservation changed.", {})
+        linked_input = conn.execute("SELECT * FROM session_interaction_inputs WHERE server_id=? AND executor_id=? "
+                                    "AND operation_id=?", key).fetchone()
+        promoted_input = linked_input is not None and row['action'] == 'turn.steer'
+        if linked_input is not None:
+            from ..adapters.outbound.sqlite.session_interaction_queue_controls import (
+                is_input_queue_paused,
+            )
+            from ..domain.execution.keys import SessionKey
+
+            if is_input_queue_paused(conn, SessionKey(*key[:2], linked_input['session_id'])):
+                if promoted_input:
+                    raise OktoNexusError(ErrorCode.CONFLICT, 'The session queue was paused before reorientation.', {})
+                raise OktoNexusError(ErrorCode.CONFLICT, 'The session input queue is paused.', {'transient': 'session_input_paused'})
+            if not promoted_input and linked_input['capacity_state'] != 'CONSUMED':
+                raise OktoNexusError(ErrorCode.CONFLICT, "Session input capacity is not confirmed.", {})
         from .execution_initial_turns import require_current_parent_readiness
         require_current_parent_readiness(conn, server_id=server_id,
             executor_id=reservation.executor_id, operation_id=reservation.operation_id)
         provenance = conn.execute(
-            "SELECT source_guard_digest,actor_guard_digest FROM execution_client_intents "
+            "SELECT source_guard_digest,actor_guard_digest,resolved_json FROM execution_client_intents "
             "WHERE server_id=? AND actor_agent_id=? AND operation_id=? "
             "AND intent_id GLOB ? AND session_selection<>\'reuse\'",
             (server_id, row["actor_agent_id"], reservation.operation_id,
@@ -572,21 +621,9 @@ def begin_execution_send(
         if bootstrap and session["lease_state"] != "NONE":
             raise OktoNexusError(ErrorCode.CONFLICT,
                                   "The initial lease requires reconciliation.", {})
-        if not bootstrap and (lease is None or lease["status"] not in
-                (('ACTIVE', 'REVOKED') if operator_containment else ('ACTIVE',)) or row["action"] not in
-                json.loads(lease["allowed_actions_json"]) or
-                lease["applied_at"] is None or lease["scope_json"] is None or
-                json.loads(lease["scope_json"]) != scope or
-                lease["connection_id"] != binding["owner_instance_id"] or
-                lease["connection_generation"] != binding["generation"] or
-                lease["authorization_revision"] != scope['authorization_revision'] or
-                lease["configuration_revision"] != scope['configuration_revision'] or
-                lease["credential_epoch"] != scope['credential_epoch'] or
-                lease["owner_generation"] != scope["session_owner_generation"] or
-                (not containment and datetime.fromisoformat(lease["valid_until_server"].replace(
-                    "Z", "+00:00")) <= authority_now)):
-            raise OktoNexusError(ErrorCode.CONFLICT,
-                                  "An applied dispatch lease is required.", {})
+        if not bootstrap:
+            require_applied_dispatch_lease(lease, scope=scope, owner=binding, action=row['action'],
+                now=authority_now, operator_containment=operator_containment, containment=containment)
         # Lease application does not spend or replace per-operation authority.
         # Revalidate the canonical grant and consume its budget in this same
         # transaction as the RESERVED -> SENDING transition. A lost send ACK
@@ -604,15 +641,37 @@ def begin_execution_send(
                 channel=ExecutionChannel(server_id, reservation.executor_id,
                     connection_id, connection_generation), now=authority_now,
                 operator_containment=operator_containment)
+        linked_control = conn.execute("SELECT * FROM session_interaction_controls WHERE server_id=? AND executor_id=? "
+                                      "AND operation_id=?", key).fetchone()
+        literal = semantic['payload'].get('literal') is True
+        if linked_input is not None and bool(linked_input['literal']) != literal:
+            raise OktoNexusError(ErrorCode.CONFLICT, 'The staged message and operation have different input intents.', {})
+        if literal:
+            if row['action'] != 'turn.submit' or binding['adapter_id'] != 'pi_rpc' or linked_input is None or promoted_input:
+                raise OktoNexusError(ErrorCode.CONFLICT, 'Literal input requires a queued message for the exact Pi session.', {})
+            if (binding['kind'] == 'remote' and (channel is None or
+                    PI_LITERAL_INPUT_REVISION not in channel.control_capabilities)):
+                raise OktoNexusError(ErrorCode.CONFLICT, 'The connected Pi owner does not support literal input.', {})
+        if promoted_input:
+            from .session_interaction_promotion import require_promoted_send_authority
+            require_promoted_send_authority(uow, factory=factory, access=access, linked=linked_input, control=linked_control,
+                scope=scope, semantic=semantic, resolve_human=resolve_session_input_human,
+                current_steer_revisions=session_steer_revisions)
+        elif linked_input is not None:
+            from .session_interaction_dispatch import require_input_send_authority
+            require_input_send_authority(uow, factory=factory, access=access, linked=linked_input, scope=scope,
+                lease=lease, intent_hash=row['intent_hash'], resolve_human=resolve_session_input_human,
+                current_capability_revision=session_input_capability_revision)
+        elif linked_control is not None:
+            from .session_interaction_controls import require_interrupt_send_authority
+            require_interrupt_send_authority(uow, access=access, control=linked_control, scope=scope,
+                semantic=semantic, resolve_human=resolve_session_input_human,
+                current_interrupt_revision=session_interrupt_capability_revision, adapter_id=binding['adapter_id'])
         # The operator initiates and remains audited; execution still consumes
         # the represented subject's separately issued canonical grant.
         actor = access.agents.get(uow, row['subject_agent_id'])
         if actor is None or not actor.is_active:
             raise OktoNexusError(ErrorCode.PERMISSION_DENIED, "The dispatch actor is unavailable.", {})
-        context = RuntimeRequestContext(
-            actor.agent_id, 'agent_key', credential_binding=actor.api_key_hash,
-            execution_grant_id=(connection_key["source_grant_id"] if connection_key else None)
-                if bootstrap else lease['grant_id'])
         if operator_containment:
             # Revoking productive authority must not prevent an authenticated
             # operator from stopping the exact already-leased session. Keep
@@ -626,13 +685,10 @@ def begin_execution_send(
                 from .execution_operator_authority import consume_recorded_delegation
                 consume_recorded_delegation(uow, actor=row['actor_agent_id'], subject=row['subject_agent_id'],
                     guard=provenance[0]['actor_guard_digest'], access=access)
-            grant = access.authorize(context, action=action, endpoint_id=binding['endpoint_id'],
-                             represented_agent_id=row['subject_agent_id'], workspace_id=row['workspace_id'],
-                             substrate=mode, consume=not bootstrap and not native_decision,
-                             check_budget=not native_decision, uow=uow)
-            if grant is None:
-                raise OktoNexusError(ErrorCode.PERMISSION_DENIED,
-                                      "A canonical execution grant is required for dispatch.", {})
+            source_grant = (connection_key['source_grant_id'] if connection_key else None) if bootstrap else lease['grant_id']
+            grant = require_subject_dispatch_grant(uow, access=access, subject=actor, grant_id=source_grant,
+                action=action, endpoint_id=binding['endpoint_id'], workspace_id=row['workspace_id'], mode=mode,
+                consume=not bootstrap and not native_decision, continuation=row['action'] if native_decision else None)
             grant_id = grant['grant_id']
         frame = {
             "protocol_major": 1, "contract_revision": R4_PREVIEW_REVISION,
@@ -647,6 +703,43 @@ def begin_execution_send(
                                   "The dispatch intent has a different scope.", {})
         try:
             frame = decode_r4_frame(canonical_json(frame))
+            wire_extension = None
+            if binding['kind'] == 'remote' and frame['action'] == 'runtime.open':
+                from .remote_saved_session import (
+                    REMOTE_SAVED_CONTEXTS, SAVED_RESUME_MARKERS, read_retired_remote_session,
+                )
+
+                saved = json.loads(provenance[0]['resolved_json']).get('saved_resume')
+                if (saved is not None or SAVED_RESUME_MARKERS.intersection(semantic)
+                        or any(reservation.operation_id.startswith(codec.operation_prefix)
+                               for codec in REMOTE_SAVED_CONTEXTS.values())):
+                    from .execution_saved_resume import require_saved_source_exclusive
+
+                    successor = conn.execute('SELECT saved_resume_json FROM execution_sessions WHERE server_id=? '
+                        'AND executor_id=? AND session_id=? AND open_operation_id=?',
+                        (server_id, reservation.executor_id, scope['session_id'], reservation.operation_id)).fetchone()
+                    if (saved is None or successor is None
+                            or json.loads(successor['saved_resume_json'] or 'null') != saved
+                            or 'connector_source' not in saved or channel is None):
+                        raise OktoNexusError(ErrorCode.CONFLICT, 'The connected owner cannot open the reviewed saved session.', {})
+                    current, retired_scope, _, codec = read_retired_remote_session(uow, scope,
+                        session_id=saved['source_session_id'], generation=saved['source_session_generation'],
+                        adapter_id=frame['payload']['adapter_id'])
+                    if (semantic.get(f'saved_{codec.name}_resume') is not True
+                            or not {codec.link_revision, codec.open_revision}.issubset(channel.control_capabilities)):
+                        raise OktoNexusError(ErrorCode.CONFLICT, 'The connected owner cannot open the reviewed saved session.', {})
+                    if current != saved:
+                        raise OktoNexusError(ErrorCode.CONFLICT, 'The saved session evidence changed.', {})
+                    require_saved_source_exclusive(conn, scope, saved, successor=scope['session_id'])
+                    wire_extension = codec.encode_open(frame, source_scope=retired_scope,
+                                                             source=saved['connector_source'])
+            if (binding['kind'] == 'remote' and linked_control is not None
+                    and row['action'] in ('turn.steer', 'turn.interrupt')
+                    and semantic['target']['kind'] == 'current_run'):
+                codec = _TARGETED_CONTROLS.get((binding['adapter_id'], row['action']))
+                if codec is None or channel is None or codec.revision not in channel.control_capabilities:
+                    raise OktoNexusError(ErrorCode.CONFLICT, 'The connected owner cannot target the reviewed run.', {})
+                wire_extension = codec.encode(frame, linked_control['target_ref'])
         except CoreError as exc:
             raise OktoNexusError(ErrorCode.VALIDATION_ERROR,
                                   "The dispatch operation is incompatible with the Core contract.", {}) from exc
@@ -665,13 +758,22 @@ def begin_execution_send(
         if changed != 1:
             raise OktoNexusError(ErrorCode.CONFLICT,
                                   "The dispatch attempt changed before send.", {})
+        if linked_input is not None:
+            marked = conn.execute("UPDATE session_interaction_inputs SET possible_effect=1,input_revision=input_revision+1 "
+                "WHERE server_id=? AND executor_id=? AND operation_id=? AND capacity_state IS ? "
+                "AND status='DISPATCHING' AND possible_effect=0 AND input_revision=?",
+                (*key, None if promoted_input else 'CONSUMED', linked_input['input_revision'])).rowcount
+            if marked != 1:
+                raise OktoNexusError(ErrorCode.CONFLICT, "The session input changed before send.", {})
+            conn.execute("UPDATE session_interaction_queues SET revision=revision+1 "
+                "WHERE server_id=? AND executor_id=? AND session_id=?", (*key[:2], linked_input['session_id']))
         from .one_shot_runtime import before_send
         before_send(conn, row)
         if bootstrap:
             return AuthorizedOpenBootstrap(
                 reservation, semantic, connection_generation, connection_id,
-                grant_id, scope, frame)
+                grant_id, scope, frame, wire_extension)
         return AuthorizedDispatch(
             reservation, semantic, lease["lease_id"],
             lease["lease_serial"], lease["connection_generation"],
-            lease["connection_id"], lease["grant_id"], scope, frame)
+            lease["connection_id"], lease["grant_id"], scope, frame, wire_extension)

@@ -205,6 +205,7 @@ class HandoffService:
         runtime_notifications: Any = None,
         runtime_schedule: Any = None,
         execution_claims: Any = None,
+        coordination_requests=None,
     ) -> None:
         self._cf = connection_factory
         self._handoffs = handoffs
@@ -245,6 +246,7 @@ class HandoffService:
         self._claim_trust_guard = claim_trust_guard
         self._workspaces = workspaces
         self._sessions, self._origins, self._capabilities = sessions, origins, capabilities
+        self._coordination_requests = coordination_requests
         # Blocking seam for the list_available long-poll: an injected Waiter
         # (deterministic in tests), or the store's own change waiter.
         self._waiter = (
@@ -300,9 +302,12 @@ class HandoffService:
         depends_on: Any = None,
         session_id: Any = None,
         session_secret: Any = None,
+        client_request_id: Any = None,
         _approved_execution: bool = False,
         _creator_binding: str | None = None,
         _source_session_key: str | None = None,
+        _coordination=None,
+        _coordination_decision_revision=None,
     ) -> dict[str, Any]:
         """Create an ``OPEN`` handoff and emit ``handoff.created`` atomically.
 
@@ -330,6 +335,10 @@ class HandoffService:
         invalid target/visibility, and ``CONTENT_TOO_LARGE`` for an oversized
         inline payload.
         """
+        from ..domain.coordination_requests import handoff_request_hash
+        from .coordination_requests import CoordinationCreation, require_internal
+        require_internal(_coordination, approved=_approved_execution, client_request_id=client_request_id,
+                         decision_revision=_coordination_decision_revision)
         if _source_session_key is not None and not _approved_execution:
             raise OktoNexusError(ErrorCode.PERMISSION_DENIED, 'Handoff provenance is internal to approval replay.', {})
         logical_workspace = workspace_id is not None
@@ -439,6 +448,8 @@ class HandoffService:
         now = self._clock.now_iso()
         handoff_id = new_id("hof")
         extras: dict[str, Any] = {}
+        coordination = None
+        coordination_response = None
 
         guardrail_fields: dict[str, Any] = {
             "payload": payload_text,
@@ -477,6 +488,20 @@ class HandoffService:
             permission_set_for(self._agents, uow, from_agent_id).require(
                 "handoffs", "create"
             )
+            if client_request_id is not None:
+                explicit_trace = (_coordination['explicit_trace_id'] if _coordination is not None else trace_id) if getattr(self._config, 'feature_trace', False) else None
+                coordination = CoordinationCreation(repo=self._coordination_requests, approvals=self._approvals,
+                    uow=uow, actor_id=from_agent_id, workspace_id=workspace_id, operation='handoff_create',
+                    client_request_id=client_request_id, authority_binding=creator_binding,
+                    explicit_trace_id=explicit_trace, metadata=_coordination, now=now,
+                    decision_revision=_coordination_decision_revision,
+                    request_hash=handoff_request_hash(target=normalized_target, visibility=normalized_visibility,
+                        payload=payload, trace_id=explicit_trace, acceptance_criteria=criteria_list,
+                        verify_by=verify_by_descriptor, depends_on=depends_list, session_id=session_id,
+                        source_session_key=origin.source_session_key))
+                recovered = coordination.replay()
+                if recovered is not None:
+                    return recovered
             # A project path may be used before any agent connection or message
             # registered its workspace. The notification and authorization rows
             # need that FK parent in this same transaction. Managed workspace
@@ -610,8 +635,13 @@ class HandoffService:
                         # failed while the approval sat pending refuses the
                         # re-execution instead of persisting a dead edge.
                         approval_kwargs["depends_on"] = depends_list
-                    return self._approvals.intercept(
+                    coordination_context = coordination.approval_context() if coordination is not None else None
+                    if coordination_context:
+                        approval_kwargs.update(client_request_id=client_request_id,
+                            _coordination=coordination_context, session_id=session_id)
+                    response = self._approvals.intercept(
                         uow,
+                        approval_id=coordination_context['approval_id'] if coordination_context else None,
                         workspace_id=workspace_id,
                         agent_id=from_agent_id,
                         action=ACTION_HANDOFF_CREATE,
@@ -619,6 +649,7 @@ class HandoffService:
                         kwargs=approval_kwargs,
                         trace_id=resolved_trace,
                     )
+                    return coordination.pending() if coordination is not None else response
             handoff = self._handoffs.create(
                 uow,
                 handoff_id=handoff_id,
@@ -707,6 +738,10 @@ class HandoffService:
                     extras["notified"] = [named]
             elif strategy == 'broadcast' or getattr(self._config, 'feature_harness_integrations', False):
                 self._notify_runtime_pool(uow, handoff=handoff, now=now, blocked=born_blocked)
+            if coordination is not None:
+                coordination_response = coordination.created(handoff.handoff_id)
+        if coordination_response is not None:
+            return coordination_response
         response = {
             "handoff_id": handoff.handoff_id,
             "workspace_id": handoff.workspace_id,
@@ -1313,6 +1348,11 @@ class HandoffService:
                 # (it is what a dynamic capability verifier needs to act), the
                 # delivered RESULT does not - the verifier inspects it via
                 # handoff_get. Feedback does not exist yet by construction.
+                from ..domain.home_delivery_semantics import delivery_reference
+                persisted = self._handoffs.read_outcome(uow, workspace_id=workspace_id,
+                    handoff_id=handoff_id) or {}
+                delivery_ref = delivery_reference(workspace_id, handoff_id,
+                    updated.claim_epoch, persisted.get("result"))
                 verify_by_descriptor = _loads_target(verification.get("verify_by"))
                 self._emit(
                     uow,
@@ -1324,6 +1364,9 @@ class HandoffService:
                         "workspace_id": updated.workspace_id,
                         "status": updated.status,
                         "claimed_by": updated.claimed_by,
+                        "claim_epoch": delivery_ref["claim_epoch"],
+                        "delivery_ref": delivery_ref,
+                        "delivery_revision": delivery_ref["delivery_revision"],
                         "verify_by": verify_by_descriptor,
                         "acceptance_criteria": _loads_target(
                             verification.get("acceptance_criteria")
@@ -1455,6 +1498,9 @@ class HandoffService:
             outcome = self._handoffs.read_outcome(
                 uow, workspace_id=workspace_id, handoff_id=handoff_id
             ) or {"result": None, "rejected_reason": None}
+            from ..domain.home_delivery_semantics import delivery_reference
+            delivery_ref = delivery_reference(workspace_id, handoff_id,
+                handoff.claim_epoch, outcome.get("result"))
             if verdict_value == VERDICT_PASS:
                 updated = self._handoffs.transition_verifying(
                     uow,
@@ -1475,6 +1521,10 @@ class HandoffService:
                     "workspace_id": updated.workspace_id,
                     "status": updated.status,
                     "verified_by": agent_id,
+                    "claim_epoch": delivery_ref["claim_epoch"],
+                    "delivery_ref": delivery_ref,
+                    "delivery_revision": delivery_ref["delivery_revision"],
+                    "verification_verdict": "pass",
                 }
                 if outcome.get("result") is not None:
                     event_payload["result"] = outcome["result"]
@@ -1521,6 +1571,12 @@ class HandoffService:
                     "status": updated.status,
                     "claimed_by": updated.claimed_by,
                     "lease_expires_at": updated.lease_expires_at,
+                    "claim_epoch": delivery_ref["claim_epoch"],
+                    "current_claim_epoch": updated.claim_epoch,
+                    "delivery_ref": delivery_ref,
+                    "delivery_revision": delivery_ref["delivery_revision"],
+                    "verification_verdict": "fail",
+                    "verified_by": agent_id,
                 }
                 if feedback_value is not None:
                     event_payload["feedback"] = feedback_value
@@ -1895,6 +1951,7 @@ class HandoffService:
         workspace_id: Any = None,
         handoff_id: Any,
         agent_id: Any,
+        passive: bool = False,
     ) -> dict[str, Any]:
         """Read ONE handoff by id - the creator's path to the outcome.
 
@@ -1910,17 +1967,25 @@ class HandoffService:
         Verification-first handoffs (I4) additionally expose
         ``acceptance_criteria``/``verify_by`` (decoded) and
         ``verification_feedback`` - each omitted when NULL.
+        ``passive=True`` keeps the same access rules and response, but reads
+        persisted state without lease expiry, notifications or presence writes.
         """
+        if type(passive) is not bool:
+            raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "passive must be a boolean.", {})
         logical_workspace = workspace_id is not None
         workspace_id = self._resolve_workspace(project_root, workspace_id)
         self._require_id("handoff_id", handoff_id)
         self._require_id("agent_id", agent_id)
         now = self._clock.now_iso()
 
-        with self._cf.unit_of_work() as uow:
+        with self._cf.unit_of_work(write=not passive) as uow:
             self._require_logical_workspace(uow, workspace_id, logical_workspace)
-            self._require_actor(uow, agent_id)
-            self._expire_old_leases(uow, workspace_id=workspace_id, now_iso=now)
+            actor_binding = self._require_actor(uow, agent_id)
+            if passive and actor_binding:
+                from .connection_policy import require_method
+                require_method(uow, agent_id, 'mcp')
+            if not passive:
+                self._expire_old_leases(uow, workspace_id=workspace_id, now_iso=now)
             handoff = self._load_in_workspace(uow, workspace_id, handoff_id)
             if agent_id not in (handoff.from_agent_id, handoff.claimed_by):
                 viewer = self._routing_agent(uow, agent_id, workspace_id)
@@ -1941,12 +2006,17 @@ class HandoffService:
             dep_rows = self._handoffs.read_dependencies(
                 uow, workspace_id=workspace_id, handoff_id=handoff_id
             )
-            self._touch_agent(uow, agent_id, now)
+            if not passive:
+                self._touch_agent(uow, agent_id, now)
             runtime_execution = self.runtime_work.binding(uow, handoff_id=handoff_id, claim_epoch=handoff.claim_epoch) if self.runtime_work else None
             managed_lease = self.runtime_work.owns_claim(uow, handoff_id=handoff_id) if self.runtime_work else False
             from ..domain.execution_principal import current_execution_principal
             principal = current_execution_principal.get()
-            watched = None
+            watched, previous = None, None
+            if handoff.status == STATUS_OPEN and handoff.claim_epoch and agent_id == handoff.from_agent_id:
+                from . import handoff_lease_watch as watch
+                previous = watch.previous_claim(uow.connection, workspace_id=workspace_id,
+                    handoff_id=handoff_id, creator=handoff.from_agent_id, created_at=handoff.created_at)
             if (handoff.status == STATUS_CLAIMED and _is_nonempty_str(handoff.claimed_by)
                     and agent_id in (handoff.from_agent_id, handoff.claimed_by) and handoff.lease_expires_at):
                 from . import handoff_lease_watch as watch
@@ -1984,6 +2054,8 @@ class HandoffService:
             response["payload"] = handoff.payload
         if watched is not None:
             response["last_progress_at"], response["claimant_session"] = watched
+        if previous is not None:
+            response["previous_claimed_by"], response["last_progress_at"] = previous
         # Verification contract exposure (I4/FR6): the three columns surface
         # top-level ONLY when non-NULL (the trace_id pattern) - a
         # non-verifiable handoff keeps its pre-I4 shape byte-identical.
@@ -2076,6 +2148,34 @@ class HandoffService:
                 "operation_id": operation["operation_id"], "reconciliation_id": reconciliation_id, "reason": reason})
         return {"handoff_id": handoff_id, "status": STATUS_OPEN, "previous_claim_epoch": claim_epoch,
                 "automatic_execution": False}
+
+    def release_session_claims(self, uow, *, server_id, executor_id, session_id, agent_id, reason, now) -> set[str]:
+        """Reopen the handoffs that only this stopped session could finish (#102).
+
+        A claim made inside a managed session is bound to that session. No later
+        session may use it, so it stayed blocked until the lease ended. The
+        caller proved that the process stopped. ``reopen_expired`` keeps a claim
+        whose managed delivery has an unknown outcome: that one needs a
+        reconciliation. The next claim gets a new ``claim_epoch``.
+        """
+        rows = uow.connection.execute(
+            "SELECT h.handoff_id,h.workspace_id FROM execution_tool_claims t "
+            "JOIN handoffs h ON h.handoff_id=t.handoff_id AND h.claim_epoch=t.claim_epoch "
+            "WHERE t.server_id=? AND t.executor_id=? AND t.session_id=? AND h.status=? AND h.claimed_by=? "
+            "ORDER BY h.created_at,h.handoff_id",
+            (server_id, executor_id, session_id, STATUS_CLAIMED, agent_id)).fetchall()
+        released = set()
+        for row in rows:
+            handoff = self._handoffs.reopen_expired(uow, workspace_id=row["workspace_id"],
+                handoff_id=row["handoff_id"], updated_at=now)
+            if handoff is None:
+                continue
+            released.add(handoff.handoff_id)
+            self._emit(uow, handoff=handoff, event_type=EVENT_RECOVERED, actor_agent_id=None,
+                payload={"handoff_id": handoff.handoff_id, "workspace_id": handoff.workspace_id,
+                    "status": handoff.status, "previous_claimed_by": agent_id, "claim_epoch": handoff.claim_epoch,
+                    "session_id": session_id, "reason": "claimant_contained", "containment_reason": reason})
+        return released
 
     def _expire_old_leases(
         self, uow: UnitOfWork, *, workspace_id: str, now_iso: str
@@ -2220,7 +2320,8 @@ class HandoffService:
                 "options": [
                     "Wait: the lease runs to " + row["lease_expires_at"] + ". The handoff then returns to the pool.",
                     f"Ask: send a message to {claimant} and ask for status.",
-                    "Stop: call handoff_cancel with this handoff_id.",
+                    f"Stop: ask {claimant} to call handoff_reject. handoff_cancel works only when the "
+                    "handoff is OPEN again.",
                 ],
             }
             if self._notify_inbox(uow, workspace_id=row["workspace_id"], recipient_agent_id=creator,
@@ -2284,7 +2385,7 @@ class HandoffService:
         another agent. Internal approval execution separately revalidates the
         captured creator binding and all canonical creation policies.
         """
-        from ..domain.execution_principal import current_execution_principal, current_execution_tool
+        from ..domain.execution_principal import current_execution_principal
         from .execution_tools import ExecutionToolConnectionFactory, denied, execution_actions
         principal = current_execution_principal.get()
         if principal is not None:

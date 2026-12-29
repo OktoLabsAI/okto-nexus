@@ -9,16 +9,22 @@ import time
 from nexus_connector_core import CoreError
 from nexus_connector_core.environment import child_environment
 
+from ..domain.delivery_failures import LAUNCH_CHANGED_STAGE
 from ..adapters.outbound.sqlite.execution_agent_revisions import current_agent_revisions
-from .execution_binding_proposals import _agent_guard
-from .execution_local_realizations import _digest, directory_identity
-from ..adapters.outbound.execution.core_inventory import resolve_local_installation_selection
+from .execution_binding_proposals import agent_authority_guard
+from .execution_local_realizations import _digest, directory_identity, same_directory
 from nexus_connector_core.discovery import selected_fingerprint
 
 
-def _refuse():
-    return CoreError("PROFILE_DRIFT", "local_configuration",
+def _refuse(stage="local_configuration"):
+    return CoreError("PROFILE_DRIFT", stage,
                      message="The approved local execution configuration changed.")
+
+
+def _changed_during_launch():
+    """The scope of this one launch is old. The approval itself is intact, so the
+    next launch can pass. ``delivery_failures`` does not call it a blocked agent."""
+    return _refuse(LAUNCH_CHANGED_STAGE)
 
 
 class ProviderSecretResolver:
@@ -53,6 +59,7 @@ class ApprovedLocalLaunch:
         self.workspace_root = self.record["root"]["path"]
         self.auth_refs = tuple(sorted(set(self.record["configuration"]["secret_bindings"].values())))
         self.tools = None
+        self.claude_resume_profile = None
 
     def _database(self):
         owner, scope = self.owner, self.scope
@@ -62,13 +69,13 @@ class ApprovedLocalLaunch:
         _, revisions, _ = current_agent_revisions(deps.connection_factory, agent_id=scope["agent_id"])
         if (revisions.authorization, revisions.configuration, revisions.credential_epoch) != tuple(
                 scope[k] for k in ("authorization_revision", "configuration_revision", "credential_epoch")):
-            raise _refuse()
+            raise _changed_during_launch()
         with deps.connection_factory.unit_of_work(write=False) as uow:
             if not owner.dispatcher.repo.owns(uow, owner_id=owner.dispatcher.owner_id,
                     epoch=owner.dispatcher.epoch, now=deps.clock.now_iso()):
-                raise _refuse()
+                raise _changed_during_launch()
             row = uow.connection.execute(
-                "SELECT l.local_record_json,r.configuration_digest,r.local_root_proof_digest,r.body_hash,"
+                "SELECT l.local_record_json,l.created_at AS realization_created_at,r.configuration_digest,r.local_root_proof_digest,r.body_hash,"
                 "r.local_consent_id,r.subject_agent_id,r.candidate_ref,r.inventory_revision,"
                 "p.revision AS profile_revision,p.launch_revision,ep.adapter_id,a.is_active "
                 "FROM execution_bindings b "
@@ -93,8 +100,9 @@ class ApprovedLocalLaunch:
                  scope["workspace_binding_id"], scope["workspace_id"], scope["agent_id"], scope["session_id"],
                  scope["session_owner_generation"], owner.dispatcher.owner_id, owner.generation)).fetchone()
             if row is None or not row["is_active"] or row["subject_agent_id"] != scope["agent_id"]:
-                raise _refuse()
-            guard = _agent_guard(uow.connection, scope["agent_id"])
+                raise _changed_during_launch()
+            # A label edit does not change what this launch may do (#101).
+            guard = agent_authority_guard(uow.connection, scope["agent_id"])
             return dict(row), guard
 
     def _read(self):
@@ -125,12 +133,12 @@ class ApprovedLocalLaunch:
             if (not same_installation_location(record['candidate'], asdict(candidate))
                     or selected_fingerprint(candidate) != candidate.fingerprint):
                 raise _refuse()
-            if directory_identity(record["root"]["path"]) != record["root"]:
-                raise _refuse()
-            if record["provider_home"] is not None and directory_identity(record["provider_home"]["path"]) != record["provider_home"]:
-                raise _refuse()
+            for approved in (record["root"], record["provider_home"]):
+                if approved is not None and not same_directory(approved, directory_identity(approved["path"]),
+                                                               approved_at=row["realization_created_at"]):
+                    raise _refuse()
             if self._database() != (row, guard):
-                raise _refuse()
+                raise _changed_during_launch()
             # Discovery is intentionally untrusted. The exact installation has
             # now passed current binding, operator consent, identity and drift
             # checks, so grant selection only to this scoped launch copy.
@@ -141,7 +149,32 @@ class ApprovedLocalLaunch:
     def check(self):
         snapshot, _, _ = self._read()
         if snapshot != self._snapshot:
+            raise _changed_during_launch()
+
+    async def fresh_claude_grant(self, prepared, session_id, context, environment):
+        from nexus_connector_core import ClaudeTerminalFreshGrant
+        from nexus_connector_core.native.claude_terminal_profile import observe_claude_resume_profile
+
+        profile = self.claude_resume_profile
+        if profile is None:
+            return None
+        fields = ('server_id', 'executor_id', 'binding_id', 'agent_id', 'workspace_id',
+                  'session_owner_generation', 'authorization_revision', 'configuration_revision')
+        if (session_id != self.scope['session_id']
+                or environment.get('CLAUDE_CONFIG_DIR') != profile['state_home']
+                or any(self.scope[name] != getattr(context, name) for name in fields)):
             raise _refuse()
+
+        def require_current():
+            self.check()
+            if observe_claude_resume_profile(profile['state_home'], prepared.cwd) != profile:
+                raise _refuse()
+
+        await asyncio.to_thread(require_current)
+        return ClaudeTerminalFreshGrant(profile['state_home'], session_id,
+            *(getattr(context, name) for name in fields), prepared.profile_fingerprint, prepared.root_fingerprint,
+            require_current, question_only=profile.get('question_only') is True,
+            read_approval=profile.get('read_approval') is True)
 
     async def environment(self, prepared):
         await asyncio.to_thread(self.check)
@@ -155,10 +188,13 @@ class ApprovedLocalLaunch:
         provider_home=home["path"] if home else None
         def tools_current():
             if self.tools is not None:
-                if time.monotonic()>=self.tools["deadline"]:
-                    raise CoreError("AUTH_EXPIRED","local_tool_configuration")
                 if self.tools["home"] is not None:
                     self.tools["home"].require_current()
+                refresh=self.tools.get("current_transport_deadline")
+                if refresh is not None:
+                    self.tools["deadline"]=refresh()
+                if time.monotonic()>=self.tools["deadline"]:
+                    raise CoreError("AUTH_EXPIRED","local_tool_configuration")
         if self.tools is not None:
             config=self.tools
             base=self.resolver
@@ -177,6 +213,22 @@ class ApprovedLocalLaunch:
             secret_bindings=self.record["configuration"]["secret_bindings"],
             provider_home=provider_home, trusted_home=provider_home is not None,http_templates=templates,
             process_http=bool(self.tools and self.tools.get("process_http")))
-        await asyncio.to_thread(tools_current)
         await asyncio.to_thread(self.check)
+        await asyncio.to_thread(tools_current)
+        if prepared.intent.adapter_id == 'claude_stream' and self.owner.deps.config.runtime_session_interaction_enabled:
+            from nexus_connector_core.native.claude_terminal_profile import capture_claude_resume_profile
+            self.claude_resume_profile = await asyncio.to_thread(capture_claude_resume_profile, prepared, value)
+            question_only = bool(self.claude_resume_profile and self.claude_resume_profile.get('question_only'))
+            read_approval = bool(self.claude_resume_profile and self.claude_resume_profile.get('read_approval'))
+            if question_only or read_approval:
+                if not self.owner.deps.config.feature_hitl:
+                    raise CoreError('CAPABILITY_UNSUPPORTED', 'native_approval_launch', retry_safe=True)
+                from nexus_connector_core.environment import ProcessHTTPEnvironment
+                if isinstance(value, ProcessHTTPEnvironment):
+                    value = ProcessHTTPEnvironment(value, value.http_templates, value.disabled_mcp_names,
+                        value.preset_entries, value.preset_strict, claude_question_only=question_only,
+                        claude_read_approval=read_approval)
+                else:
+                    value = ProcessHTTPEnvironment(value, (), claude_question_only=question_only,
+                                                   claude_read_approval=read_approval)
         return value

@@ -125,7 +125,7 @@ add_resource(
     slug="tool-docs/messages",
     name="Tool docs - messages & channels",
     description="Full reference for message_create / channel_create / channel_list and the migrated message_get/list/wait shims.",
-    version="6",
+    version="8",
     body="""\
 # message_create
 Select either ``project_root`` or ``workspace_id``. An explicit ``workspace_id``
@@ -162,6 +162,41 @@ Set ``no_reply=true`` on a final message (for example an acknowledgement). The
 message reaches the recipient inbox, but the hub starts no runtime turn for it,
 so no reply is expected. The default is false.
 
+# Durable creation and recovery (message_create and handoff_create)
+Optionally persist a unique ``client_request_id`` before transmission, then pass
+it to create. IDs are 1..128 ASCII letters/digits/dot/colon/underscore/hyphen,
+starting with a letter or digit. The key is Server installation + authenticated
+actor + workspace + operation + ID. The normalized target, content and explicit
+context must remain identical: a changed request conflicts. Authentication and
+current permissions still apply. No ID preserves the original response shape.
+
+With an ID, create returns metadata only: ``status``, ``workspace_id``,
+``request_receipt``, ``reused`` and the original ``message_id``/``handoff_id`` or
+``approval_id``. ``status=created`` proves canonical creation, not delivery,
+execution or handoff completion. Use message_status or handoff_get for those
+facts. Pending approval retries reuse the same approval; approval execution
+preserves original authority and request identity. Internal approval fields are
+never public parameters. Credentials are not stored in the request receipt.
+
+After a lost response, call ``coordination_request_get(workspace_id, operation,
+client_request_id)`` with the same authenticated actor. It reads references only,
+without heartbeat or work. A managed session needs this explicit tool action in
+its capability and must use its bound workspace. Reads never grant new authority.
+References distinguish created, pending_approval, approved_awaiting_execution,
+rejected, approval_archived, approval_removed, resource_removed and expired.
+
+The guaranteed window is 30 days from the original receipt, never extended by
+retry or approval. Resource deletion leaves a reference/tombstone within it.
+After expiry, refuse automatic replay and request human review. Expired receipts
+are pruned: NOT_FOUND does not prove that an old request never committed. Never
+automatically generate a fresh ID after a timeout. Check nexus_info's
+``coordination_requests`` capability first; older Servers cannot promise this
+recovery contract. This is not exactly-once execution of external effects.
+``coordination_requests.observed_at`` is an informative snapshot of the Server's
+UTC clock. It lets a client retain a conservative deadline before transmission
+and detect clock regression on recovery. Reading it never extends the original
+receipt's expires_at or authorizes replay after its retention window.
+
 # channel_create
 Create a channel by name (idempotent). Channels are organizational LABELS, not
 ACLs: any agent in the workspace may read/post to any channel; the channel does
@@ -189,7 +224,7 @@ add_resource(
     slug="tool-docs/inbox",
     name="Tool docs - inbox",
     description="Full reference for the per-recipient inbox tools (pull/ack/extend/peek/count/history/message_status).",
-    version="4",
+    version="5",
     body=f"""\
 The inbox is GLOBAL (keyed by agent_id): a direct message reaches you regardless
 of which workspace it was sent in. At-least-once: pulled messages are leased; if
@@ -249,6 +284,32 @@ seems silent. A session sees only messages it sent: any other id returns
 NOT_FOUND. A result publication also returns ``relay_state`` and
 ``relay_reason``.
 
+``include_replies=true`` requires the authenticated sender and an original
+direct target. It adds ``replies`` (at most 50) and ``replies_truncated``.
+Each reply is metadata only: message_id, parent_message_id, workspace_id,
+from_agent_id, target, created_at, delivery_status, read_at, authority_kind,
+runtime_outcome. The parent, workspace, peer, direct return target and canonical
+delivery must all match, across every lane including messages already read by
+another session. No pull, ack, heartbeat or presence update occurs. Authentication
+is fresh and scope/method authority is checked in the read transaction.
+
+``authority_kind=coordination_request`` means a retained created receipt binds
+the reply resource, actor and workspace. Ask the peer to reply with its own
+client_request_id. ``runtime_result`` means a published canonical result binds
+the reply to the original directed execution; runtime_outcome is completed,
+failed or interrupted. Only completed qualifies as a successful exchange.
+``unconfirmed`` means retained provenance is insufficient; it does not prove
+the peer replied. runtime_outcome is null for non-runtime replies. Successful
+confirmed evidence sorts first, then other runtime outcomes, then unconfirmed
+rows. Body text and trace_id are never proof. Absence after retention/pruning
+does not prove that no reply was ever created. This observation proves a
+directed exchange, not handoff completion: use passive handoff_get for that.
+
+Check nexus_info.coordination_cooperation revision 1 with direct_replies and
+authority_provenance before creating optional smoke work. Servers without
+this capability cannot supply this proof; discovery itself sends no work.
+Omitted/false include_replies preserves the previous delivery-status contract.
+
 # profile parameter (inbox_pull/peek/history; also event_get/event_wait)
 One of: default (all fields minus dead ones), summary (minimal + follow_up -
 trims per-call tokens), full (raw).""",
@@ -258,7 +319,7 @@ add_resource(
     slug="tool-docs/events",
     name="Tool docs - event log",
     description="Full reference for event_get / event_cursor / event_wait (streams, filters, cursors, the long-poll).",
-    version="2",
+    version="3",
     body="""\
 Events are OBSERVABILITY (audit/monitoring of message.created, handoff.*,
 session.* events); they are NOT how you receive messages addressed to you - that
@@ -267,6 +328,14 @@ sender-only receipts message.delivered/message.read and artifact.created are on
 ``workspace``. filters (equality, AND-combined) allow keys: type and agent_id
 (event columns) plus task_id, handoff_id and trace_id (payload-level).
 Visibility is per-event: you only see events you may see.
+
+All three reads accept exactly one project_root or workspace_id. Use the logical
+workspace_id for remote workspaces; managed sessions keep their bound actor and
+workspace. ``passive=true`` reads without updating agent presence or any session
+heartbeat. It never relaxes authentication, current events.read permission or
+visibility. Omitted/false keeps the existing presence behavior. The boolean is
+strict. Authentication and permissions are rechecked for each page and after a
+long-poll timeout. nexus_info.coordination_observation advertises this support.
 
 # event_get
 Read a cursor-paginated page (non-blocking). cursor = the last event_id you
@@ -293,7 +362,7 @@ add_resource(
     slug="tool-docs/handoff",
     name="Tool docs - handoff",
     description="Full reference for the handoff lifecycle (create/list_available/claim/complete/verify/reject/cancel/get), including the opt-in VERIFYING cycle and DAG dependencies.",
-    version="5",
+    version="7",
     body="""\
 All handoff operations accept exactly one project_root or existing workspace_id.
 Use workspace_id for a logical or remote workspace without a Server-local path.
@@ -301,6 +370,15 @@ A workspace created in the dashboard has an ID that starts with wsr_. A project_
 path does not resolve to that ID. Always pass workspace_id (wsr_...) for such a workspace.
 Managed sessions must use their bound workspace; the selector does not change
 actor, claim, visibility, approval or execution-grant authorization.
+
+handoff_create optionally accepts ``client_request_id`` for 30-day deduplication
+of the same normalized request, including pending approval. With an ID its
+response is metadata references with status=created/pending_approval, not the
+handoff's live lifecycle status. Recover a lost response using the same ID with
+coordination_request_get; follow the returned handoff_id with handoff_get.
+Persist the ID before sending, preserve verified session context, and refuse
+automatic replay outside the original window. Full response/expiry contract:
+okto-nexus://reference/tool-docs/messages, "Durable creation and recovery".
 
 Handoffs are the CANONICAL mechanism for inter-agent task delegation. Every
 request that expects another agent to execute work or produce a deliverable
@@ -438,7 +516,21 @@ pool target that matched zero agents). Only OPEN handoffs cancel.
 Read one handoff by id: status, claimant, result/rejected_reason; ``payload``
 is included only when the reader is the claimant. THIS is the creator's path to
 the outcome after handoff_create (do not scan events).
-An expired claim lease reads as OPEN again. Verification-first handoffs also
+By default an expired claim lease reads as OPEN again. ``passive=true`` instead
+reads stored state in a read-only transaction: no lease expiry, notifications,
+agent presence update or session heartbeat. An elapsed lease can therefore still
+have status CLAIMED; the observer does not reopen work. Access and payload
+visibility are unchanged. ``passive`` accepts only a boolean.
+
+For a passive wait, check nexus_info.coordination_observation, obtain event_cursor
+for stream=handoff BEFORE handoff_get, then use event_wait with a handoff_id filter.
+Reread handoff_get after every event page or timeout: a creator can read an outcome
+whose event is invisible to them. COMPLETED is success; VERIFYING is still pending;
+REJECTED and CANCELLED are terminal without success. Timeout or interruption stops
+only observation, never the work. Unsupported Servers must not fall back silently
+to a read that expires leases or updates presence.
+
+Verification-first handoffs also
 expose ``acceptance_criteria``/``verify_by`` (decoded) and
 ``verification_feedback`` - each omitted when NULL. Dependent handoffs expose
 ``depends_on`` plus the LIVE ``dependencies`` aggregate {total, satisfied,
@@ -450,7 +542,7 @@ add_resource(
     slug="tool-docs/identity",
     name="Tool docs - identity & sessions",
     description="Full reference for workspace/agent/session tools (resolve, whoami, register, list, get, capability_list, session open/heartbeat/close, workspace_list).",
-    version="31",
+    version="32",
     body="""\
 # Current R4 execution
 An Agent is the authenticated identity. An executor owns provider installations
@@ -707,6 +799,9 @@ different body conflicts. No mutation starts a native request:
   Generic rejection or ACK NONE alone never establishes this pre-write proof.
 - abandon_command: explicitly close administrative tracking of an uncertain
   command, with the same risk acknowledgement; it creates no inbox delivery.
+- dismiss: close a REJECTED or FAILED_FINAL conversation delivery that the
+  operator gave up on. Marks its inbox delivery read; keeps the transport state,
+  starts nothing and quarantines nothing. To repeat the work, send a new message.
 - recover_handoff: requires expected_handoff_id, expected_claim_epoch and explicit
   duplicate-risk acknowledgement. Reopens the exact CLAIMED handoff through its
   canonical service; does not release the work payload as conversation. Audit

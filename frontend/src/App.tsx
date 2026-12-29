@@ -4,34 +4,20 @@
 // class strategy. Every surface beyond the gate talks exclusively to
 // /api/v1 (br_4eeb72b0).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  Activity,
-  Bot,
-  Brain,
   ChartColumn,
-  CheckSquare,
   ChevronDown,
   Compass,
-  Files,
-  FolderOpen,
   HelpCircle,
   Info,
-  KanbanSquare,
   Lock,
   Menu,
-  MessageSquare,
-  MessagesSquare,
   Moon,
   PanelLeft,
   RotateCw,
   Settings,
-  Shield,
-  ShieldAlert,
   Sun,
-  Tags,
-  Users,
-  Waypoints,
   X,
 } from "lucide-react";
 import { AboutModal } from "./components/AboutModal";
@@ -43,6 +29,12 @@ import {
   isMetricsPromptDismissed,
 } from "./components/metricsConsentStorage";
 import { OnboardingModal } from "./components/onboarding/OnboardingModal";
+import {ProjectConnectFlow} from './components/onboarding/ProjectConnectFlow';
+import {AgentActionModal} from './components/AgentActionModal';
+import {HomeInspection} from './components/home/HomeInspection';
+import {clearExactRuntimeRequests} from './components/home/exactRuntimeOperations';
+import type {HomeTarget} from './homeTypes';
+import { shouldOfferIntroduction } from './components/onboarding/onboardingStorage';
 import {
   isCompleted as onboardingDone,
   reset as resetOnboarding,
@@ -65,6 +57,10 @@ import {
 } from "./operatorUnread";
 import { useTheme } from "./hooks/useTheme";
 import { GraphView } from "./views/GraphView";
+import { HomeView } from "./views/HomeView";
+import {clearHomeContinuationRequests} from "./components/home/continuation";
+import {OperationalHome} from "./components/home/OperationalHome";
+import type {HomeAttentionReturn} from "./homeEntryInspection";
 import { AgentsView } from "./views/AgentsView";
 import { MessagesView } from "./views/MessagesView";
 import { HandoffsView } from "./views/HandoffsView";
@@ -81,46 +77,29 @@ import { ApprovalsView } from "./views/ApprovalsView";
 import { RuntimesView } from "./views/RuntimesView";
 import { ExecutionLogView } from "./views/ExecutionLogView";
 import { SettingsView } from "./views/SettingsView";
+import { AttentionView } from './views/AttentionView';
+import { AttentionInspection } from './components/AttentionInspection';
+import { useAttention } from './hooks/useAttention';
+import type { AttentionAction, AttentionOccurrence } from './attentionTypes';
 import {
   WorkspaceNamesProvider,
   workspaceDisplayName,
 } from "./components/WorkspaceNames";
 import type { WorkspaceListItem } from "./api";
+import {getNavigationBreadcrumb, getNavigationEntry, type ViewId} from './navigationRegistry';
+import {AdvancedView} from './views/AdvancedView';
+import {useScopedAttentionSummary} from './hooks/useScopedAttentionSummary';
+import {NavigationSidebar} from './components/NavigationSidebar';
+import {GlobalAttentionButton} from './components/GlobalAttentionButton';
+import {OperatorSignIn} from './components/OperatorSignIn';
+import {clearConversationDrafts} from './components/SessionConversation';
 
-const VIEWS = [
-  { name: "Graph", icon: Waypoints },
-  { name: "Messages", icon: MessagesSquare },
-  { name: "Handoffs", icon: KanbanSquare },
-  { name: "Meta-harness", icon: Bot },
-  { name: "Events", icon: Activity },
-  { name: "Artifacts", icon: Files },
-  // Experimental: listed only when feature_memory is enabled in the effective
-  // server config. MCP memory_* tool exposure is gated at server bootstrap too.
-  { name: "Memory", icon: Brain },
-  { name: "Workspaces", icon: FolderOpen },
-  { name: "Agents", icon: Users },
-  { name: "Registry", icon: Tags },
-  // The named, versioned policy catalog (spec 80624c1a): a policy is STAGED
-  // until an agent binds it; enforcement is always-on and binding-driven (the
-  // feature_governance flag is gone).
-  { name: "Policies", icon: Shield },
-  { name: "Guardrails", icon: ShieldAlert },
-  // The named, versioned communication-style catalog (spec 6f961722): the
-  // reusable half of the 4th per-agent axis — a style tells an agent HOW to
-  // communicate and surfaces SELF-ONLY on its whoami once bound.
-  { name: "Communication", icon: MessageSquare },
-  // Always listed too (spec 2948b2a2 BR6: pending items stay decidable with
-  // feature_hitl OFF); only the BADGE is gated — by the data, never the flag.
-  { name: "Approvals", icon: CheckSquare },
-  { name: "Runtimes", icon: Bot },
-  { name: "Execution log", icon: Activity },
-  { name: "Settings", icon: Settings },
-] as const;
-type View = (typeof VIEWS)[number]["name"];
+type View = ViewId;
 
 export default function App() {
   const [status, setStatus] = useState<import("./api").OperatorStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const homeAttentionReturn = useRef<HomeAttentionReturn | null>(null);
   const refreshAuth = useCallback(() => {
     return api.operatorStatus().then(value => { setStatus(value); setError(null); })
       .catch(exc => setError((exc as Error).message));
@@ -128,14 +107,25 @@ export default function App() {
   useEffect(() => {
     sessionStorage.removeItem("okto_nexus_operator_key");
     void refreshAuth();
-    const expired = () => { void refreshAuth(); };
+    const expired = () => {homeAttentionReturn.current=null;clearHomeContinuationRequests(sessionStorage);clearExactRuntimeRequests(sessionStorage);clearConversationDrafts();void refreshAuth();};
+    const signedIn = () => {clearConversationDrafts();void refreshAuth();};
     window.addEventListener("nexus-auth-expired", expired);
-    return () => window.removeEventListener("nexus-auth-expired", expired);
+    window.addEventListener("nexus-operator-login", signedIn);
+    return () => {
+      window.removeEventListener("nexus-auth-expired", expired);
+      window.removeEventListener("nexus-operator-login", signedIn);
+    };
   }, [refreshAuth]);
   if (error) return <div role="alert" className="p-6">{error}<button className="btn btn-secondary ml-3" onClick={() => void refreshAuth()}>Retry</button></div>;
   if (!status) return <div className="p-6">Connecting…</div>;
   if (!status.authenticated) return <OperatorGate configured={status.configured} onUnlock={() => void refreshAuth()} />;
-  return <Dashboard localOpen={status.local} onLock={() => {
+  return <Dashboard key={status.username || "local-operator"} identityKey={JSON.stringify([status.local, status.username])}
+    homeAttentionReturn={homeAttentionReturn} localOpen={status.local} signedIn={!!status.username} onLock={() => {
+    homeAttentionReturn.current=null;
+    clearHomeContinuationRequests(sessionStorage);
+    clearExactRuntimeRequests(sessionStorage);
+    clearConversationDrafts();
+    window.dispatchEvent(new Event('nexus-operator-logout'));
     void api.operatorLogout().then(refreshAuth).catch(exc => setError((exc as Error).message));
   }} />;
 }
@@ -162,41 +152,60 @@ function BrandMark({ className = "h-7 w-auto" }: { className?: string }) {
 }
 
 function OperatorGate({configured, onUnlock}: {configured: boolean; onUnlock: () => void}) {
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   return <div className="h-screen grid place-items-center">
-    <form className="panel p-6 w-full max-w-[420px] space-y-4" onSubmit={async event => {
-      event.preventDefault(); setBusy(true); setError(null);
-      try { await api.operatorLogin(username.trim(), password); setPassword(""); onUnlock(); }
-      catch (exc) { setError((exc as Error).message); }
-      finally { setBusy(false); }
-    }}>
+    <section className="panel p-6 w-full max-w-[420px] space-y-4">
       <BrandMark className="h-9 w-auto mb-2" />
       <h1 className="font-semibold">Operator sign-in</h1>
-      {configured ? <>
-        <label className="block text-sm">Username<input autoFocus autoComplete="username" required value={username} onChange={e => setUsername(e.target.value)} className="w-full border rounded-lg p-2 mt-1 bg-transparent" /></label>
-        <label className="block text-sm">Password<input type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} className="w-full border rounded-lg p-2 mt-1 bg-transparent" /></label>
-        {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
-        <button className="btn btn-primary w-full justify-center" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
-      </> : <p className="text-sm text-surface-500">Remote operator access is not configured. On the Nexus server, open the dashboard at localhost and go to Settings → Operator access.</p>}
-    </form>
+      <OperatorSignIn configured={configured} autoFocus onUnlock={onUnlock}/>
+    </section>
   </div>;
+}
+
+export function restoreClosedNavigationFocus(navigation:HTMLElement|null, trigger:HTMLButtonElement|null, active:Element|null):boolean {
+  if(!navigation||!trigger||!active||!navigation.contains(active)||active.closest('dialog[open], [role="dialog"]'))return false;
+  trigger.focus({preventScroll:true});
+  return true;
 }
 
 function Dashboard({
   onLock,
   localOpen,
+  signedIn,
+  identityKey,
+  homeAttentionReturn,
 }: {
   onLock: () => void;
   localOpen: boolean;
+  signedIn: boolean;
+  identityKey: string;
+  homeAttentionReturn: {current: HomeAttentionReturn | null};
 }) {
   const { theme, toggle } = useTheme();
-  const [view, setViewState] = useState<View>("Graph");
+  const [view, setViewState] = useState<View>("Home");
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 767px)').matches);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const navigationToggleRef=useRef<HTMLButtonElement>(null);
+  const navigationPanelRef=useRef<HTMLElement>(null);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 767px)');
+    const resize = () => { setNarrow(media.matches); setMobileMenuOpen(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setMobileMenuOpen(false); };
+    media.addEventListener('change', resize);
+    window.addEventListener('keydown', escape);
+    return () => { media.removeEventListener('change', resize); window.removeEventListener('keydown', escape); };
+  }, []);
+  const homeLeaveGuard = useRef<(() => boolean) | null>(null);
+  const registerHomeLeaveGuard = useCallback((guard: (() => boolean) | null) => {homeLeaveGuard.current = guard;}, []);
+  const mayLeavePanel = useCallback(() => {
+    if (homeLeaveGuard.current && !homeLeaveGuard.current()) return false;
+    const attentionDialog = document.querySelector<HTMLDialogElement>('[data-testid="attention-inspection"], [data-testid="project-connect-detail"], [data-testid="connection-context-detail"]');
+    if (attentionDialog) {attentionDialog.dispatchEvent(new Event('cancel', {cancelable:true}));return false;}
+    return true;
+  }, []);
+  const [latestHomeEvent, setLatestHomeEvent] = useState<NexusEvent | null>(null);
   const settingsPending = useRef(false);
   const onSettingsPending = useCallback((pending: boolean) => {settingsPending.current = pending;}, []);
-  const mayLeaveSettings = () => !settingsPending.current || window.confirm('Discard unsaved settings and leave this page?');
+  const mayLeaveSettings = () => mayLeavePanel() && (!settingsPending.current || window.confirm('Discard unsaved settings and leave this page?'));
   const viewRef = useRef<View>(view);
   viewRef.current = view;
   // Operator notifications (#78). visitBaseline is the "seen" marker from
@@ -204,18 +213,25 @@ function Dashboard({
   // for the "new since your last visit" divider.
   const [visitBaseline, setVisitBaseline] = useState<string | null>(null);
   const setView = useCallback((next: View) => {
+    if (!mayLeavePanel()) return;
     if (!settingsPending.current || window.confirm('Discard unsaved settings and leave this page?')) {
       settingsPending.current = false;
       if (OPERATOR_VIEWS.includes(next) && !OPERATOR_VIEWS.includes(viewRef.current)) {
         setVisitBaseline(readSeenMarker());
       }
       setViewState(next);
+      setMobileMenuOpen(false);
     }
   }, []);
   const [info, setInfo] = useState<NexusInfo | null>(null);
+  const homeEnabled = info?.features?.feature_home !== false;
   const [sidebarOpen, setSidebarOpen] = useState(
     () => localStorage.getItem("okto-nexus-sidebar") !== "closed",
   );
+  const navigationOpen = narrow ? mobileMenuOpen : sidebarOpen;
+  useLayoutEffect(()=>{
+    if(!navigationOpen)restoreClosedNavigationFocus(navigationPanelRef.current,navigationToggleRef.current,document.activeElement);
+  },[navigationOpen]);
   const [workspaces, setWorkspaces] = useState<WorkspaceListItem[]>([]);
   // True once GET /workspaces answered, so an empty list is not mistaken for
   // "not loaded yet" when the saved scope is checked.
@@ -228,9 +244,51 @@ function Dashboard({
   const [workspace, setWorkspace] = useState<string>(
     () => localStorage.getItem("okto-nexus-workspace") ?? "all",
   );
+  const attention = useAttention({workspace: view === 'Attention' ? 'all' : workspace, visible: view === 'Attention',
+    enabled: info?.features?.feature_attention !== false});
+  const globalAttention = useScopedAttentionSummary({workspace: 'all',
+    enabled: info?.features?.feature_attention !== false});
+  const [attentionInspection, setAttentionInspection] = useState<{
+    item: AttentionOccurrence; action: AttentionAction;
+  } | null>(null);
+  const [attentionNavigationNotice, setAttentionNavigationNotice] = useState<string | null>(null);
+  const attentionFocusReturn = useRef<HTMLElement | null>(null);
+  const closeAttentionInspection = useCallback(() => {
+    setAttentionInspection(null);
+    window.requestAnimationFrame(() => {
+      const previous = attentionFocusReturn.current;
+      if (previous?.isConnected) previous.focus();
+      else document.querySelector<HTMLElement>('[data-testid="attention-heading"]')?.focus();
+    });
+  }, []);
+  const openAttention = useCallback((item: AttentionOccurrence, action: AttentionAction) => {
+    if (!item.allowed_actions.includes(action)) return;
+    attentionFocusReturn.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setAttentionNavigationNotice(null);
+    setAttentionInspection({item, action});
+  }, []);
+  const currentAttentionItem = attentionInspection && attention.state.page?.items.find(
+    item => item.attention_id === attentionInspection.item.attention_id);
+  useEffect(() => {
+    if (attention.state.status === 'forbidden' || attention.state.status === 'disabled') {
+      setAttentionInspection(null);
+      setAttentionNavigationNotice(null);
+    } else if (attentionInspection && currentAttentionItem &&
+        !currentAttentionItem.allowed_actions.includes(attentionInspection.action)) {
+      closeAttentionInspection();
+      setAttentionNavigationNotice('This action changed. Review the current record before continuing.');
+    }
+    // Absence from a limited page does not prove that the source was removed.
+  }, [attention.state.status, attentionInspection, currentAttentionItem, closeAttentionInspection]);
+  useEffect(() => {
+    setAttentionInspection(null);
+    setAttentionNavigationNotice(null);
+  }, [workspace, view]);
   const pickWorkspace = (id: string) => {
+    if (!mayLeavePanel()) return false;
     localStorage.setItem("okto-nexus-workspace", id);
     setWorkspace(id);
+    return true;
   };
   const [graph, setGraph] = useState<GraphSnapshot | null>(null);
   const [eventLog, setEventLog] = useState<NexusEvent[]>([]);
@@ -242,13 +300,17 @@ function Dashboard({
     setView("Events");
   }, []);
   const [refreshTick, setRefreshTick] = useState(0);
+  useEffect(() => {
+    if (refreshTick) attention.refresh();
+  }, [refreshTick, attention.refresh]);
+  useEffect(() => {if (refreshTick || attention.state.summary) globalAttention.refresh();},
+    [refreshTick, attention.state.summary?.observed_at, globalAttention.refresh]);
   // Monotonic counter bumped on every SSE event — drives the side panel's
   // live update while it is open (eventLog itself saturates at 500).
   const [liveTick, setLiveTick] = useState(0);
   // HITL (spec 2948b2a2): pending-approvals count behind the sidebar badge
   // (data-gated, never flag-gated — D7) + a tick bumped only on approval.*
   // SSE events so the Approvals screen refetches exactly when it matters.
-  const [pendingApprovals, setPendingApprovals] = useState(0);
   const [approvalTick, setApprovalTick] = useState(0);
   // Unread operator messages: server count behind the sidebar badge, a tick
   // bumped on message.created events, and the toasts shown in every view.
@@ -262,15 +324,38 @@ function Dashboard({
   const [helpOpen, setHelpOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [connectFlowOpen,setConnectFlowOpen]=useState(false);
+  const [connectFlowEntryMode,setConnectFlowEntryMode]=useState<'choose'|'add'>('choose');
+  const [connectionTarget,setConnectionTarget]=useState<HomeTarget|null>(null);
+  const [pendingConnectionReturn,setPendingConnectionReturn]=useState<{identityKey:string;workspaceId:string;target:HomeTarget|null;openContext:boolean}|null>(null);
+  const openProjectConnectFlow=(mode:'choose'|'add')=>{if(mayLeavePanel()){setPendingConnectionReturn(null);setConnectionTarget(null);setConnectFlowEntryMode(mode);setConnectFlowOpen(true);}};
+  const openConnectFlow=()=>openProjectConnectFlow('choose');
+  const openAddHarness=()=>openProjectConnectFlow('add');
+  const applyConnectionReturn=(next:NonNullable<typeof pendingConnectionReturn>)=>{
+    if(next.identityKey!==identityKey)return;
+    if(!pickWorkspace(next.workspaceId)){
+      setWorkspaceNotice('Keep or close the current draft before changing projects.');return;
+    }
+    if(next.openContext){if(next.target)setConnectionTarget(next.target);}
+    else setView('Home');
+  };
+  useEffect(()=>{
+    // The owning modal must unmount before the existing navigation guard can
+    // revalidate a project change; React batches its close state with callbacks.
+    if(connectFlowOpen||!pendingConnectionReturn)return;
+    const next=pendingConnectionReturn;setPendingConnectionReturn(null);applyConnectionReturn(next);
+  },[connectFlowOpen,pendingConnectionReturn,identityKey]);
+  useEffect(()=>{
+    const clear=()=>{setConnectFlowOpen(false);setConnectionTarget(null);setPendingConnectionReturn(null);};
+    window.addEventListener('nexus-auth-expired',clear);window.addEventListener('nexus-operator-logout',clear);
+    return()=>{window.removeEventListener('nexus-auth-expired',clear);window.removeEventListener('nexus-operator-logout',clear);};
+  },[]);
+  const [introductionChecked, setIntroductionChecked] = useState(false);
   const [metricsPanel, setMetricsPanel] = useState<"menu" | "prompt" | null>(
     null,
   );
   const menuRef = useRef<HTMLDivElement>(null);
   const memoryEnabled = Boolean(info?.features?.feature_memory);
-  const visibleViews = useMemo(
-    () => VIEWS.filter((v) => v.name !== "Memory" || memoryEnabled),
-    [memoryEnabled],
-  );
 
   const loadInfo = useCallback(async () => {
     const next = await api.info();
@@ -288,14 +373,18 @@ function Dashboard({
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
 
-  // First-run onboarding: shown once per browser (versioned localStorage),
-  // never nags a returning operator. Re-openable from the header menu.
+  // A browser-local flag alone cannot identify a new Nexus installation.
   useEffect(() => {
-    if (!onboardingDone()) setOnboardingOpen(true);
+    let active = true;
+    if (onboardingDone()) {setIntroductionChecked(true);return;}
+    api.agents().then(result => {
+      if (active && shouldOfferIntroduction(onboardingDone(), result.items)) setOnboardingOpen(true);
+    }).catch(() => undefined).finally(() => {if (active) setIntroductionChecked(true);});
+    return () => {active = false;};
   }, []);
 
   useEffect(() => {
-    if (onboardingOpen || metricsPanel) return;
+    if (!introductionChecked || onboardingOpen || metricsPanel) return;
     if (isMetricsPromptDismissed()) return;
     let active = true;
     api
@@ -312,7 +401,7 @@ function Dashboard({
     return () => {
       active = false;
     };
-  }, [onboardingOpen, metricsPanel]);
+  }, [introductionChecked, onboardingOpen, metricsPanel]);
 
   const closeMetricsPanel = () => {
     if (metricsPanel === "prompt") dismissMetricsPrompt();
@@ -327,11 +416,13 @@ function Dashboard({
     if (!memoryEnabled && view === "Memory") setView("Graph");
   }, [memoryEnabled, view]);
 
-  const toggleSidebar = () =>
+  const toggleSidebar = () => {
+    if (narrow) { setMobileMenuOpen(open => !open); return; }
     setSidebarOpen((open) => {
       localStorage.setItem("okto-nexus-sidebar", open ? "closed" : "open");
       return !open;
     });
+  };
 
   // Dedupe: a Live tick that fetches an UNCHANGED snapshot must not touch
   // state at all - otherwise every SSE event rebuilds the whole Sigma scene
@@ -368,6 +459,7 @@ function Dashboard({
     useCallback(
       (event: NexusEvent) => {
         setEventLog((log) => [...log.slice(-499), event]);
+        setLatestHomeEvent(event);
         setLiveTick((t) => t + 1);
         // approval.requested/granted/denied move the pending queue — bump
         // the dedicated tick (badge + Approvals screen refetch on it).
@@ -390,27 +482,8 @@ function Dashboard({
     return () => window.clearInterval(timer);
   }, [loadGraph, view]);
 
-  // Badge count (initial fetch + every approval.* event + header refresh).
-  // GET /approvals is workspace-scoped, so the "all" scope sums over every
-  // known workspace. A locked gate / non-operator key just means no badge.
-  const loadApprovalCount = useCallback(async () => {
-    try {
-      const ids =
-        workspace === "all"
-          ? (await api.workspaces()).workspaces.map((w) => w.workspace_id)
-          : [workspace];
-      const pages = await Promise.all(ids.map((id) => api.approvals(id)));
-      setPendingApprovals(
-        pages.reduce((total, page) => total + page.items.length, 0),
-      );
-    } catch {
-      setPendingApprovals(0);
-    }
-  }, [workspace]);
-
-  useEffect(() => {
-    loadApprovalCount();
-  }, [loadApprovalCount, approvalTick, refreshTick]);
+  const loadApprovalCount = useCallback(() => {attention.refresh();globalAttention.refresh();},
+    [attention.refresh, globalAttention.refresh]);
 
   // Unread messages for the operator. The first answer only seeds the list of
   // reported messages, so opening the dashboard does not toast old messages.
@@ -512,8 +585,8 @@ function Dashboard({
         setWorkspace("all");
       }
       setWorkspaceNotice(
-        `The saved workspace (${missing}) does not exist on this hub. ` +
-          (fallback ? "A default workspace is selected." : "All workspaces are selected."),
+        `The saved project (${missing}) does not exist on this hub. ` +
+          (fallback ? "A default project is selected." : "All projects are selected."),
       );
     };
     loadInfo()
@@ -549,7 +622,7 @@ function Dashboard({
     <div className="h-screen overflow-hidden flex flex-col bg-surface-50 dark:bg-surface-950">
       {/* Header FIRST, full-width above the sidebar (the Pulse App shell) */}
       <header
-        className="flex items-center gap-3 px-4 py-2 shrink-0
+        className="flex flex-wrap items-center gap-2 sm:gap-3 px-4 py-2 shrink-0
           border-b border-surface-200/50 dark:border-gray-800/60
           bg-white/80 dark:bg-black/90 backdrop-blur-md relative z-20"
       >
@@ -557,32 +630,43 @@ function Dashboard({
           className="p-1.5 text-surface-400 hover:text-surface-600 dark:hover:text-surface-300
             hover:bg-surface-100 dark:hover:bg-white/10 rounded-lg transition-colors"
           onClick={toggleSidebar}
-          title={sidebarOpen ? "Collapse menu" : "Expand menu"}
+          title={navigationOpen ? "Collapse menu" : "Expand menu"}
+          aria-label={navigationOpen ? "Collapse navigation" : "Expand navigation"}
+          aria-expanded={navigationOpen}
+          aria-controls="dashboard-navigation"
           data-testid="sidebar-toggle"
+          ref={navigationToggleRef}
         >
           <PanelLeft size={18} />
         </button>
         <BrandMark />
-        <span className="text-sm text-surface-500 dark:text-surface-400">
-          / {view}
-        </span>
-        <div className="ml-auto flex items-center gap-2 text-xs">
+        <nav aria-label="Breadcrumb" className="text-sm text-surface-500 dark:text-surface-400 flex flex-wrap items-center gap-1 min-w-0">
+          {getNavigationBreadcrumb(view).map((crumb, index, crumbs) => <span key={`${crumb.id}-${index}`} className="min-w-0">
+            <span aria-hidden="true"> / </span>
+            {index === crumbs.length - 1 ? <span aria-current="page">{crumb.label}</span>
+              : <button type="button" className="underline focus-visible:ring-2" onClick={() => setView(crumb.id)}>{crumb.label}</button>}
+          </span>)}
+        </nav>
+        <div className="ml-auto w-full sm:w-auto min-w-0 flex items-center gap-2 text-xs">
+          {view!=='Home'&&<label className="flex min-w-0 flex-1 sm:flex-none items-center gap-2">
+          <span className="font-medium">Project</span>
           <select
             value={workspace}
             onChange={(e) => pickWorkspace(e.target.value)}
             className="rounded-lg border border-surface-200 dark:border-surface-700
-              bg-white dark:bg-surface-800 px-2 py-1.5 max-w-[240px] text-xs
+              bg-white dark:bg-surface-800 px-2 py-1.5 min-w-0 flex-1 sm:flex-none max-w-[240px] text-xs
               focus:outline-none focus:ring-2 focus:ring-accent-500/40"
-            title="Workspace scope"
+            aria-label="Project"
+            title="Choose a project"
           >
-            <option value="all">All workspaces</option>
+            <option value="all">All projects</option>
             {/* The CURRENT scope must always be a real option: a value
                 missing from the list makes the browser DISPLAY the first
                 option ("All") while the actual fetch scope is something
                 else - a lying dropdown. */}
             {workspace !== "all" &&
               !workspaces.some((item) => item.workspace_id === workspace) && (
-              <option value={workspace}>Unavailable workspace</option>
+              <option value={workspace}>Unavailable project</option>
             )}
             {workspaces.map((item, index) => (
               <option key={item.workspace_id} value={item.workspace_id}>
@@ -590,20 +674,28 @@ function Dashboard({
               </option>
             ))}
           </select>
+          </label>}
+          <GlobalAttentionButton state={globalAttention.state} onOpen={() => {globalAttention.refresh();setView('Attention');}}/>
           <LiveChip status={sseStatus} />
-          <button
+          {!(view==='Home'&&homeEnabled)&&<button
             className="btn btn-secondary !px-2"
             onClick={() => setRefreshTick((t) => t + 1)}
-            title={`Refresh ${view}`}
-            aria-label={`Refresh ${view}`}
+            title={`Refresh ${getNavigationEntry(view).label}`}
+            aria-label={`Refresh ${getNavigationEntry(view).label}`}
             data-testid="header-refresh"
           >
             <RotateCw size={14} />
-          </button>
-          {!localOpen && (
+          </button>}
+          {signedIn && (
             <button
               className="btn btn-secondary !px-2"
-              onClick={() => {if (mayLeaveSettings()) onLock();}}
+              onClick={() => {
+                if (mayLeaveSettings()) {
+                  attention.clear();
+                  setAttentionInspection(null);
+                  onLock();
+                }
+              }}
               title="Sign out" aria-label="Sign out"
             >
               <Lock size={14} />
@@ -613,6 +705,8 @@ function Dashboard({
           <div className="relative" ref={menuRef}>
             <button
               onClick={() => setShowMenu((v) => !v)}
+              aria-label="Application menu"
+              aria-expanded={showMenu}
               className={`btn btn-secondary flex items-center gap-1 !px-2 ${
                 showMenu ? "ring-2 ring-accent-300" : ""
               }`}
@@ -699,8 +793,20 @@ function Dashboard({
       {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
       {onboardingOpen && (
-        <OnboardingModal onClose={() => setOnboardingOpen(false)} />
+        <OnboardingModal onClose={() => setOnboardingOpen(false)} onOpenAgents={() => {setOnboardingOpen(false);openConnectFlow();}} />
       )}
+      {connectFlowOpen&&<AgentActionModal title={connectFlowEntryMode==='add'?'Add harness':'Connect a project agent'} presentation="drawer" wide testId="project-connect-detail" onClose={()=>setConnectFlowOpen(false)}>
+        <ProjectConnectFlow entryMode={connectFlowEntryMode} identityKey={identityKey} workspace={workspaces.find(item=>item.workspace_id===workspace)??null} serverOrigin={window.location.origin}
+          onClose={()=>setConnectFlowOpen(false)} onResume={item=>{setConnectFlowOpen(false);setPendingConnectionReturn({identityKey,workspaceId:item.workspace_id,openContext:true,
+            target:{kind:'connection',server_id:item.server_id,executor_id:item.executor_id,workspace_id:item.workspace_id,binding_id:item.binding_id,agent_id:item.agent_id}});}}
+          onComplete={(result,options?:{openContext?:boolean})=>{setConnectFlowOpen(false);setRefreshTick(value=>value+1);attention.refresh();
+            if(result.binding){const b=result.binding;setPendingConnectionReturn({identityKey,workspaceId:b.workspace_id,openContext:options?.openContext!==false,
+              target:b.server_id?{kind:'connection',server_id:b.server_id,executor_id:b.executor_id,workspace_id:b.workspace_id,binding_id:b.binding_id,agent_id:b.agent_id}:null});}}}/>
+      </AgentActionModal>}
+      {connectionTarget&&<AgentActionModal title="Connection context" presentation="drawer" wide testId="connection-context-detail" onClose={()=>setConnectionTarget(null)}>
+        <HomeInspection target={connectionTarget} serverId={connectionTarget.server_id} workspace={connectionTarget.workspace_id} onClose={()=>setConnectionTarget(null)}
+          onChanged={()=>{setRefreshTick(value=>value+1);attention.refresh();}}/>
+      </AgentActionModal>}
       {metricsPanel && !onboardingOpen && (
         <MetricsSettingsPanel
           initialPrompt={metricsPanel === "prompt"}
@@ -731,61 +837,50 @@ function Dashboard({
         </div>
       )}
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 min-h-0 overflow-hidden relative">
+      {narrow && mobileMenuOpen && <button className="absolute inset-0 z-20 bg-black/30"
+        aria-label="Close navigation" onClick={() => setMobileMenuOpen(false)} />}
       {/* Navigation sidebar (the Pulse Sidebar grammar) */}
       <aside
-        className={`backdrop-blur-md bg-surface-50/80 dark:bg-surface-900/80
+        ref={navigationPanelRef}
+        id="dashboard-navigation"
+        aria-hidden={!navigationOpen}
+        className={`absolute inset-y-0 left-0 z-30 md:static backdrop-blur-md bg-surface-50 dark:bg-surface-900
           border-r border-surface-200/50 dark:border-surface-700/30
           flex flex-col overflow-hidden transition-all duration-300 ease-in-out
-          ${sidebarOpen ? "w-56" : "w-0 border-r-0"}`}
+          ${navigationOpen ? "w-56" : "w-0 border-r-0 invisible"}`}
         data-testid="nav-sidebar"
       >
         <div className="w-56 flex flex-col h-full">
-          <nav className="flex-1 overflow-y-auto p-2 pt-3">
-            <h3 className="px-3 py-1 text-xs font-medium uppercase tracking-wider text-surface-400 dark:text-surface-500">
-              Observability
-            </h3>
-            <ul className="space-y-1 mb-4">
-              {visibleViews.filter((v) => v.name !== "Settings").map(({ name, icon: Icon }) => (
-                <li key={name}>
-                  <button
-                    data-view={name}
-                    onClick={() => setView(name)}
-                    className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg text-left text-sm transition-colors ${
-                      view === name
-                        ? "bg-accent-100 text-accent-700 dark:bg-accent-900/60 dark:text-accent-200"
-                        : "text-surface-700 hover:bg-surface-100 dark:text-surface-300 dark:hover:bg-surface-800"
-                    }`}
-                  >
-                    <Icon size={16} />
-                    <span className="truncate">{name}</span>
-                    {(name === "Messages" || name === "Meta-harness") &&
-                      operatorUnread > 0 && (
-                      <span
-                        className="ml-auto min-w-[18px] px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-semibold text-center leading-none"
-                        data-testid={`unread-badge-${name}`}
-                        title="Unread messages addressed to the operator"
-                      >
-                        {operatorUnread}
-                      </span>
-                    )}
-                    {name === "Approvals" && pendingApprovals > 0 && (
-                      <span
-                        className="ml-auto min-w-[18px] px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-semibold text-center leading-none"
-                        data-testid="approvals-badge"
-                      >
-                        {pendingApprovals}
-                      </span>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </nav>
+          <NavigationSidebar view={view} onNavigate={setView} unread={operatorUnread}/>
         </div>
       </aside>
 
       <main className="flex-1 min-w-0 overflow-hidden">
+          {view === 'Home' && <div className="h-full flex flex-col min-h-0">
+            <div className="min-h-0 flex-1">
+              {homeEnabled
+                ? <OperationalHome key={workspace} workspace={workspace} workspaces={workspaces} identityKey={identityKey} attentionReturn={homeAttentionReturn}
+                    presentationVersion={info?.home_presentation_versions?.includes(2)?2:1}
+                    refreshTick={refreshTick} latestEvent={latestHomeEvent} streamStatus={sseStatus} onNavigate={setView}
+                    onAttentionChanged={attention.refresh} onSetupAgent={openAddHarness} onWorkspaceChange={pickWorkspace} registerLeaveGuard={registerHomeLeaveGuard}/>
+                : <HomeView key={workspace} workspace={workspace} refreshTick={refreshTick} attention={attention.state}
+                    onRefreshAttention={attention.refresh} onNavigate={setView} workspaces={workspaces} onWorkspaceChange={pickWorkspace} onSetupAgent={openConnectFlow}/>}
+            </div>
+          </div>}
+          {view === 'Advanced' && <AdvancedView memoryEnabled={memoryEnabled} onNavigate={setView}/>}
+          {view === 'Attention' && <div className="h-full flex flex-col min-h-0">
+            <p className="px-4 pt-3 text-xs text-surface-500">All projects and Server incidents. The project selector does not filter this queue.</p>
+            {attention.state.status === 'disabled' && <div className="px-4 pt-3 flex flex-wrap gap-2">
+              <button className="btn btn-secondary" onClick={() => setView('Approvals')}>Review approvals</button>
+              <button className="btn btn-secondary" onClick={() => setView('Meta-harness')}>Open Conversations</button>
+            </div>}
+            <div className="min-h-0 flex-1"><AttentionView
+            state={{...attention.state, notice: attention.state.notice ?? attentionNavigationNotice}}
+            filters={attention.filters} onFiltersChange={attention.setFilters}
+            onRefresh={attention.refresh} onLoadMore={attention.loadMore}
+            onSeen={attention.markSeen} onSnooze={attention.snooze} onOpen={openAttention}
+          /></div></div>}
           {view === "Graph" && (
             <GraphView
               graph={graph}
@@ -812,12 +907,13 @@ function Dashboard({
             />
           )}
           {view === "Meta-harness" && (
-            <MetaHarnessView
+            <div className="h-full flex flex-col min-h-0"><div className="shrink-0 px-4 pt-3 flex justify-end"><button type="button" className="btn btn-secondary" onClick={openConnectFlow}>Connect or resume</button></div>
+            <div className="min-h-0 flex-1"><MetaHarnessView
               workspace={workspace}
               workspaces={workspaces}
               liveTick={liveTick}
               newSince={visitBaseline}
-            />
+            /></div></div>
           )}
           {view === "Events" && (
             <EventsView
@@ -858,9 +954,13 @@ function Dashboard({
               onChanged={loadApprovalCount}
             />
           )}
-          {view === "Settings" && <SettingsView onSettingsApplied={loadInfo} onPendingChange={onSettingsPending} />}
+          {view === "Settings" && <SettingsView onSettingsApplied={loadInfo} onPendingChange={onSettingsPending}/>}
       </main>
       </div>
+      {attentionInspection && attention.state.status !== 'forbidden' && attention.state.status !== 'disabled' &&
+        <AttentionInspection item={currentAttentionItem || attentionInspection.item} action={attentionInspection.action}
+          refreshKey={attention.state.page?.observed_at ?? attention.state.summary?.observed_at}
+          onClose={closeAttentionInspection} onChanged={attention.refresh} />}
       {toasts.length > 0 && (
         <div
           className="fixed bottom-4 right-4 z-50 flex w-80 flex-col gap-2"
@@ -880,7 +980,7 @@ function Dashboard({
                   setToasts((current) => current.filter((t) => t.id !== toast.id));
                   setView("Meta-harness");
                 }}
-                title="Open Meta-harness"
+                title="Open Conversations"
               >
                 <div className="font-semibold text-surface-800 dark:text-surface-100">
                   {toast.title}

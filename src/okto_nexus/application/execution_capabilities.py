@@ -51,7 +51,9 @@ class ExecutionCapabilityService:
             raise _error(ErrorCode.CONFLICT, 'The session scope is ambiguous.')
         return rows[0]
 
-    def _authority(self, uow, scope, *, grant_id=None, grant_revision=None):
+    def _authority(self, uow, scope, *, grant_id=None, grant_revision=None, continuation_action=None):
+        if continuation_action not in {None, 'approval.decide', 'input.provide', 'session.authority'}:
+            raise ValueError('Invalid capability authority continuation.')
         containment = getattr(self.access, 'session_containment', None)
         if containment is not None:
             containment.require_not_pending(uow, scope)
@@ -61,27 +63,10 @@ class ExecutionCapabilityService:
             'SELECT credential_epoch,authorization_revision,configuration_revision '
             'FROM execution_agent_revisions WHERE server_id=? AND agent_id=?',
             (scope['server_id'], scope['agent_id'])).fetchone()
-        if revisions is None or any(revisions[k] != scope[k] for k in revisions.keys()):
-            raise _error(ErrorCode.CONFLICT, 'The session capability revisions changed.')
         row = self.repo.authority(uow, scope)
-        if (row is None or not row['is_active'] or not row['api_key_hash'] or
-                row['lifecycle_state'] not in ('OPEN_PENDING', 'READY') or
-                row['revoked_at'] is not None or row['protocol'] != 'nxl-r4' or
-                row['activation_state'] != 'approved' or not row['enabled'] or
-                row['health'] == 'quarantined' or row['workspace_status'] != 'READY' or
-                row['realization_status'] != 'READY' or
-                row['realization_revision'] != row['current_realization_revision'] or
-                row['agent_id'] != scope['agent_id'] or row['subject_agent_id'] != scope['agent_id'] or
-                row['binding_id'] != scope['binding_id'] or
-                row['binding_revision'] != scope['binding_revision'] or
-                row['workspace_id'] != scope['workspace_id'] or
-                any(row[k] != scope['workspace_binding_id'] for k in (
-                    'workspace_binding_id', 'binding_workspace_binding_id', 'realization_workspace_binding_id')) or
-                row['owner_generation'] != scope['session_owner_generation'] or
-                json.loads(row['expected_revisions_json']) != scope or
-                row['admission_state'] not in ('ACCEPTED', 'DISPATCH_PENDING', 'DISPATCHED', 'RESOLVED_TERMINAL') or
-                row['source_guard_digest'] != _agent_guard(uow.connection, scope['agent_id'])):
-            raise _error(ErrorCode.CONFLICT, 'The session capability authority changed.')
+        from .execution_native_facts import require_capability_scope_facts, require_source_guard
+        require_capability_scope_facts(scope=scope, revisions=revisions, authority=row)
+        require_source_guard(row['source_guard_digest'], _agent_guard(uow.connection, scope['agent_id']))
         from .execution_operator_authority import require_recorded_operator
         require_recorded_operator(uow, actor=row['actor_agent_id'], subject=scope['agent_id'],
                                   guard=row['actor_guard_digest'], access=self.access)
@@ -97,7 +82,8 @@ class ExecutionCapabilityService:
             endpoint_id=row['endpoint_id'])
         grant = self.access.authorize(context, action='open', endpoint_id=row['endpoint_id'],
             represented_agent_id=scope['agent_id'], workspace_id=scope['workspace_id'],
-            substrate=semantic['payload']['mode'], uow=uow, audit=False, check_budget=False)
+            substrate=semantic['payload']['mode'], uow=uow, audit=False, check_budget=False,
+            _continuation_action=continuation_action)
         if (grant is None or (grant_revision is not None and grant['revision'] != grant_revision) or
                 (not grant['no_expiry'] and _stamp(grant['expires_at']) <= _stamp(self.access.clock.now_iso()))):
             raise _error(ErrorCode.PERMISSION_DENIED, 'A current session execution grant is required.')
@@ -206,6 +192,20 @@ class ExecutionCapabilityService:
 
     def describe(self, *, context, session_id, binding_id, capability_id, request_id, mcp_url):
         """Read current applied authority; never return or replace secret material."""
+        return self._describe(context=context, session_id=session_id, binding_id=binding_id,
+            capability_id=capability_id, request_id=request_id, mcp_url=mcp_url)
+
+    def describe_opening_transport(self, *, context, session_id, binding_id, capability_id, request_id, mcp_url):
+        """Server-owned MCP materialization, before the open receipt is READY.
+
+        This is not domain-action authority or a public metadata endpoint. It
+        uses the same applied-lease gate as the opening MCP handshake.
+        """
+        return self._describe(context=context, session_id=session_id, binding_id=binding_id,
+            capability_id=capability_id, request_id=request_id, mcp_url=mcp_url, opening_transport=True)
+
+    def _describe(self, *, context, session_id, binding_id, capability_id, request_id, mcp_url,
+                  opening_transport=False):
         if any(type(v) is not str or not 1 <= len(v) <= 160
                for v in (session_id, binding_id, capability_id, request_id)):
             raise _error(ErrorCode.VALIDATION_ERROR, 'Invalid capability metadata request.')
@@ -219,14 +219,17 @@ class ExecutionCapabilityService:
                 (capability_id, server_id, target['executor_id'], session_id)).fetchone()
             if credential is None:
                 raise _error(ErrorCode.NOT_FOUND, 'The session capability was not found.')
+            if opening_transport and credential['audience'] != 'nexus-mcp-session':
+                raise _error(ErrorCode.PERMISSION_DENIED, 'Opening metadata requires MCP transport authority.')
             current = self._authorize_hash(uow, digest=credential['secret_hash'],
-                                           audience=credential['audience'])
+                                           audience=credential['audience'], transport_only=opening_transport)
             scope = current['scope']
             if scope['binding_id'] != binding_id:
                 raise _error(ErrorCode.NOT_FOUND, 'The session capability was not found.')
             lease = self.repo.effective(uow, scope)
-            # _authorize_hash requires READY, a matching ACTIVE applied lease,
-            # current grant/revisions, unrevoked material and domain admission.
+            # Public metadata requires READY; internal opening transport also
+            # permits OPEN_PENDING. Both require the same ACTIVE applied lease,
+            # current grant/revisions and unrevoked material.
             until = min(_stamp(credential['valid_until_server']),
                         _stamp(lease['valid_until_server']))
             ttl = min(120, int((until - _stamp(self.access.clock.now_iso())).total_seconds()))
@@ -271,7 +274,8 @@ class ExecutionCapabilityService:
             raise _error(ErrorCode.PERMISSION_DENIED, 'The session capability is unavailable in this scope.')
         expected_scope = json.loads(credential['scope_json'])
         authority, _ = self._authority(uow, expected_scope,
-            grant_id=credential['source_grant_id'], grant_revision=credential['source_grant_revision'])
+            grant_id=credential['source_grant_id'], grant_revision=credential['source_grant_revision'],
+            continuation_action='session.authority')
         lease = self.repo.effective(uow, expected_scope)
         states = ('OPEN_PENDING', 'READY') if transport_only and audience == 'nexus-mcp-session' and not actions else ('READY',)
         if (authority['lifecycle_state'] not in states or authority['lease_state'] != 'ACTIVE' or

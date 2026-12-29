@@ -23,13 +23,18 @@ import boundary test). The concrete connection type is referenced as ``Any``.
 
 from __future__ import annotations
 
+from .remote_setup_ports import RemoteSetupRepo
+
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping, Protocol, Sequence, runtime_checkable
+from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence, runtime_checkable
+
+from .observation_ports import ObservationCorrelationRepo, ObservationRepo
 
 from ..domain.approvals import Approval
 from ..domain.handoff_origin import HandoffOrigin
 from ..domain.artifacts import StoredArtifactPayload
 from ..domain.comm_preset import CommPresetRecord, CommPresetVersion
+from ..domain.coordination_requests import CoordinationReceipt, CoordinationRequestKey
 from ..domain.governance import Policy
 from ..domain.harness import HarnessCapabilities, HarnessCommand, HarnessEvent, HarnessSession
 from ..domain.guardrails import (
@@ -147,6 +152,13 @@ class UnitOfWork(Protocol):
 
     def rollback(self) -> None:
         """Roll back the active transaction."""
+        ...
+
+    def after_commit(self, callback: Callable[[], None]) -> None:
+        """Apply a nonblocking cache update only after a successful commit.
+
+        Callbacks must not perform I/O or raise; rollback discards them.
+        """
         ...
 
 
@@ -1095,7 +1107,8 @@ class ApprovalRepo(Protocol):
         """Dismiss an approval without executing it; retain the original decision."""
         ...
 
-    def revert_to_pending(self, uow: UnitOfWork, *, approval_id: str) -> None:
+    def revert_to_pending(self, uow: UnitOfWork, *, approval_id: str,
+                          expected_decision_revision: int | None = None) -> None:
         """Honest rollback (BR3): ``approved`` -> ``pending``, clearing the
         decision columns, after the re-execution failed a gate."""
         ...
@@ -1183,6 +1196,7 @@ class ObservabilityQueries(Protocol):
         until_iso: str | None = None,
         from_agent_id: str | None = None,
         to_agent_id: str | None = None,
+        handoff_id: str | None = None,
     ) -> list[dict[str, Any]]: ...
 
     def handoff_dependency_aggregates(
@@ -2127,6 +2141,17 @@ class MessageDeliveryRepo(Protocol):
         (no effective-lane projection; used to explain failed transitions)."""
         ...
 
+    def list_direct_replies(
+        self, uow: UnitOfWork, *, message_id: str, workspace_id: str,
+        sender_agent_id: str, peer_agent_id: str, now: str, limit: int,
+    ) -> list[dict[str, Any]]:
+        """Read correlated direct reply metadata across all delivery lanes.
+
+        Confirmed successful provenance sorts before failed or unconfirmed rows.
+        Recipient, peer, parent and workspace predicates precede the limit.
+        """
+        ...
+
     def list_for_message(
         self, uow: UnitOfWork, *, message_id: str, now: str
     ) -> list[Mapping[str, Any]]:
@@ -2882,6 +2907,33 @@ class HandoffOriginRepo(Protocol):
                      message_id: str) -> None: ...
 
 
+@runtime_checkable
+class CoordinationRequestRepo(Protocol):
+    """Scoped references; callers own current authorization and the transaction."""
+
+    def key(self, uow: UnitOfWork, *, actor_agent_id: str, workspace_id: str,
+            operation: str, client_request_id: str) -> CoordinationRequestKey: ...
+
+    def get(self, uow: UnitOfWork, key: CoordinationRequestKey) -> CoordinationReceipt | None: ...
+
+    def lookup(self, uow: UnitOfWork, key: CoordinationRequestKey, *, request_hash: str,
+               now: str) -> CoordinationReceipt | None: ...
+
+    def record(self, uow: UnitOfWork, key: CoordinationRequestKey, *, request_hash: str,
+               now: str, resource_id: str | None = None,
+               approval_id: str | None = None) -> CoordinationReceipt: ...
+
+    def resolve_approval(self, uow: UnitOfWork, key: CoordinationRequestKey, *,
+                         request_hash: str, approval_id: str, resource_id: str,
+                         now: str) -> CoordinationReceipt: ...
+
+    def reference(self, uow: UnitOfWork, receipt: CoordinationReceipt, *, now: str) -> dict: ...
+
+    def count_expired(self, uow: UnitOfWork, *, cutoff: str) -> int: ...
+
+    def prune_expired(self, uow: UnitOfWork, *, cutoff: str, limit: int) -> int: ...
+
+
 @dataclass
 class Repos:
     """Aggregate of all repository ports, injected via :class:`Deps`.
@@ -2897,6 +2949,7 @@ class Repos:
     events: EventRepo | None = None
     channels: ChannelRepo | None = None
     messages: MessageRepo | None = None
+    coordination_requests: CoordinationRequestRepo | None = None
     deliveries: MessageDeliveryRepo | None = None
     tasks: TaskRepo | None = None
     handoffs: HandoffRepo | None = None
@@ -2920,5 +2973,8 @@ class Repos:
     comm_bindings: AgentCommBindingRepo | None = None
     approvals: ApprovalRepo | None = None
     poll_tokens: PollTokenRepo | None = None
+    remote_setup: RemoteSetupRepo | None = None
+    observations: ObservationRepo | None = None
+    observation_correlations: ObservationCorrelationRepo | None = None
     harness_sessions: HarnessSessionRepo | None = None
     harness_events: HarnessEventRepo | None = None

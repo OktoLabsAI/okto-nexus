@@ -1,6 +1,12 @@
+import { ParticipantGuide } from "../components/ParticipantGuide";
 import { AgentConnectionsPanel } from "../components/AgentConnectionsPanel";
+import { displayName, otherMetadata, identityMetadata } from '../projectIdentity';
 import { AgentRuntimeAdministration } from '../components/AgentRuntimeAdministration';
 import { OneShotActivity } from '../components/OneShotActivity';
+import { ExternalAgentActivity } from '../components/ExternalObservations';
+import { useObservationRead } from '../hooks/useObservationRead';
+import { observationRefreshSeconds } from '../observationPresentation';
+import type { ObservationFilters } from '../observationTypes';
 import { AgentActionModal, AgentModalFooter, ModalCancelButton } from '../components/AgentActionModal';
 import { RuntimeRecovery } from "../components/RuntimeRecovery";
 // Agents & API keys (spec S2 / FR5): the AgentsModal mirror. The freshly
@@ -13,10 +19,8 @@ import { RuntimeRecovery } from "../components/RuntimeRecovery";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   Cable,
-  Check,
   Copy,
   Eye,
-  FileJson,
   KeyRound,
   MessageSquare,
   Pencil,
@@ -30,7 +34,6 @@ import {
 } from "lucide-react";
 import {
   api,
-  mcpSnippet,
   type AgentRow,
   type CapabilityRow,
   type PermissionFlags,
@@ -59,17 +62,6 @@ import {
   uniqueImportedName,
 } from "../components/CatalogTransfer";
 
-// MCP consumers (the Pulse AgentsModal grammar): one button per client,
-// clicking copies that client's ready-to-paste command/config.
-const MCP_CONSUMERS = [
-  { format: "claude-cli", label: "Claude Code (CLI)", file: "terminal", icon: "terminal" },
-  { format: "claude", label: "Claude Desktop / Claude Code", file: "claude_desktop_config.json", icon: "json" },
-  { format: "codex", label: "Codex (CLI)", file: "terminal", icon: "terminal" },
-  { format: "cursor", label: "Cursor", file: ".cursor/mcp.json", icon: "json" },
-  { format: "vscode", label: "VS Code (Copilot)", file: ".vscode/mcp.json", icon: "json" },
-  { format: "windsurf", label: "Windsurf / Cline", file: "cline_mcp_settings.json", icon: "json" },
-] as const;
-
 const inputCls =
   "rounded-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-accent-500/40";
 
@@ -90,6 +82,9 @@ export function AgentsView({
 }) {
   const { confirm, dialog } = useConfirm({agentModal: true});
   const [tab, setTab] = useState<"agents" | "presets">("agents");
+  const observationFilters: ObservationFilters = workspace === 'all' ? {} : { workspace_id: workspace };
+  const observations = useObservationRead(tab === 'agents' ? observationFilters : null,
+    api.externalObservationSummary, observationRefreshSeconds);
   const [agents, setAgents] = useState<AgentRow[]>([]);
   const [presets, setPresets] = useState<PresetsPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +92,7 @@ export function AgentsView({
   const [freshKey, setFreshKey] = useState<{ agentId: string; key: string } | null>(
     null,
   );
-  const [copied, setCopied] = useState<string | null>(null);
+  const [participantOpen, setParticipantOpen] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [newAgent, setNewAgent] = useState<{
@@ -135,10 +130,12 @@ export function AgentsView({
   // already accepts all three; this is the missing operator affordance.
   const [editOpen, setEditOpen] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<{
+    display_name: string;
     role: string;
     capabilities: string[];
     color: string | null;
   }>({
+    display_name: '',
     role: "",
     capabilities: [],
     color: null,
@@ -159,15 +156,6 @@ export function AgentsView({
   } | null>(null);
   // Steering composer (spec 2948b2a2 FR9): direct message as "operator".
   const [steering, setSteering] = useState<AgentRow | null>(null);
-
-  const copySnippet = (format: string, key: string) => {
-    navigator.clipboard.writeText(mcpSnippet(format, key));
-    setCopied(format);
-    window.setTimeout(
-      () => setCopied((current) => (current === format ? null : current)),
-      1600,
-    );
-  };
 
   const reload = () =>
     Promise.all([api.agents(), api.presets(), api.tags(), api.capabilities()])
@@ -274,6 +262,7 @@ export function AgentsView({
   const openEdit = (agent: AgentRow) => {
     setEditError(null);
     setEditDraft({
+      display_name: displayName(agent.metadata),
       role: agent.role ?? "",
       // Owned = truthy flag, the same normalisation capability routing uses.
       capabilities: Object.entries(agent.capabilities ?? {})
@@ -282,7 +271,7 @@ export function AgentsView({
       color: agent.color ?? null,
     });
     // Seed the structured editor; it re-reports {value, valid} on mount.
-    setEditMeta({ value: agent.metadata ?? {}, valid: true });
+    setEditMeta({ value: otherMetadata(agent.metadata), valid: true });
     setEditOpen((cur) => (cur === agent.agent_id ? null : agent.agent_id));
   };
 
@@ -300,7 +289,7 @@ export function AgentsView({
       await api.updateAgent(agentId, {
         role: editDraft.role.trim(),
         capabilities: editDraft.capabilities,
-        metadata: editMeta.value,
+        metadata: identityMetadata(editMeta.value, editDraft.display_name),
         // Present-in-payload overwrite: null clears back to auto-by-identity.
         color: editDraft.color,
       });
@@ -334,6 +323,12 @@ export function AgentsView({
   return (
     <PageContainer width="wide" scroll="y">
       {dialog}
+      {participantOpen && <AgentActionModal title={'Existing client · ' + participantOpen} wide guardChanges={false}
+        testId="participant-guide-modal" onClose={() => setParticipantOpen(null)}>
+        <ParticipantGuide key={participantOpen + ':' + workspace} agentId={participantOpen}
+          workspaceId={workspace === 'all' ? '' : workspace} />
+        <AgentModalFooter><button className="btn btn-secondary" onClick={() => setParticipantOpen(null)}>Close guide</button></AgentModalFooter>
+      </AgentActionModal>}
       {editorOpen && presets && (
         <PresetEditorModal
           preset={editorOpen.preset}
@@ -666,6 +661,7 @@ export function AgentsView({
         {/* ------------------------------------------------------------ */}
         {/* Agents tab — responsive card grid (4-col at 2xl)              */}
         {/* ------------------------------------------------------------ */}
+        {tab === 'agents' && observations.state.error && <p role="status" className="px-4 text-xs text-surface-600 dark:text-surface-400">{observations.state.error}</p>}
         {tab === "agents" && (
           <div
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 p-4"
@@ -694,11 +690,12 @@ export function AgentsView({
                       />
                       <span
                         className="font-medium text-surface-900 dark:text-surface-100 truncate"
-                        title={agent.agent_id}
+                        title={displayName(agent.metadata) || agent.agent_id}
                       >
-                        {agent.agent_id}
+                        {displayName(agent.metadata) || agent.agent_id}
                       </span>
                     </div>
+                    {displayName(agent.metadata) && <div className="text-xs font-mono break-all text-surface-500" data-testid={`agent-id-${agent.agent_id}`}>{agent.agent_id}</div>}
                     <div className="text-xs text-surface-500 dark:text-surface-400 truncate">
                       {agent.role ?? "—"} · {agent.has_key ? "key issued" : "no key"}
                     </div>
@@ -710,6 +707,11 @@ export function AgentsView({
                         className={`chip ${agent.is_active && ['Connected', 'Ready'].includes(agent.connection.status) ? 'bg-emerald-100 text-emerald-700' : agent.is_active && ['Reconnecting', 'Recovering', 'Awaiting approval', 'Completing setup', 'Needs attention'].includes(agent.connection.status) ? 'bg-amber-100 text-amber-700' : 'bg-surface-100 text-surface-600 dark:bg-surface-700 dark:text-surface-300'}`}
                         title={agent.connection.hosts.map(host => `${host.label}: ${host.status} · Last contact: ${host.last_seen_at || 'never'}`).join('\n') || 'Configured execution host'}>
                         {agent.connection.status === 'MCP only' ? 'MCP only' : `${agent.connection.location === 'remote' ? 'Remote' : 'Local'} · ${!agent.is_active ? 'Offline' : ['Ready', 'Connected'].includes(agent.connection.status) ? 'Online' : agent.connection.status}`}
+                      </span>}
+                      {agent.is_active && agent.runtime_blocked && <span data-testid={`runtime-blocked-${agent.agent_id}`}
+                        className="chip bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
+                        title={`${agent.runtime_blocked.reason}\n${agent.runtime_blocked.repair}`}>
+                        Blocked
                       </span>}
                       <span className={`chip ${chipCls}`} title="Effective permissions">
                         {chipLabel}
@@ -724,6 +726,7 @@ export function AgentsView({
                         {agent.is_active ? "active" : "inactive"}
                       </span>
                     </div>
+                    <ExternalAgentActivity key={`${agent.agent_id}:${workspace}`} agentId={agent.agent_id} workspace={workspace} summary={observations.state} />
                     <div className="mt-auto pt-1 flex items-center gap-1">
                       <button
                         className={`${ICON_BTN} ${showEdit ? ICON_BTN_ACTIVE : ""}`}
@@ -774,6 +777,11 @@ export function AgentsView({
                         onClick={() => setConnectionsOpen(open => open === agent.agent_id ? null : agent.agent_id)}>
                         <Cable size={14} />
                       </button>
+                      {agent.agent_id !== 'operator' && <button className={ICON_BTN}
+                        title="Use an existing MCP client" aria-label={`Existing client for ${agent.agent_id}`}
+                        data-testid={`participant-guide-${agent.agent_id}`} onClick={() => setParticipantOpen(agent.agent_id)}>
+                        <Terminal size={14} />
+                      </button>}
                       {/* Steering to yourself is a no-op — hide it for the
                           reserved operator identity. */}
                       {agent.connection?.runtime_integrated && agent.connection.status !== 'MCP only' && <button
@@ -871,7 +879,7 @@ export function AgentsView({
                       title={`${showConnections ? 'Connections' : showKey ? 'API key' : showEdit ? 'Identity' : showPerms ? 'Permissions' : showTags ? 'Tags & audience' : 'Communication'} · ${agent.agent_id}`}
                       wide={showConnections || showTags || showPerms} guardChanges={!showPerms && !showKey}
                       busy={actionBusy}
-                      dirty={showEdit && (editDraft.role !== (agent.role || '') || editDraft.color !== (agent.color || null) || JSON.stringify(editDraft.capabilities) !== JSON.stringify(Object.entries(agent.capabilities || {}).filter(([,flag]) => Boolean(flag)).map(([name]) => name)) || JSON.stringify(editMeta.value) !== JSON.stringify(agent.metadata || {}))}
+                      dirty={showEdit && (editDraft.display_name !== displayName(agent.metadata) || editDraft.role !== (agent.role || '') || editDraft.color !== (agent.color || null) || JSON.stringify(editDraft.capabilities) !== JSON.stringify(Object.entries(agent.capabilities || {}).filter(([,flag]) => Boolean(flag)).map(([name]) => name)) || JSON.stringify(editMeta.value) !== JSON.stringify(otherMetadata(agent.metadata)))}
                       testId={`agent-action-${agent.agent_id}`}
                       onClose={() => {setConnectionsOpen(null);setFreshKey(null);setEditOpen(null);setPermsOpen(null);setTagsOpen(null);setCommOpen(null);}}>
                     <div
@@ -905,36 +913,11 @@ export function AgentsView({
                             ⚠ This key will not be shown again. Store it now — closing this
                             panel makes it unrecoverable (regenerating issues a new one).
                           </p>
-                          <div>
-                            <div className="text-[11px] font-medium uppercase tracking-wide text-surface-500 dark:text-surface-400 mb-1">
-                              MCP configuration
-                            </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                              {MCP_CONSUMERS.map(({ format, label, file, icon }) => (
-                                <button
-                                  key={format}
-                                  onClick={() => copySnippet(format, freshKey.key)}
-                                  className="flex items-center gap-2 px-3 py-2 text-xs rounded-lg text-left
-                                    bg-white dark:bg-surface-900 border border-surface-200 dark:border-surface-700
-                                    hover:bg-accent-50 dark:hover:bg-accent-900/20
-                                    text-surface-700 dark:text-surface-300 transition-colors"
-                                  title={icon === "terminal" ? "Terminal command" : file}
-                                  data-testid={`mcp-copy-${format}`}
-                                >
-                                  {copied === format ? (
-                                    <Check size={14} className="shrink-0 text-emerald-500" />
-                                  ) : icon === "terminal" ? (
-                                    <Terminal size={14} className="shrink-0 text-surface-400 dark:text-surface-500" />
-                                  ) : (
-                                    <FileJson size={14} className="shrink-0 text-surface-400 dark:text-surface-500" />
-                                  )}
-                                  <span className="truncate">
-                                    {copied === format ? "Copied!" : label}
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
-                          </div>
+                          <p className="text-xs text-surface-600 dark:text-surface-300">
+                            Transfer this one-shot key manually through a protected channel. Enter it only at the hidden CLI prompt.
+                            After storing it, close this panel and open this agent's Existing client guide for public setup commands.
+                            The guide can be opened without issuing another key.
+                          </p>
                           <AgentModalFooter><button className="btn btn-secondary" onClick={() => setFreshKey(null)}>
                             Close key panel
                           </button></AgentModalFooter>
@@ -951,6 +934,12 @@ export function AgentsView({
                             Edit agent: <span className="font-mono">{agent.agent_id}</span>
                           </div>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                            <label className="space-y-1">
+                              <span className="text-surface-500 dark:text-surface-400">Display name</span>
+                              <input className={`${inputCls} w-full`} maxLength={120} value={editDraft.display_name}
+                                onChange={e => setEditDraft({...editDraft, display_name: e.target.value})} />
+                              <span className="block text-surface-500">The agent ID, history and connections stay the same.</span>
+                            </label>
                             <label className="space-y-1">
                               <span className="text-surface-500 dark:text-surface-400">Role</span>
                               <input
@@ -985,7 +974,7 @@ export function AgentsView({
                               </span>
                               <div className="pt-1">
                                 <MetadataEditor
-                                  initial={agent.metadata ?? {}}
+                                  initial={otherMetadata(agent.metadata)}
                                   resetSignal={agent.agent_id}
                                   onChange={setEditMeta}
                                   idPrefix={`edit-meta-${agent.agent_id}`}

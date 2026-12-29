@@ -8,7 +8,6 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import secrets
-import time
 from typing import Any, Mapping
 
 from nexus_connector_core.protocol import canonical_json
@@ -33,7 +32,7 @@ def _safe_label(value: object, fallback: str) -> str:
     return value
 
 
-def _agent_guard(conn, agent_id: str) -> str:
+def _agent_guard(conn, agent_id: str, *, presentation: bool = True) -> str:
     """Hash source rows under the same transaction as proposal or apply."""
     agent = conn.execute("SELECT * FROM agents WHERE agent_id=?",
                          (agent_id,)).fetchone()
@@ -50,32 +49,18 @@ def _agent_guard(conn, agent_id: str) -> str:
         "SELECT DISTINCT p.* FROM runtime_profiles p JOIN agent_endpoints e "
         "ON e.profile_id=p.profile_id WHERE e.agent_id=? ORDER BY p.profile_id",
         (agent_id,))]
-    agent_fields = (
-        "role", "capabilities", "metadata", "api_key_hash", "is_active",
-        "permissions", "preset_id", "tags", "comm_scope", "color",
-    )
-    endpoint_fields = (
-        "endpoint_id", "workspace_id", "adapter_id", "protocol",
-        "contract_version", "profile_id", "enabled", "activation_state",
-        "health", "priority", "selection_group", "consumption",
-        "response_policy", "public_config", "revision",
-    )
-    profile_fields = (
-        "profile_id", "adapter_id", "config", "secret_refs",
-        "inherit_ambient", "enabled", "revision",
-    )
     from .runtime_policy import guard
-    return _digest({
-        "runtime_policy": guard(conn, agent_id),
-        "execution_policy": [dict(row) for row in conn.execute(
-            "SELECT * FROM agent_execution_policies WHERE agent_id=?", (agent_id,))],
-        "agent": {key: agent[key] for key in agent_fields},
-        "methods": methods,
-        "endpoints": [{key: row[key] for key in endpoint_fields}
-                      for row in endpoints],
-        "profiles": [{key: row[key] for key in profile_fields}
-                     for row in profiles],
-    })
+    from .execution_native_facts import agent_guard_facts
+    return agent_guard_facts(agent=agent, methods=methods, endpoints=endpoints, profiles=profiles,
+        runtime_policy=guard(conn, agent_id), execution_policy=list(conn.execute(
+            'SELECT * FROM agent_execution_policies WHERE agent_id=?', (agent_id,))), presentation=presentation)
+
+
+def agent_authority_guard(conn, agent_id: str) -> str:
+    """The agent guard without the descriptive fields (role, tags, color, metadata)."""
+    return _agent_guard(conn, agent_id, presentation=False)
+
+
 def _binding_operator(uow, *, actor_agent_id, context, access) -> bool:
     """Revalidate middleware authority inside the binding transaction."""
     if context is None and access is None:
@@ -120,14 +105,14 @@ def _binding_alias_conflicts(conn, *, server_id, subject_agent_id, executor_id,
 def prepare_execution_binding(
     factory: ConnectionFactory, *, actor_agent_id: str,
     request: Mapping[str, Any], fresh_publications: Mapping,
-    context=None, access=None, approvals=None,
+    context=None, access=None, approvals=None, settings=None,
 ) -> dict[str, Any]:
     """Resolve a published local claim into a reviewable proposal, no spawn."""
     required = {
         "client_intent_id", "executor_id", "adapter_id", "candidate_ref",
         "inventory_revision", "realization_ref", "workspace_id", "alias",
     }
-    allowed = required | {"agent_id_hint", "replace_binding_id", "adopt_endpoint_id", "connection_configuration"}
+    allowed = required | {"agent_id_hint", "replace_binding_id", "adopt_endpoint_id", "connection_configuration", "project_preset", "remote_setup"}
     if (not isinstance(request, Mapping) or not required <= set(request) or
             not set(request) <= allowed):
         raise OktoNexusError(ErrorCode.VALIDATION_ERROR,
@@ -207,9 +192,15 @@ def prepare_execution_binding(
         if realization is None:
             raise OktoNexusError(ErrorCode.NOT_FOUND,
                                   "The realization was not found in this scope.", {})
-        from .agent_execution_policy import require_execution_location
-        require_execution_location(uow, agent_id=subject_agent_id,
-            executor_id=request["executor_id"], adapter_id=request["adapter_id"])
+        remote_setup = None
+        if request.get('remote_setup') is not None:
+            from ..adapters.outbound.sqlite.remote_setup_repo import validate_proposal_root
+            remote_setup = validate_proposal_root(uow, reference=request['remote_setup'],
+                request=request, server_id=server_id, subject_agent_id=subject_agent_id)
+        else:
+            from .agent_execution_policy import require_execution_location
+            require_execution_location(uow, agent_id=subject_agent_id,
+                executor_id=request["executor_id"], adapter_id=request["adapter_id"])
         if (realization["workspace_id"] != request["workspace_id"] or
                 realization["candidate_ref"] != request["candidate_ref"] or
                 realization["inventory_revision"] != request["inventory_revision"] or
@@ -273,7 +264,7 @@ def prepare_execution_binding(
         if previous_machines and machine_policy == 'deny':
             raise OktoNexusError(ErrorCode.PERMISSION_DENIED,
                 'Another machine is already authorized for this agent. The remote machine policy denies replacement.', {})
-        if previous_machines and machine_policy == 'auto_replace' and not operator:
+        if previous_machines and machine_policy == 'auto_replace' and not operator and request.get('project_preset') is None:
             automatic_machine = automatic_source(conn, previous_machines, agent_id=subject_agent_id,
                 adapter_id=request['adapter_id'], configuration=configuration)
 
@@ -330,6 +321,14 @@ def prepare_execution_binding(
             expected["replacement"] = replacement
         if configuration is not None:
             expected["connection_configuration"] = configuration
+        from .execution_binding_setup import prepare_project_review
+        project_review = prepare_project_review(uow, request, configuration, settings)
+        if project_review and not (operator or request_operator_proof):
+            raise OktoNexusError(ErrorCode.PERMISSION_DENIED, 'The project preset requires an operator review.', {})
+        expected.update(project_review)
+        if remote_setup is not None:
+            expected['remote_setup'] = remote_setup
+
         if previous_machines:
             expected['previous_machines'] = previous_machines
             expected['remote_machine_policy'] = machine_policy
@@ -386,6 +385,11 @@ def prepare_execution_binding(
                         f"Nexus tool access: {configuration['tool_access']}; "
                         f"session policy: {configuration['session_policy'] or 'inherit'}. "
                         f"Harness settings: {json.dumps(configuration['harness_settings'], sort_keys=True)}.")
+        if project_review:
+            summary += ' Project preset: project-generalist revision 1.'
+            summary += (' Enable Server-wide human review (feature_hitl) at Finish for native decisions and matching coordination approval rules. Each decision still requires its authorized recipient; no permission is approved automatically.'
+                        if project_review['native_decision_policy']['initialize'] else
+                        ' Preserve the enabled Server native-decision policy; no decision is approved automatically.')
         proposal = {
             "proposal_id": proposal_id, "proposal_revision": 1,
             "expires_at": expires_at, "server_id": server_id,
@@ -415,6 +419,8 @@ def prepare_execution_binding(
         }
         if configuration is not None:
             proposal['diff']['fields_changed'] += ['runtime_policy', 'harness_settings', 'tool_access', 'execution_grant']
+        if project_review:
+            proposal['diff']['fields_changed'] += ['project_preset', 'native_decision_policy']
         conn.execute(
             "INSERT INTO execution_proposals(proposal_id,server_id,"
             "client_intent_id,actor_agent_id,subject_agent_id,executor_id,"
@@ -444,7 +450,19 @@ def prepare_execution_binding(
 def apply_execution_binding(
     factory: ConnectionFactory, *, actor_agent_id: str,
     request: Mapping[str, Any], fresh_publications: Mapping,
-    context=None, access=None, setup_deps=None,
+    context=None, access=None, setup_deps=None, settings=None,
+) -> dict[str, Any]:
+    result = _apply_execution_binding(factory, actor_agent_id=actor_agent_id, request=request,
+        fresh_publications=fresh_publications, context=context, access=access, setup_deps=setup_deps, settings=settings)
+    from .execution_binding_setup import refresh_applied_project
+    refresh_applied_project(factory, actor_agent_id=actor_agent_id, request=request, settings=settings)
+    return result
+
+
+def _apply_execution_binding(
+    factory: ConnectionFactory, *, actor_agent_id: str,
+    request: Mapping[str, Any], fresh_publications: Mapping,
+    context=None, access=None, setup_deps=None, settings=None,
 ) -> dict[str, Any]:
     """CAS a reviewed proposal into one canonical binding, without effect."""
     required = {"client_intent_id", "proposal_id", "proposal_revision",
@@ -511,6 +529,10 @@ def apply_execution_binding(
                                   "The binding proposal was already applied or revoked.", {})
         proposal = json.loads(row["proposal_json"])
         expected = json.loads(row["expected_revisions_json"])
+        from ..adapters.outbound.sqlite.remote_setup_repo import require_current_proposal_root
+        require_current_proposal_root(uow, row=row, expected=expected,
+            apply_intent_id=request['client_intent_id'])
+
         if (row["proposal_revision"] != request["proposal_revision"] or
                 row["diff_hash"] != request["approved_diff_hash"] or
                 not proposal["can_apply"] or
@@ -695,7 +717,7 @@ def apply_execution_binding(
         if expected.get('connection_configuration') is not None and not expected.get('automatic_machine_replacement'):
             from .execution_binding_setup import finish_approved_configuration
             finish_approved_configuration(setup_deps, uow, row=row, expected=expected,
-                                          proposal=proposal, context=context, operator=operator)
+                                          proposal=proposal, context=context, operator=operator, settings=settings)
         view = {
             "binding_id": proposal["binding_id"], "server_id": server_id,
             "executor_id": proposal["executor_id"],

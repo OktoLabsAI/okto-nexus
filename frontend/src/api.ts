@@ -3,6 +3,11 @@
 // issued AGENT keys are never stored by the dashboard.
 
 import type { OperatorUnread } from "./operatorUnread";
+import type {
+  AttentionFilters, AttentionPage, AttentionPageQuery, AttentionPreferenceResponse,
+  AttentionSeenRequest, AttentionSnoozeRequest, AttentionSummary,
+} from './attentionTypes';
+import type { ObservationDetail, ObservationFilters, ObservationPage, ObservationPageQuery, ObservationSummary } from './observationTypes';
 
 export interface Envelope<T> {
   ok: boolean;
@@ -44,6 +49,19 @@ export interface RuntimeOperationRow {
   reconciliation_id: string | null;
   handoff?: { handoff_id: string; claim_epoch: number } | null;
   reconciliation: { action: string; reason: string; created_at: string } | null;
+}
+
+export interface RuntimeMaintenanceInspection {
+  maintenance: {
+    maintenance_id: string; result_id: string | null; action: string; status: string;
+    created_at: string; updated_at: string | null; idempotency_key: string; reason: string;
+    artifact_generation: number | null; workspace_id: string | null; agent_id: string | null;
+    attention_failure_at: string | null; attention_failure_code: string | null;
+  };
+  quota_bytes: number; agent_quota_bytes: number; workspace_quota_bytes: number;
+  reserved_bytes: number; event_artifact_reserved_bytes: number;
+  results: Array<Record<string, unknown>>;
+  pending_maintenance: Array<Record<string, unknown>>;
 }
 
 export interface GraphNode {
@@ -557,6 +575,7 @@ export type ApprovalStatus = "pending" | "approved" | "rejected" | "archived";
 
 export interface ApprovalRow {
   approval_id: string;
+  decision_revision: number;
   action: string;
   agent_id: string;
   policy_id: string;
@@ -652,6 +671,8 @@ export interface PresetsPayload {
 }
 
 export interface AgentRow {
+  // The last start was refused and nothing has repaired it since.
+  runtime_blocked?: (FailureReason & {since: string; binding_id: string | null}) | null;
   connection?: { location: 'local' | 'remote'; status: string; runtime_integrated?: boolean; hosts: {executor_id: string; label: string; status: string; last_seen_at: string | null}[] };
   agent_id: string;
   role: string | null;
@@ -694,10 +715,19 @@ export type MetaHarnessSession = import('./runtimeApi').RuntimeSession & {
   // Why the hub contained the session and when (migration 154). Both are null
   // for a session that was never contained.
   containment_reason?: string | null;
+  // Set when the session ended before it was ready to work.
+  open_error?: string | null;
   contained_at?: string | null;
 }
 export interface MetaHarnessSessions {
   items: MetaHarnessSession[]; total: number; active_count: number; page: number; has_more: boolean;
+}
+
+// Why a runtime did not finish a delivery, in words for the operator.
+export interface FailureReason { code: string; reason: string; repair: string }
+export interface RuntimeFailure extends FailureReason {
+  operation_id: string; state: 'REJECTED' | 'FAILED_FINAL';
+  attempt_id: string | null; owner_epoch: number | null; may_have_run: boolean;
 }
 
 export interface MessageRow {
@@ -716,6 +746,7 @@ export interface MessageRow {
   trace_id?: string | null;
   deliveries: {
     runtime_recovery?: 'waiting' | 'attention';
+    runtime_failure?: RuntimeFailure;
     delivery_id: string;
     recipient_agent_id: string;
     status: string;
@@ -1032,7 +1063,7 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(
+export async function call<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
@@ -1040,12 +1071,15 @@ async function call<T>(
   headers.set("x-nexus-ui", "1");
   if (init.body) headers.set("content-type", "application/json");
   const response = await fetch(path, { ...init, headers });
+  // A response from an abandoned scope must not expire a newer UI session.
+  if (init.signal?.aborted) throw new DOMException('Request aborted.', 'AbortError');
   // Never assume JSON: a crashed handler or a proxy can answer plain text,
   // and "Unexpected token ..." hides the actual error from the operator.
   if (response.status === 401 && !path.startsWith("/api/v1/operator-auth/")) {
     window.dispatchEvent(new Event("nexus-auth-expired"));
   }
   const raw = await response.text();
+  if (init.signal?.aborted) throw new DOMException('Request aborted.', 'AbortError');
   let body: Envelope<T> | null = null;
   try {
     body = JSON.parse(raw) as Envelope<T>;
@@ -1070,6 +1104,7 @@ export interface NexusInfo {
   service: string;
   package_version: string;
   schema_version: number;
+  home_presentation_versions?: number[];
   trust_mode?: string;
   default_workspace_id?: string | null;
   // Live effective feature flags (mirrors MCP nexus_info.features): opt-in
@@ -1172,6 +1207,7 @@ export type OneShotState = {slots: Record<string, number>; occupied: number; que
     error: {code: string; message: string; possible_effect: boolean; retry_safe: boolean} | null}>};
 export type RuntimePolicy = {
   automatic_recovery?: boolean; inherit_global_mcps?: boolean | null;
+  session_input_admissions_paused?: boolean;
   broadcast_handoff_auto_claim: boolean | null;
   handoff_auto_claim_rollout_enabled: boolean;
   revision: number;
@@ -1181,7 +1217,45 @@ export type RuntimePolicy = {
   effective?: {broadcast_handoff_auto_claim: boolean; inherit_global_mcps: boolean; runtime_enabled: boolean; session_policy: SessionPolicy};
 };
 
+function attentionQuery(query: AttentionPageQuery): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== '') params.set(key, String(value));
+  }
+  return params.size ? `?${params}` : '';
+}
+
 export const api = {
+  externalObservations: (query: ObservationPageQuery = {}, signal?: AbortSignal) =>
+    call<ObservationPage>(`/api/v1/observations${attentionQuery(query)}`, {signal, cache: 'no-store'}),
+  externalObservationSummary: (filters: ObservationFilters = {}, signal?: AbortSignal) =>
+    call<ObservationSummary>(`/api/v1/observations/summary${attentionQuery(filters)}`, {signal, cache: 'no-store'}),
+  externalObservation: (id: string, signal?: AbortSignal) =>
+    call<ObservationDetail>(`/api/v1/observations/instances/${encodeURIComponent(id)}`, {signal, cache: 'no-store'}),
+  attention: (query: AttentionPageQuery = {}, signal?: AbortSignal) =>
+    call<AttentionPage>(`/api/v1/attention${attentionQuery(query)}`, {signal, cache: 'no-store'}),
+  attentionSummary: (filters: AttentionFilters = {}, signal?: AbortSignal) =>
+    call<AttentionSummary>(`/api/v1/attention/summary${attentionQuery(filters)}`, {signal, cache: 'no-store'}),
+  attentionItem: (id: string, workspace: string | null, signal?: AbortSignal) =>
+    call<AttentionPreferenceResponse>(`/api/v1/attention/${encodeURIComponent(id)}${attentionQuery({workspace_id: workspace ?? undefined})}`,
+      {signal, cache: 'no-store'}),
+  attentionSeen: (id: string, body: AttentionSeenRequest, signal?: AbortSignal) =>
+    call<AttentionPreferenceResponse>(`/api/v1/attention/${encodeURIComponent(id)}/seen`,
+      {method: 'POST', body: JSON.stringify(body), signal}),
+  attentionSnooze: (id: string, body: AttentionSnoozeRequest, signal?: AbortSignal) =>
+    call<AttentionPreferenceResponse>(`/api/v1/attention/${encodeURIComponent(id)}/snooze`,
+      {method: 'POST', body: JSON.stringify(body), signal}),
+  inspectRuntimeMaintenance: (maintenanceId: string, signal?: AbortSignal) =>
+    call<RuntimeMaintenanceInspection>('/api/v1/harness/artifacts',
+      {method: 'POST', body: JSON.stringify({action: 'inspect', maintenance_id: maintenanceId}), signal}),
+  runtimeOperationInspection: (operationId: string, signal?: AbortSignal) =>
+    call<{items: Array<RuntimeOperationRow & Record<string, unknown>>; has_more: boolean; next_operation_id: string | null}>(
+      `/api/v1/harness/outbox?operation_id=${encodeURIComponent(operationId)}`, {signal}),
+  dismissDelivery: (failure: RuntimeFailure, reason: string) =>
+    call<{reconciliation_id: string; action: string}>('/api/v1/harness/outbox', {method: 'POST', body: JSON.stringify({
+      action: 'dismiss', operation_id: failure.operation_id, expected_state: failure.state,
+      expected_attempt_id: failure.attempt_id, expected_owner_epoch: failure.owner_epoch,
+      idempotency_key: `dismiss_${failure.operation_id}`, reason})}),
   metaHarnessSessions: (workspace: string, agent: string, page: number, signal?: AbortSignal) => {
     const params = new URLSearchParams({page: String(page)});
     if (workspace && workspace !== 'all') params.set('workspace', workspace);
@@ -1213,7 +1287,7 @@ export const api = {
   saveRuntimeUpdatePolicy: (endpoint: string, body: {expected_revision: number; policy: "review" | "follow" | null}) =>
     call<RuntimeUpdatePolicy>(`/api/v1/harness/endpoints/${encodeURIComponent(endpoint)}/update-policy`, {method: "PUT", body: JSON.stringify(body)}),
   runtimePolicy: (agentId?: string) => call<RuntimePolicy>(agentId ? `/api/v1/agents/${encodeURIComponent(agentId)}/runtime-policy` : '/api/v1/runtime-policy'),
-  saveRuntimePolicy: (body: {expected_revision: number; runtime_enabled: boolean | null; session_policy: SessionPolicy | null; automatic_recovery?: boolean; inherit_global_mcps?: boolean | null; broadcast_handoff_auto_claim?: boolean | null}, agentId?: string) => call<RuntimePolicy>(agentId ? `/api/v1/agents/${encodeURIComponent(agentId)}/runtime-policy` : '/api/v1/runtime-policy', {method: 'PUT', body: JSON.stringify(body)}),
+  saveRuntimePolicy: (body: {expected_revision: number; runtime_enabled: boolean | null; session_policy: SessionPolicy | null; automatic_recovery?: boolean; session_input_admissions_paused?: boolean; inherit_global_mcps?: boolean | null; broadcast_handoff_auto_claim?: boolean | null}, agentId?: string) => call<RuntimePolicy>(agentId ? `/api/v1/agents/${encodeURIComponent(agentId)}/runtime-policy` : '/api/v1/runtime-policy', {method: 'PUT', body: JSON.stringify(body)}),
   oneShotPolicy: (agentId?: string) => call<OneShotPolicy>(agentId ? `/api/v1/agents/${encodeURIComponent(agentId)}/one-shot-policy` : '/api/v1/one-shot-policy'),
   oneShotState: (agentId: string) => call<OneShotState>(`/api/v1/agents/${encodeURIComponent(agentId)}/one-shot-state`),
   cancelOneShot: (agentId: string, callId: string) => call<OneShotState>(`/api/v1/agents/${encodeURIComponent(agentId)}/one-shot-calls/${encodeURIComponent(callId)}/cancel`, {method: 'POST'}),
@@ -1239,16 +1313,18 @@ export const api = {
   runtimeOperations: (after?: string) => call<{
     items: RuntimeOperationRow[]; has_more: boolean; next_operation_id: string | null;
   }>(`/api/v1/harness/outbox?limit=50${after ? `&after_operation_id=${encodeURIComponent(after)}` : ""}`),
-  graph: (workspace: string, windowHours = 24) =>
+  graph: (workspace: string, windowHours = 24, signal?: AbortSignal) =>
     call<GraphSnapshot>(
       `/api/v1/graph?workspace=${encodeURIComponent(workspace)}&window_hours=${windowHours}`,
+      {signal},
     ),
-  messages: (params: Record<string, string>) =>
+  messages: (params: Record<string, string>, signal?: AbortSignal) =>
     call<{ items: MessageRow[]; page: number; page_size: number; total: number }>(
       `/api/v1/messages?${new URLSearchParams(params)}`,
+      {signal},
     ),
-  message: (messageId: string) =>
-    call<MessageRow>(`/api/v1/messages/${encodeURIComponent(messageId)}`),
+  message: (messageId: string, signal?: AbortSignal) =>
+    call<MessageRow>(`/api/v1/messages/${encodeURIComponent(messageId)}`, {signal}),
   // Unread messages addressed to the operator (badge, toast, divider).
   // `since` keeps only deliveries created after that timestamp.
   operatorUnread: (since?: string | null) =>
@@ -1266,12 +1342,13 @@ export const api = {
     call<MessageSearchResult>(
       `/api/v1/messages/search?q=${encodeURIComponent(q)}&k=${k}`,
     ),
-  handoffs: (workspace?: string, filters: Record<string, string> = {}) => {
+  handoffs: (workspace?: string, filters: Record<string, string> = {}, signal?: AbortSignal) => {
     const params = new URLSearchParams(filters);
     if (workspace) params.set("workspace", workspace);
     const query = params.toString();
     return call<{ items: GraphHandoff[] }>(
       `/api/v1/handoffs${query ? `?${query}` : ""}`,
+      {signal},
     );
   },
   sessions: (workspace?: string) =>
@@ -1749,9 +1826,10 @@ export const api = {
         (status ? `&status=${encodeURIComponent(status)}` : "") + `&limit=100&offset=${offset}`
       }`,
     ),
-  approvalDetail: (approvalId: string) =>
+  approvalDetail: (approvalId: string, signal?: AbortSignal) =>
     call<ApprovalDetail>(
       `/api/v1/approvals/${encodeURIComponent(approvalId)}`,
+      {signal},
     ),
   // 409 CONFLICT when already decided (the first decision survives; its
   // details ride ApiError.details).
@@ -1762,13 +1840,15 @@ export const api = {
     decision: "approve" | "reject",
     justification?: string,
     response?: Record<string, unknown>,
+    expectedDecisionRevision?: number,
   ) =>
     call<ApprovalDecision>(
       `/api/v1/approvals/${encodeURIComponent(approvalId)}/decision`,
       {
         method: "POST",
         body: JSON.stringify(
-          { decision, ...(justification ? { justification } : {}), ...(response !== undefined ? { response } : {}) },
+          { decision, ...(justification ? { justification } : {}), ...(response !== undefined ? { response } : {}),
+            ...(expectedDecisionRevision !== undefined ? {expected_decision_revision: expectedDecisionRevision} : {}) },
         ),
       },
     ),
@@ -1873,38 +1953,3 @@ export const api = {
     return downloadExport(path, `okto-nexus-events-${workspaceId.slice(0, 8)}.ndjson`);
   },
 };
-
-// MCP snippets per client format (mirrors the Pulse getMcpConfigJson).
-// The key goes in an Authorization: Bearer header, never in the URL (the
-// query-key form is kept by the server only for migration).
-export function mcpSnippet(format: string, apiKey: string): string {
-  const url = `http://${location.hostname}:${location.port || "8202"}/mcp`;
-  const headers = { Authorization: `Bearer ${apiKey}` };
-  switch (format) {
-    case "claude-cli":
-      return `claude mcp add -t http okto-nexus "${url}" --header "Authorization: Bearer ${apiKey}"`;
-    case "codex":
-      // codex has no inline header option: it reads the bearer token from an
-      // environment variable that the operator exports first.
-      return [
-        `export OKTO_NEXUS_API_KEY="${apiKey}"`,
-        `codex mcp add okto-nexus --url "${url}" --bearer-token-env-var OKTO_NEXUS_API_KEY`,
-      ].join("\n");
-    case "vscode":
-      return JSON.stringify(
-        { servers: { "okto-nexus": { type: "http", url, headers } } },
-        null,
-        2,
-      );
-    case "claude":
-    case "cursor":
-    case "windsurf":
-      return JSON.stringify(
-        { mcpServers: { "okto-nexus": { url, headers } } },
-        null,
-        2,
-      );
-    default:
-      return url;
-  }
-}

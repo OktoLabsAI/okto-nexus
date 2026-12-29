@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Loader2 } from 'lucide-react';
-import { api, ApiError, type WorkspaceListItem, type SessionPolicy } from '../api';
+import { api, ApiError, type FailureReason, type WorkspaceListItem, type SessionPolicy } from '../api';
 import { runtimeApi, localInstallationAvailable, type RuntimeOptions } from '../runtimeApi';
 import { emptyConnection, parseConnectionConfiguration, exportConnectionConfiguration, policyOnlySetup, sameConnectionConfiguration, type ConnectionConfiguration, type SetupBaseline, type SetupRequest, type SetupTest } from '../connectionConfiguration';
 import { ConnectionWorkflow, connectionSteps } from './ConnectionWorkflow';
@@ -42,6 +42,7 @@ export function AgentConnectionsPanel({agentId,onClose}: {agentId: string; onClo
   const [sessionConflict,setSessionConflict] = useState<string[] | null>(null);
   const sessionClosures = useRef(new SessionClosures());
   const [notice,setNotice] = useState('');
+  const [presetOrigin,setPresetOrigin] = useState<{id: string; revision: number} | null>(null);
   const [executor,setExecutor] = useState('');
   const [options,setOptions] = useState<RuntimeOptions | null>(null);
   const [workspaces,setWorkspaces] = useState<WorkspaceListItem[]>([]);
@@ -57,6 +58,7 @@ export function AgentConnectionsPanel({agentId,onClose}: {agentId: string; onClo
   const [connections,setConnections] = useState<Awaited<ReturnType<typeof runtimeApi.setup>>['connections']>([]);
   const [test,setTest] = useState<SetupTest | null>(null);
   const [request,setRequest] = useState<SetupRequest | null>(null);
+  const [repair,setRepair] = useState<FailureReason | null>(null);
   const [details,setDetails] = useState(false);
   const [inheritedMcps,setInheritedMcps] = useState(false);
   const [mcpText,setMcpText] = useState('[]');
@@ -93,6 +95,7 @@ export function AgentConnectionsPanel({agentId,onClose}: {agentId: string; onClo
         const runtime = setup.runtime_policy;
         if (controller.signal.aborted) return;
         setConnections(initial.connections);
+        setPresetOrigin(setup.project_preset || null);setRepair(setup.repair || null);
         loadMcp(setup.mcp_preset);
         const loaded: ConnectionConfiguration = {...emptyConnection(),execution_location:policy.execution_location,adapter_id:policy.local_adapter_id || '',
           runtime_enabled:runtime.runtime_enabled,session_policy:runtime.session_policy,
@@ -167,6 +170,7 @@ export function AgentConnectionsPanel({agentId,onClose}: {agentId: string; onClo
       const setup = await runtimeApi.setup(agentId,binding || undefined);
       if (!live.current) return;
       updateBindingBaseline(setup.baseline);setBindingId(binding);
+      setPresetOrigin(setup.project_preset || null);setRepair(setup.repair || null);
       loadMcp(setup.mcp_preset);
       if (!imported.current) setDraft(old => ({...old,...(setup.folders || {}),
         provider_home:setup.folders?.provider_home ?? choice?.provider_home_suggestion ?? null,
@@ -233,11 +237,13 @@ export function AgentConnectionsPanel({agentId,onClose}: {agentId: string; onClo
   };
   const connectionUnchanged = !!savedConnection && bindingId === savedConnection.bindingId && executor === savedConnection.executor
     && workspace === savedConnection.workspace && candidateRef === savedConnection.candidate && !presetChanged && autoClaim === savedAutoClaim && sameConnectionConfiguration(draft, savedConnection.configuration);
+  // Only Finish records the folder and the harness again, so a blocked connection never skips it (#106).
+  const keepConnection = connectionUnchanged && !repair;
   useAgentModalGuard(mcpEditing || autoClaim !== savedAutoClaim || (!!savedConnection && !connectionUnchanged), busy || installationBusy || !!testing);
   const finish = async () => {
     if (mcpEditing) return;
     if (capacity.current && !await capacity.current.save()) return;
-    if (connectionUnchanged) {if (!capacityPending) onClose(); return;}
+    if (keepConnection) {if (!capacityPending) onClose(); return;}
     setBusy(true);setError('');
     try {
       const value = request || buildRequest();
@@ -291,21 +297,28 @@ export function AgentConnectionsPanel({agentId,onClose}: {agentId: string; onClo
       const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(!file)return;
       try {if(file.size>65536)throw new Error('The file must be 64 KiB or smaller.');const config=parseConnectionConfiguration(await file.text());
         const setup=await runtimeApi.setup(agentId);updateBindingBaseline(setup.baseline);
-        imported.current=true;patch(config);setCandidateRef('');setBindingId(null);setWorkspace('');setVisited(0);setNotice('Configuration imported. Review the host, installation and folders.');
+        imported.current=true;setPresetOrigin(null);patch(config);setCandidateRef('');setBindingId(null);setWorkspace('');setVisited(0);setNotice('Configuration imported. Review the host, installation and folders.');
       }catch(e){setError(String(e));}
     }} />
+    {presetOrigin && <p role="note" data-testid="connection-preset-origin" className="text-sm text-surface-600 dark:text-surface-300">
+      Started with {presetOrigin.id}, revision {presetOrigin.revision}. Existing saved settings are loaded without reapplying the preset or renewing execution authorization.
+    </p>}
     <div className="connection-layout">
     <ConnectionWorkflow steps={workflowSteps} step={step} summaries={summaries} statuses={statuses} available={visited} locked={mcpEditing || busy || installationBusy || !!testing || (step===0 && capacityPending)}
       onStep={async value => {if (value <= visited && !busy && !testing) {if (step===0 && value!==0 && capacity.current && !await capacity.current.save()) return; go(value);}}} />
     <div className="connection-content">
     <div className="connection-step-heading"><span>STEP {step+1} OF {workflowSteps.length}</span><h4>{workflowSteps[step]}</h4></div>
-    {connectionUnchanged && <p className="text-xs text-surface-500">Next or Done saves capacity changes and preserves the existing connection and its sessions.</p>}
+    {repair && <p role="alert" data-testid="connection-repair" className="text-sm text-amber-700 dark:text-amber-300">
+      This connection needs repair. {repair.reason} Go through the steps, run Test and choose Finish. You do not have to change a field.
+    </p>}
+    {keepConnection && <p className="text-xs text-surface-500">Next or Done saves capacity changes and preserves the existing connection and its sessions.</p>}
     <fieldset disabled={busy || installationBusy || !!testing} className={`connection-fields connection-step-${step} space-y-4`}>
     {step === 0 && <>
       {runtimeEnabled && connections.some(c => c.execution_location === draft.execution_location) && <label className="block">Existing connection <span className="text-surface-500">Select to authorize and configure this connection</span><select disabled={mcpEditing} aria-label="Existing connection" className={input} value={bindingId || ''} onChange={async e => {
         const saved=connections.find(c => c.binding_id===e.target.value);if(!saved)return;
         setBusy(true);setError('');
         try {const setup=await runtimeApi.setup(agentId,saved.binding_id);updateBindingBaseline(setup.baseline);setBindingId(saved.binding_id);
+          setPresetOrigin(setup.project_preset || null);setRepair(setup.repair || null);
           loadMcp(setup.mcp_preset);
           setExecutor(saved.executor_id);setWorkspace(saved.workspace_id);setCandidateRef(saved.candidate_ref);imported.current=false;
           patch({...setup.folders,adapter_id:saved.adapter_id,alias:setup.public_config?.alias || '',
@@ -325,7 +338,7 @@ export function AgentConnectionsPanel({agentId,onClose}: {agentId: string; onClo
         {draft.execution_location !== 'remote' && <div role="group" aria-label="Local runtime" className="flex gap-2 flex-wrap">
           {options?.catalog.runtimes.filter(r => r.support_status === 'managed_supported').map(r => <button key={r.adapter_id} className={`btn ${draft.adapter_id === r.adapter_id ? 'btn-primary':'btn-secondary'}`}
             aria-pressed={draft.adapter_id === r.adapter_id} data-testid={`local-runtime-${r.adapter_id}`}
-            onClick={() => {patch({adapter_id:r.adapter_id,harness_settings:{}});loadMcp();setCandidateRef('');setBindingId(null);setVisited(0);}}>{r.display_name}</button>)}
+            onClick={() => {patch({adapter_id:r.adapter_id,harness_settings:{}});setPresetOrigin(null);loadMcp();setCandidateRef('');setBindingId(null);setVisited(0);}}>{r.display_name}</button>)}
         </div>}
         <label>Session context <span className="text-surface-500">Optional</span><ConfigurationHelp label="Session context">Shared keeps all senders together. Per sender shares history across sessions of the same agent. Per sender + source session isolates each verified source session. Messages without a verified session, including the operator UI, share a separate session per sender.</ConfigurationHelp>
           <select aria-label="Session context" className={input} value={draft.session_policy || ''} onChange={e => patch({session_policy:e.target.value as 'shared' | 'per_sender' | 'per_sender_session' | 'one_shot' || null})}>
@@ -410,7 +423,7 @@ export function AgentConnectionsPanel({agentId,onClose}: {agentId: string; onClo
     </div>}
     {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
     <AgentModalFooter><footer className="connection-footer">
-      {connectionUnchanged && <button className="btn btn-secondary connection-done" disabled={mcpEditing || busy || installationBusy || !!testing || capacityPending} onClick={() => void finish()}>Done</button>}
+      {keepConnection && <button className="btn btn-secondary connection-done" disabled={mcpEditing || busy || installationBusy || !!testing || capacityPending} onClick={() => void finish()}>Done</button>}
       <button className="btn btn-secondary connection-back" disabled={mcpEditing || step===0 || busy || installationBusy || !!testing} onClick={() => go(step-1)}>← Back</button>
       {(portableOnly && step===0 || step===6) ? <button className="btn btn-primary connection-next" disabled={mcpEditing || busy || capacityPending || (step===6 && test?.status!=='succeeded')} onClick={() => void finish()}>{busy?'Saving…':'Finish'}</button> : <button className="btn btn-primary connection-next" disabled={mcpEditing || busy || !!validation || !!error || (step===0 && capacityPending)} onClick={async () => {if (step===0 && capacity.current && !await capacity.current.save()) return; if(step===5)setAuthorized(true);go(step+1);}}>Next →</button>}
       {busy && <Loader2 size={16} className="animate-spin" aria-label="Loading" />}

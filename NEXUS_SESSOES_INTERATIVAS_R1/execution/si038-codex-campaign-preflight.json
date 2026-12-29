@@ -1,0 +1,966 @@
+{
+  "task": "SI-038",
+  "scope": "Windows installed candidate rehearsal and unauthenticated catalog only",
+  "plan_status": "IN_PROGRESS",
+  "current_inference_campaign": "NOT_RUN_NO_CONSENT",
+  "authenticated_catalog": "PENDING_USER_AUTHORIZATION",
+  "nexus": {
+    "branch": "feature/v0.3.8",
+    "head": "c018d7d42001b420057b594fc75dd27a1dfd9abf",
+    "fetched_main": "8d77b50c00b417c86818d027aed7497fababac34",
+    "behind_main": 0,
+    "ahead_of_main": 539,
+    "wheel_sha256": "528459e8d7854e54147bf26d6ea1535aedaaadf7d380e8666380fc3526e5802a"
+  },
+  "connector": {
+    "branch": "feature/v0.0.15",
+    "head": "6f8e8a24f3b86191b1ffd1ed3555bf1e73335449",
+    "wheel_sha256": "42edbbb83ef3de8eb49c139c0b8b60704799e4f9d609364389d45138d8a63b58"
+  },
+  "core": {
+    "branch": "feature/v0.0.16",
+    "head": "020a20cda7023ba996f45d84eb8867ee620f79a5",
+    "wheel_sha256": "9a76277d681b394f56980492002bda5f95b35dd24c325c446c4442872140de0f"
+  },
+  "platform": "Windows with ConPTY and isolated Edge",
+  "engine": {
+    "version": "0.157.0",
+    "sha256": "ed1c7b36e44536809c868864c833af8a857f56599a7a7fe23b908a1ba1093b1f"
+  },
+  "viewer": {
+    "version": "0.170.0",
+    "sha256": "8d06dc231dba649c7d48d3eecab239c452a1ac498c41dd6492a6f301b90a22ce"
+  },
+  "catalog": {
+    "provider_session_present": false,
+    "native_methods": [
+      "initialize",
+      "initialized",
+      "account/read",
+      "model/list",
+      "configRequirements/read"
+    ],
+    "catalog_models": [
+      "gpt-6-astra",
+      "gpt-6-sol",
+      "gpt-6-luna",
+      "gpt-5.6-sol",
+      "gpt-5.6-terra",
+      "gpt-5.6-luna",
+      "gpt-5.5"
+    ],
+    "catalog_defaults": [
+      "gpt-6-astra"
+    ],
+    "prior_rejected_model_listed": false,
+    "engine_sha256": "ed1c7b36e44536809c868864c833af8a857f56599a7a7fe23b908a1ba1093b1f",
+    "inference_allowed": false,
+    "loopback_rejecting_proxy": true
+  },
+  "previous_campaign": {
+    "plan": "Nexus UI R1",
+    "model": "gpt-5.3-codex",
+    "setup_terminal": "failed",
+    "native_error": "modelNotFound",
+    "usage": "unknown",
+    "evidence": "../../NEXUS_UI_R1/execution/pr07-native-codex-only-v2-carry/execution-terminal-ro.json"
+  },
+  "installed_journey": {
+    "test_result": {
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "junit_sha256": "416ef25d8b1e76c56301ff9abd4cf2d301e59ed5cf62d180a4de0918622a6cc5"
+    },
+    "wheel_imports_proven": true,
+    "provider": "loopback Responses SSE with deterministic output and usage numbers",
+    "native_observations": {
+      "connect_i_restored_read_only_view": true,
+      "explicit_writer_started_native_turn": true,
+      "browser_default_queue_receipt": true,
+      "one_reviewed_native_steer": true,
+      "browser_queue_started_separate_turn": true,
+      "native_thread_count": 1,
+      "native_turn_starts": 3,
+      "native_steers": 1,
+      "native_pid_preserved": true,
+      "loopback_response_requests": 4,
+      "external_provider_requests": 0,
+      "both_viewers_detached": true,
+      "canonical_close": true
+    },
+    "canonical_observations": {
+      "operations": {
+        "runtime.open": 1,
+        "turn.submit": 3,
+        "turn.steer": 1,
+        "runtime.close": 1
+      },
+      "one_closed_session": true,
+      "attachments": {
+        "read": "DETACHED",
+        "write": "DETACHED"
+      },
+      "canonical_inputs": [
+        {
+          "surface": "native_terminal",
+          "status": "ACCEPTED_NATIVE",
+          "action": "turn.submit"
+        },
+        {
+          "surface": "web",
+          "status": "ACCEPTED_NATIVE",
+          "action": "turn.submit"
+        },
+        {
+          "surface": "nexus_cli",
+          "status": "DISPATCHING",
+          "action": "turn.steer"
+        }
+      ],
+      "result_rows": 3,
+      "integrity_check": "ok",
+      "foreign_key_violations": 0,
+      "connector_native_launches": 1
+    },
+    "observed_usage": {
+      "total": 1050,
+      "usage_seen": true,
+      "native_identities": 1,
+      "started_operations": 3,
+      "terminal_operations": 3,
+      "covered_started_operations": 3,
+      "usage_events": [
+        {
+          "journal_sequence": 11,
+          "cumulative_total": 105
+        },
+        {
+          "journal_sequence": 23,
+          "cumulative_total": 315
+        },
+        {
+          "journal_sequence": 30,
+          "cumulative_total": 630
+        },
+        {
+          "journal_sequence": 41,
+          "cumulative_total": 1050
+        }
+      ],
+      "reported_accounting_final": false,
+      "one_launch_and_journal_checks_passed": true,
+      "usage_observer_source_sha256": "6f238ede81e7ad6421b33be66e251e58419cec814a6a11125d67022fb812d2b2"
+    },
+    "browser_checkpoints": {
+      "queue": "0f80bfbbc968def8d05ecb60ee52bb4f9b400588c1772585adf3bc98b090b00a",
+      "after-detach": "2555ae6ec6dc75ba38bdd3de02dc04949c9c873bebdbcd78f0f9ac743a451996",
+      "result": "c829e3ceb97d2380e11e8dbefc5c302f635c210e46358236a0a225ad16e8f46d"
+    },
+    "cleanup": {
+      "nexus_listener_closed": true,
+      "viewer_and_engine_processes_exited": true,
+      "fixture_vault_injection_removed": true
+    }
+  },
+  "initial_rehearsal_failures": [
+    {
+      "phase": "connect -i",
+      "failure": "Fixture vault relied on variables removed by the Connector child allowlist",
+      "junit_sha256": "ae450238428d15cc5126fec1551f7d0a4db85abcd1e9532330bf50407a332d35"
+    },
+    {
+      "phase": "Home queue",
+      "failure": "Old browser launcher blocked when run with output redirection",
+      "junit_sha256": "9d85c34ac17dceef1600ba2e3df6eb7a0a0e3429c46e4b9705e72f4f12e99828"
+    }
+  ],
+  "probe_sha256": {
+    "catalog": "3374acdcf8341290269d1dbd4ce3d2a91d40c5179d729b197ab9b1be55838949",
+    "verify_usage": "77764ecce0b04d8884652f0cbaba7841a4e3967a39d18f74777c7c906747cbf9",
+    "run.ps1": "de62c218151189efeb393b3b133d371cea5d8a0ac7b9f9fdae61fb6001690089",
+    "drive.ps1": "ca4ffacf589ea8209ba7e93bcdbeef94d909f7a346185ac01b3f6f09dbe2a6bf",
+    "sitecustomize.py": "c5f1efff9ccf9a4439cca06ce833b2456af3e90d788dcdbc2ab06e8a561cde74",
+    "test_terminal_home.py": "71f2f9d7c203a0ef142995bc8891d151973eb16e4a2cbd280a7f96192663c31e",
+    "prove_durability.py": "047e2d0f2feaea71919e11d86a016b985a7322cd976c26761a73e3d54557cb62"
+  },
+  "rollback": "Revert this evidence and ledger commit. No code, migration or changes to personal installations.",
+  "additional_installed_regressions": {
+    "tests": 74,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "junit_sha256": "edfd5057d0ae0ad4a10a64d0da9ca36d3f64ec3d045cbe4f7ab44e11481f3ba6"
+  },
+  "si038_budget_guard": {
+    "baseline": "319cebf620f85253a30eb32511fa39e853439201",
+    "max_admissions": 5,
+    "provision_per_admission": 75000,
+    "preventive": 450000,
+    "observed_limit": 500000,
+    "stages": [
+      "setup",
+      "home",
+      "interactive",
+      "queued",
+      "steer"
+    ],
+    "grouped_counter": [
+      "interactive",
+      "steer"
+    ],
+    "scope": "admission accounting and journal-derived simulation",
+    "tests_passed": 12,
+    "junit_sha256": "2444404b6fd4b6253a9e4c1c66559a6f4bf444223a9189a942e79268b8e9344d",
+    "code_sha256": "ff82a186e984d2adbe2251a710cf6d80450b1aa7b5ad5c7fbc9ddee07c4f0f47",
+    "test_source_sha256": "614dc3b646eb1e2ab7b3b940d5cefe4618a265b5f46634b06466158078dd9686",
+    "isolated_replay": {
+      "synthetic_setup_tokens": 123,
+      "observed_journal_tokens": 1050,
+      "observed_with_simulated_setup": 1173,
+      "accounting_operations_correlated": 3,
+      "reorientation_counter_shared": true,
+      "permanently_charged": 375000,
+      "source_usage_sha256": "51092e8fedcc8d0436bdc446414f2623dbe65711c90eccc49b1848fd274b5dd2",
+      "ledger_sha256": "9f3f86a334e69f95e27739a8d4af1f772f96d29337cc2ba6fc4eeb02d6f392b9",
+      "external_provider_calls": 0
+    },
+    "live_campaign": "NOT_RUN",
+    "requires_live_driver_integration": true
+  },
+  "si038_exact_admission_rehearsal": {
+    "baseline": "ace9cfe593629771bd2f866fcd70f9cc1ee41fec",
+    "scope": "Installed wheels, same Windows host, ConPTY and Edge with simulated loopback responses",
+    "local_evidence_directory": "D:/nxs-si038-driver-ace9cfe5/rehearsal-three",
+    "model_provider": "fixture",
+    "codex_app_server_version": "0.157.0",
+    "codex_viewer_version": "0.170.0",
+    "wheel_sha256": {
+      "nexus": "340a16114ee6b968f968ed624d08946834804e8a5fe454d6f130ba0ad67ae060",
+      "connector": "5dbf3a86e770a4f0cdd0bd32ecb995ccd1f0129ea24ae1df4fecc0c70dcff5f3",
+      "core": "2783456e93947de08c04a2b11dc38cce5d2382ed46b6c6d4094c64ecb7042f6b"
+    },
+    "observer_sha256": "c5aa5162deb35365ce60d38096a22bdefd0211fe4ee333ca05ed57263e63958b",
+    "observer_tests_sha256": "1ed2cdc616d0c89b84658aafdb9e54a871c383c225e0b7e5504a963320ad1577",
+    "focused_tests_passed": 17,
+    "installed_journey_tests_passed": 1,
+    "artifact_sha256": {
+      "unit-final.xml": "95583c179181d70867fa7f5367506e597055373e2dd3cf61446a2aeed350906f",
+      "rehearsal-three/terminal-home.xml": "75835cb4902fc1fac5611115ecd49095c2db1a185346e5ed0d3e91232ac135fc",
+      "rehearsal-three/run.ps1": "7c41d28cab47e0c18a8ffed1b8be6b362868777c4100de73789b01de037eca09",
+      "rehearsal-three/drive.ps1": "ca4ffacf589ea8209ba7e93bcdbeef94d909f7a346185ac01b3f6f09dbe2a6bf",
+      "rehearsal-three/test_terminal_home.py": "9abaa9591d20373498d09e594040365636b769609cda4f32106f422883d1d33e",
+      "rehearsal-three/si038-budget.jsonl": "54b92bf490f8d6bbbae63b15025d56031f0716f8b78894d94d1827689508b614",
+      "rehearsal-three/proof.json": "bd6504abeb6c72a135780e2243aeeeb86ed328677707a644f790e77cda9b37e2",
+      "rehearsal-three/admission-bindings.json": "63960d2d080467af9b6fb05bfde3500d047aa2e47c8adbddfec051fc642271e4"
+    },
+    "early_failures": [
+      "Isolated venv did not load the PyWin32 bootstrap",
+      "Temporary CLI vault shim scope used the previous fixture directory"
+    ],
+    "journal_turn_token_deltas": [
+      105,
+      525,
+      420
+    ],
+    "prior_turn_usage_did_not_confirm_current_turn": true,
+    "permanent_provisions": 375000,
+    "simulated_setup_tokens": 123,
+    "observed_tokens": 1173,
+    "final_billing": false,
+    "actual_paid_campaign": "NOT_RUN",
+    "proof": {
+      "connect_i_restored_read_only_view": true,
+      "explicit_writer_started_native_turn": true,
+      "browser_default_queue_receipt": true,
+      "one_reviewed_native_steer": true,
+      "browser_queue_started_separate_turn": true,
+      "native_thread_count": 1,
+      "native_turn_starts": 3,
+      "native_steers": 1,
+      "native_pid_preserved": true,
+      "loopback_response_requests": 4,
+      "external_provider_requests": 0,
+      "both_viewers_detached": true,
+      "canonical_close": true
+    },
+    "commands": [
+      "rtk proxy uv run --no-sync python -B -m pytest -q tests/test_si038_codex_usage.py tests/test_si038_codex_budget.py --junitxml D:/nxs-si038-driver-ace9cfe5/unit-final.xml",
+      "pwsh -NoProfile -File D:/nxs-si038-driver-ace9cfe5/rehearsal-three/run.ps1 -Root D:/nxs-si038-driver-ace9cfe5/rehearsal-three",
+      "pwsh -NoProfile -File D:/nxs-si038-driver-ace9cfe5/rehearsal-three/drive.ps1 -Root D:/nxs-si038-driver-ace9cfe5/rehearsal-three",
+      "rtk proxy python -B D:/nxs-si038-driver-ace9cfe5/rehearsal-three/verify_rehearsal.py"
+    ]
+  },
+  "si038_canonical_setup_rehearsal": {
+    "baseline": "ac002aba779f888cdd914f8484e58dff5be28301",
+    "installed_nexus_source": "579bdef6d55c6e3b897809e9a471a68a1302b5ad",
+    "scope": "Windows with installed wheels, in-process operator HTTP routes and real app-server with simulated loopback Responses",
+    "local_evidence_directory": "D:/nxs-si038-setup-ac002aba",
+    "source": "tests/execution_r4/test_si038_codex_setup_qualification.py",
+    "source_sha256": "fc3ae2868df9382b7a927ad5dd69e297ea76af8b6da711ffbcb4009e341f703e",
+    "wheel_sha256": {
+      "nexus": "340a16114ee6b968f968ed624d08946834804e8a5fe454d6f130ba0ad67ae060",
+      "connector": "5dbf3a86e770a4f0cdd0bd32ecb995ccd1f0129ea24ae1df4fecc0c70dcff5f3",
+      "core": "2783456e93947de08c04a2b11dc38cce5d2382ed46b6c6d4094c64ecb7042f6b"
+    },
+    "codex_app_server_version": "0.157.0",
+    "codex_app_server_sha256": "ed1c7b36e44536809c868864c833af8a857f56599a7a7fe23b908a1ba1093b1f",
+    "opt_in_env": "SI038_REVIEWED_CODEX_ENGINE",
+    "commands": [
+      "python -B -m pytest -o pythonpath= -p assert_wheel_imports -s -q --tb=short tests/execution_r4/test_si038_codex_setup_qualification.py --basetemp D:\\nxs-si038-setup-ac002aba/pytest-verified --junitxml D:\\nxs-si038-setup-ac002aba/setup-verified.xml",
+      "python -B -m pytest -o pythonpath= -p assert_wheel_imports -q --tb=short tests/execution_r4/test_connection_test.py tests/test_si038_codex_budget.py tests/test_si038_codex_usage.py --basetemp D:\\nxs-si038-setup-ac002aba/regression-pytest --junitxml D:\\nxs-si038-setup-ac002aba/regression.xml"
+    ],
+    "native": {
+      "tests_passed": 2,
+      "junit": "setup-verified.xml",
+      "junit_sha256": "ce4ea2f9f7e459f907051abf2d2e877ea8e6be70f17b04345fd7de9bf7891f07"
+    },
+    "regression": {
+      "tests_passed": 31,
+      "junit": "regression.xml",
+      "junit_sha256": "2def982c05f30b0bc6944895d4f07d9b5f52332d06c79e155bdeddffc484c507"
+    },
+    "cases": {
+      "validated": {
+        "native_turn_tokens": 105,
+        "loopback_response_requests": 1,
+        "process_exit_observed": true,
+        "finish": "committed",
+        "binding_count": 1,
+        "runtime_sessions": 0,
+        "setup_receipt_recovered": true,
+        "next_admission_blocked": false,
+        "budget_sha256": "768d01bec91126b29a7b06224a8ceee7857978395b98184c87f4817d785444b4"
+      },
+      "unexpected_response": {
+        "native_turn_tokens": 105,
+        "loopback_response_requests": 1,
+        "process_exit_observed": true,
+        "finish": "rejected",
+        "binding_count": 0,
+        "runtime_sessions": 0,
+        "setup_receipt_recovered": false,
+        "next_admission_blocked": true,
+        "budget_sha256": "514147ddad0517c2869c4d1ae326c33f01f4008951635c4b1f15b05c9a4fd692"
+      }
+    },
+    "early_failures": [
+      "The inventory route required the temporary operator key.",
+      "Test could complete, while Finish correctly required authorized operator and project identities."
+    ],
+    "external_provider_requests": 0,
+    "actual_paid_campaign": "NOT_RUN"
+  },
+  "si038_current_installed_rehearsal": {
+    "scope": "Windows, with Nexus and Connector on the same host. Real Edge, ConPTY and Codex with simulated Responses on loopback.",
+    "local_evidence_directory": "D:/nxs-si038-current-e5b497fb",
+    "source": {
+      "nexus": {
+        "branch": "feature/v0.3.8",
+        "head": "e5b497fb820f9044c482a48f17a8db5e54cafed9",
+        "main_after_fetch": "8d77b50c00b417c86818d027aed7497fababac34",
+        "ahead_behind_main": [615, 0]
+      },
+      "connector": {
+        "branch": "feature/v0.0.15",
+        "head": "24e000fb67a7c866ae05b3d68154694991b1095c",
+        "main_after_fetch": "a3017d97b6a295cb2b46b9dd391b4c04ed121ee2",
+        "ahead_behind_main": [111, 0]
+      },
+      "core": {
+        "branch": "feature/v0.0.16",
+        "head": "94aeb596e345a1c68c73f766fb21f7d4f539c297",
+        "main_after_fetch": "19c99f15b17ae994653ad9e190964229a0e296e8",
+        "ahead_behind_main": [95, 0]
+      },
+      "working_trees_clean": true,
+      "upstream_drift": false
+    },
+    "nexus_wheel": "D:/nxs-si034-pending-decisions-251f7ee4/dist/okto_nexus-0.3.8-py3-none-any.whl",
+    "wheel_sha256": {
+      "nexus": "e4e6698c2b4a2052e6db2fffc272835046b547c1f704d99dfd5191d2d621c8d9",
+      "connector": "5dbf3a86e770a4f0cdd0bd32ecb995ccd1f0129ea24ae1df4fecc0c70dcff5f3",
+      "core": "2783456e93947de08c04a2b11dc38cce5d2382ed46b6c6d4094c64ecb7042f6b"
+    },
+    "codex_app_server_version": "0.157.0",
+    "codex_app_server_sha256": "ed1c7b36e44536809c868864c833af8a857f56599a7a7fe23b908a1ba1093b1f",
+    "codex_viewer_version": "0.170.0",
+    "codex_viewer_sha256": "8d06dc231dba649c7d48d3eecab239c452a1ac498c41dd6492a6f301b90a22ce",
+    "checks": {
+      "installed_artifact_imports": "PASS",
+      "current_source_files_matched_wheel": 4,
+      "static_index_packaged": true,
+      "offline_lock": "PASS",
+      "wheel_metadata": "PASS",
+      "browser_terminal_journey_tests_passed": 1,
+      "canonical_setup_tests_passed": 2
+    },
+    "browser_terminal_journey": {
+      "read_only_connect_i_restored_prepared_session": true,
+      "explicit_writer_started_native_turn": true,
+      "queue_pending_after_both_viewers_detached": true,
+      "one_reviewed_steer": true,
+      "queued_entry_started_separate_turn": true,
+      "same_native_thread_and_app_server": true,
+      "original_turn_result_preserved": true,
+      "events_from_selected_session": 44,
+      "canonical_close": true,
+      "result_rows": 3,
+      "connector_native_launches": 1,
+      "durable_operations": {
+        "runtime.open": 1,
+        "turn.submit": 3,
+        "turn.steer": 1,
+        "runtime.close": 1
+      },
+      "sqlite_integrity": "ok",
+      "sqlite_foreign_key_violations": 0,
+      "loopback_response_requests": 4,
+      "synthetic_usage_deltas": [105, 525, 420],
+      "modeled_setup_tokens": 123,
+      "synthetic_tokens_observed": 1173,
+      "permanent_provisions": 375000
+    },
+    "canonical_setup": {
+      "validated_finish_committed": true,
+      "unexpected_response_finish_rejected": true,
+      "unexpected_response_next_admission_blocked": true,
+      "synthetic_tokens_per_case": 105,
+      "loopback_response_requests_per_case": 1
+    },
+    "evidence_sha256": {
+      "candidate-integrity.json": "23e0c27f9e24d01e20fbfee435cf3991a2c47578b3b604574cc84ee6c1e17736",
+      "rehearsal/browser.log": "9f4ef825fb8984c5ebb317ddc6499848f1d7010c1dac57fd678d521f7410e5a2",
+      "rehearsal/drive.ps1": "981c182ad9584b8cbfced4584f3838be9e0f93265a2c8372e5d8b6bafc8196c9",
+      "rehearsal/durability.json": "b0373cacf8aac6290be9a6b15f645ea7db01a7d32dcfdc33370b7a29a033a64f",
+      "rehearsal/proof.json": "bd6504abeb6c72a135780e2243aeeeb86ed328677707a644f790e77cda9b37e2",
+      "rehearsal/prove_durability.py": "047e2d0f2feaea71919e11d86a016b985a7322cd976c26761a73e3d54557cb62",
+      "rehearsal/si038-budget.jsonl": "54b92bf490f8d6bbbae63b15025d56031f0716f8b78894d94d1827689508b614",
+      "rehearsal/terminal-home.xml": "e9069c6b4e2dbb14f8a25e1138002e9ef2890458173969680585b0a1f4267918",
+      "rehearsal/test_terminal_home.py": "5f12a6a7aecc08d9c5a904d391bd888e09f426e1749bd3bc64a1a182f2ae25d4",
+      "rehearsal/work-observation.json": "89d8b50ed10f705b06a9afe062f55d05cfbdb2e0235011017b1d22a16bace27a",
+      "setup.xml": "cde3eea32ed5a61941893edb3c8a877334f8a54755368b2c6aea42f2d274c490"
+    },
+    "commands": [
+      "rtk proxy uv lock --offline --check",
+      "rtk proxy uv tool run --offline twine check D:/nxs-si034-pending-decisions-251f7ee4/dist/okto_nexus-0.3.8-py3-none-any.whl",
+      "pwsh -NoProfile -File D:/nxs-si038-current-e5b497fb/rehearsal/run.ps1 -Root D:/nxs-si038-current-e5b497fb/rehearsal",
+      "playwright_cli.sh --session=nexus-terminal-home-e5b497fb open about:blank --browser=msedge --idle-timeout=600000",
+      "pwsh -NoProfile -File D:/nxs-si038-current-e5b497fb/rehearsal/drive.ps1 -Root D:/nxs-si038-current-e5b497fb/rehearsal",
+      "rtk proxy python -B D:/nxs-si038-current-e5b497fb/rehearsal/prove_durability.py",
+      "rtk proxy D:/nxs-si038-current-e5b497fb/venv/Scripts/python.exe -B -m pytest -o pythonpath= -p assert_wheel_imports -q --tb=short tests/execution_r4/test_si038_codex_setup_qualification.py --basetemp D:/nxs-si038-current-e5b497fb/setup-pytest --junitxml D:/nxs-si038-current-e5b497fb/setup.xml"
+    ],
+    "external_provider_requests": 0,
+    "actual_paid_campaign": "NOT_RUN",
+    "participant_acceptance": "NOT_RUN"
+  },
+  "catalog_probe_readiness": {
+    "nexus_head": "6075d6d707933252469f6a3a60d014dbeb586a08",
+    "branch": "feature/v0.3.8",
+    "nexus_origin_main": "8d77b50c00b417c86818d027aed7497fababac34",
+    "nexus_main_drift": [630, 0],
+    "connector_head": "2b0000a1b65be8dc9757b7c23a8f7948d0f9a11d",
+    "core_head": "94aeb596e345a1c68c73f766fb21f7d4f539c297",
+    "platform": "Windows 26H2",
+    "tool": "tools/si038_codex_catalog.py",
+    "contiguous_page_limit": 5,
+    "per_page_limit": 50,
+    "allowed_requests": ["initialize", "initialized", "account/read", "model/list"],
+    "account_refresh_requested": false,
+    "refresh_and_revoke_target": "reserved non-listening loopback port",
+    "native_offline": {
+      "version": "0.157.0",
+      "release": "https://github.com/openai/codex/releases/tag/rust-v0.157.0",
+      "archive_sha256": "5ade9d6176378e2e99d32b57123a6f6a0e0395fe261c327cceaef032e6528d77",
+      "engine_sha256": "ed1c7b36e44536809c868864c833af8a857f56599a7a7fe23b908a1ba1093b1f",
+      "report_sha256": "2317658850d6b6fc448693b0b2f61c4ee8fa8545fe480cb4a2038db473084270",
+      "proxy": "reserved non-listening loopback port",
+      "profile": "empty disposable profile",
+      "provider_session_present": false,
+      "models_reported": 7,
+      "default_reported": "gpt-6-astra",
+      "provider_access_verified": false,
+      "exit_code": 0,
+      "leftover_probe_processes": 0,
+      "leftover_probe_profiles": 0
+    },
+    "fixture_protocol_and_isolation_tests_passed": 6,
+    "budget_and_usage_regressions_passed": 17,
+    "authenticated_catalog": "PENDING_USER_AUTHORIZATION",
+    "inference_campaign": "NOT_RUN"
+  },
+  "preventive_budget_boundary": {
+    "platform": "Windows",
+    "intake": {
+      "nexus": {
+        "branch": "feature/v0.3.8",
+        "head": "fd61e97e59791e4eaab0b104b1ae91d3c524b7a0",
+        "origin_main": "8d77b50c00b417c86818d027aed7497fababac34",
+        "head_main_drift": [
+          634,
+          0
+        ]
+      },
+      "connector": {
+        "branch": "feature/v0.0.15",
+        "head": "2b0000a1b65be8dc9757b7c23a8f7948d0f9a11d",
+        "origin_main": "a3017d97b6a295cb2b46b9dd391b4c04ed121ee2",
+        "head_main_drift": [
+          113,
+          0
+        ]
+      },
+      "core": {
+        "branch": "feature/v0.0.16",
+        "head": "94aeb596e345a1c68c73f766fb21f7d4f539c297",
+        "origin_main": "19c99f15b17ae994653ad9e190964229a0e296e8",
+        "head_main_drift": [
+          95,
+          0
+        ]
+      },
+      "working_trees_clean": true
+    },
+    "installed_artifacts_sha256": {
+      "nexus": "0814c210e6107bbd8666dc374c49a1d48295d56fcb5011b139447884daa95971",
+      "connector": "4b6679b5c7143c28245725e5cdf932cd29a8ba12d9d1fa09b84e730094bd04de",
+      "core": "2783456e93947de08c04a2b11dc38cce5d2382ed46b6c6d4094c64ecb7042f6b"
+    },
+    "codex_engine_version": "0.157.0",
+    "codex_engine_sha256": "ed1c7b36e44536809c868864c833af8a857f56599a7a7fe23b908a1ba1093b1f",
+    "artifact_imports_verified": true,
+    "tests": {
+      "before.xml": {
+        "tests": 4,
+        "failures": 2,
+        "errors": 0,
+        "skipped": 0
+      },
+      "after.xml": {
+        "tests": 26,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "native.xml": {
+        "tests": 3,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    "rule": {
+      "maximum_charge_that_allows_admission": 449999,
+      "inclusive_preventive_stop": 450000,
+      "observed_limit": 500000,
+      "permanent_provision": 75000,
+      "tested_late_observed_below_limit": 225315
+    },
+    "native_boundary": {
+      "synthetic_setup_tokens_observed": 375000,
+      "reserved_steps": [
+        "setup"
+      ],
+      "prospective_charge_with_first_work": 450000,
+      "stop_reason": "PREVENTIVE_BUDGET_REACHED",
+      "loopback_model_requests": 1,
+      "setup_replay_started_another_test": false,
+      "rows": {
+        "execution_bindings": 0,
+        "connection_setup_commits": 0,
+        "execution_sessions": 0
+      },
+      "sqlite_integrity": "ok",
+      "sqlite_foreign_key_violations": 0
+    },
+    "evidence_sha256": {
+      "before.xml": "5ffdf3d50eb569f6ee1f82b455a084af71f7fc3170b68ecff16a25a0d26849ba",
+      "before.log": "90a580629333fa4e662fb1208ab6897c3ab21f6b754ff75ce534c588502c5efa",
+      "after.xml": "9a6e05dbe074e2c4a3cfcd92bf1892908b2624d9a446b42f677425316f5eb40d",
+      "after.log": "f412fd80f60f35c6d6d0561edcd07f8b5ee1b75c27e8ed682a6eeb243621f547",
+      "native.xml": "243dee584b71fd1509ac81ea1df2b8855b3896ad249c1d0a209f63f2698bcd2a",
+      "native.log": "4bd6a778aecc7f1b5cc2eacb34bcc9d2cb1cba13c7fdf1056e1e47158aeec5ba",
+      "audit-preventive.json": "2baa2fa7817b41ad4d2f0bdeda01a0cd81dd5bf17b875e08244a5efdc4d51453",
+      "successful-test/si038-budget.jsonl": "768d01bec91126b29a7b06224a8ceee7857978395b98184c87f4817d785444b4",
+      "unexpected-result/si038-budget.jsonl": "514147ddad0517c2869c4d1ae326c33f01f4008951635c4b1f15b05c9a4fd692",
+      "preventive-boundary/si038-budget.jsonl": "36405b5cd9f58d834a10f1da8ef5c1963fcae0f85a5d28baaa6dc9713550b2ae"
+    },
+    "evidence_directory": "D:/nxs-si038-inclusive-budget-fd61e97e",
+    "external_provider_requests": 0,
+    "actual_paid_campaign": "NOT_RUN",
+    "participant_acceptance": "NOT_RUN"
+  },
+  "canonical_usage_notification_shape": {
+    "platform": "Windows x64",
+    "intake": {
+      "nexus": {
+        "branch": "feature/v0.3.8",
+        "head": "7645201799bf478b657a42a3346ca1facdf6198e",
+        "origin_main": "8d77b50c00b417c86818d027aed7497fababac34",
+        "head_main_drift": [
+          640,
+          0
+        ]
+      },
+      "connector": {
+        "branch": "feature/v0.0.15",
+        "head": "2b0000a1b65be8dc9757b7c23a8f7948d0f9a11d",
+        "origin_main": "a3017d97b6a295cb2b46b9dd391b4c04ed121ee2",
+        "head_main_drift": [
+          113,
+          0
+        ]
+      },
+      "core": {
+        "branch": "feature/v0.0.16",
+        "head": "94aeb596e345a1c68c73f766fb21f7d4f539c297",
+        "origin_main": "19c99f15b17ae994653ad9e190964229a0e296e8",
+        "head_main_drift": [
+          95,
+          0
+        ]
+      },
+      "working_trees_clean": true
+    },
+    "method": "thread/tokenUsage/updated",
+    "required_json_total_type": "object",
+    "journal_replay": {
+      "setup": {
+        "tokens_by_turn": [
+          105
+        ],
+        "terminal_outcomes": [
+          "success"
+        ],
+        "original_unchanged_sha256": "9e5a44c47b23f2bd7c1285d5b2faf6fad0d1c74d2811ee12eea34de97557b67c"
+      },
+      "connector": {
+        "tokens_by_turn": [
+          105,
+          525,
+          420
+        ],
+        "terminal_outcomes": [
+          "success",
+          "success",
+          "success"
+        ],
+        "copy_with_removed_total": "INVALID_USAGE_COUNTER",
+        "original_unchanged_sha256": "beb5ebeacd6630940ca70f82e9914a5718509cddb1214d5a96cd551c162e8545"
+      }
+    },
+    "baseline_replay": {
+      "baseline_malformed_copy_tokens": 210,
+      "baseline_malformed_copy_terminal": "success"
+    },
+    "tests": {
+      "before": {
+        "tests": 11,
+        "failures": 6,
+        "errors": 0,
+        "skipped": 0
+      },
+      "after": {
+        "tests": 32,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "native": {
+        "tests": 3,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    "installed_sha256": {
+      "nexus": "63f5c509f01accc15138867eb716b0dad78e5f4f373a4db35b0227869b14a6b0",
+      "connector": "4b6679b5c7143c28245725e5cdf932cd29a8ba12d9d1fa09b84e730094bd04de",
+      "core": "2783456e93947de08c04a2b11dc38cce5d2382ed46b6c6d4094c64ecb7042f6b"
+    },
+    "runtime": {
+      "engine_version": "0.157.0",
+      "engine_sha256": "ed1c7b36e44536809c868864c833af8a857f56599a7a7fe23b908a1ba1093b1f",
+      "loopback_simulator": true,
+      "native_cases": [
+        "successful-test",
+        "unexpected-result",
+        "preventive-boundary"
+      ],
+      "leftover_test_engine_processes": 0
+    },
+    "commands": [
+      "python -B -m pytest -q --tb=short tests/test_si038_codex_usage.py",
+      "python -B -m pytest -q --tb=short tests/test_si038_codex_usage.py tests/test_si038_codex_budget.py tests/test_si038_codex_catalog.py",
+      "python -B <evidence>/replay-journals.py <evidence> <loopback-setup-journal> <loopback-connector-journal>",
+      "python -B <evidence>/replay-baseline.py <evidence>/connector-malformed-copy.db",
+      "python -B -m pytest -o pythonpath= -p assert_setup_wheels -q --tb=short tests/execution_r4/test_si038_codex_setup_qualification.py"
+    ],
+    "evidence_directory": "C:/Users/jpamb/AppData/Local/Temp/nexus-si038-accounting-shape-76452017",
+    "evidence_sha256": {
+      "before.xml": "8b38877ed851856e39dccaabcf441c10be827edef0172d075dd630eebdbb2548",
+      "before.log": "0248c24f69f2c18a1dc939b0be23490a083068fd3313d7a24570326b78d7a8be",
+      "after.xml": "d155bc4643ce34a2e307a424ef885803864db838a3135a1e5228f53e1c59d1ab",
+      "after.log": "5a6d583eeb5ebbcaa4749913f5972e9223a56890cbdeaf8c51f4e9f664516525",
+      "native.xml": "494945ab952ce617948d13c1a32cde20659fa0d45f3b2d76733a082938d309e0",
+      "native.log": "a4c7dde1a36243e90542f0251bbd5fd157c67ab26f491981c809a801012900bc",
+      "baseline-replay.json": "353228aba966f8fe61bc41a1e8092469c52e0be31f71e68984dd34500de2749f",
+      "journal-replay.json": "e3aa3034bddcec8e96ce81a1c5d97db7264c73b701110c4c8d4f8a277c50b912",
+      "replay-journals.py": "99a3f7b2bad1fe635e173df7c9a65adb542cb83ddd81febf8a4fcd33a06fbc03",
+      "replay-baseline.py": "34f4665d30e911201d700afef0a07462b09b7e088c2c2daa6895ecd02add1113"
+    },
+    "external_provider_requests": 0,
+    "authenticated_catalog": "NOT_RUN",
+    "actual_paid_campaign": "NOT_RUN",
+    "migration": "none"
+  },
+  "completed_usage_refresh": {
+    "platform": "Windows x64",
+    "intake": {
+      "nexus": {
+        "branch": "feature/v0.3.8",
+        "head": "3bf87912e60bfa8feadb01800d36e49bb59a605d",
+        "origin_main": "8d77b50c00b417c86818d027aed7497fababac34",
+        "head_main_drift": [
+          641,
+          0
+        ]
+      },
+      "connector": {
+        "branch": "feature/v0.0.15",
+        "head": "2b0000a1b65be8dc9757b7c23a8f7948d0f9a11d",
+        "origin_main": "a3017d97b6a295cb2b46b9dd391b4c04ed121ee2",
+        "head_main_drift": [
+          113,
+          0
+        ]
+      },
+      "core": {
+        "branch": "feature/v0.0.16",
+        "head": "94aeb596e345a1c68c73f766fb21f7d4f539c297",
+        "origin_main": "19c99f15b17ae994653ad9e190964229a0e296e8",
+        "head_main_drift": [
+          95,
+          0
+        ]
+      },
+      "working_trees_clean": true
+    },
+    "replay": {
+      "initial_tokens": 105,
+      "late_tokens": 375000,
+      "before_reservation_charged": 150000,
+      "prospective_charge_after_reread": 450000,
+      "after_decision": "PREVENTIVE_BUDGET_REACHED"
+    },
+    "tests": {
+      "utilities": {
+        "tests": 39,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "native_setup": {
+        "tests": 4,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    "native_fixture": {
+      "observations": [
+        105,
+        375000
+      ],
+      "verified_same_turn": true,
+      "injected_on_journal_copy": true,
+      "reserved_steps": [
+        "setup"
+      ],
+      "one_model_request": true,
+      "database_rows": {
+        "execution_bindings": 0,
+        "connection_setup_commits": 0,
+        "execution_sessions": 0
+      },
+      "quick_check": "ok",
+      "foreign_key_violations": 0,
+      "budget_sha256": "e4d4100d3da204470af4c93a581616a693520984a972d20da85c4114cf28c435"
+    },
+    "installed_sha256": {
+      "nexus": "63f5c509f01accc15138867eb716b0dad78e5f4f373a4db35b0227869b14a6b0",
+      "connector": "4b6679b5c7143c28245725e5cdf932cd29a8ba12d9d1fa09b84e730094bd04de",
+      "core": "2783456e93947de08c04a2b11dc38cce5d2382ed46b6c6d4094c64ecb7042f6b",
+      "codex_app_server_0_157_0": "ed1c7b36e44536809c868864c833af8a857f56599a7a7fe23b908a1ba1093b1f"
+    },
+    "commands": [
+      "python -B <evidence>/replay-late.py <run-dir> <closed-loopback-setup-journal> before|after",
+      "python -B -m pytest -q --tb=short tests/test_si038_codex_budget.py tests/test_si038_codex_usage.py tests/test_si038_codex_catalog.py",
+      "python -B -m pytest -o pythonpath= -p assert_setup_wheels -q --tb=short tests/execution_r4/test_si038_codex_setup_qualification.py"
+    ],
+    "evidence_directory": "C:/Users/jpamb/AppData/Local/Temp/nexus-si038-late-consumption-3bf87912",
+    "evidence_sha256": {
+      "before-replay.json": "b3aaed458a16887d327d46fdae32ab9d9a9dff0d5723afdb7344d72fe931a3a6",
+      "after-replay.json": "f2c0c0e0cdae9229b0c439869747c7a93ec80ca2f8156bdbaa0bc161ea5fea19",
+      "replay-late.py": "ed2cc922ae8c5f2df71aa31a69c00f35c663fb07821514c476cc38371fb4d984",
+      "final-unit.xml": "68d7edb6fc53e8cc2fba1ae76c05efcb9d75c496404feca8337a4b125a453f6f",
+      "final-unit.log": "6a9c5687f895547e42b8550d166af74d0e8edbd1154d521348c2dfd7cec0f593",
+      "native.xml": "8bcb2e020ef547288913feb43da73dc2ec53a3d5dd3f596510a01f3f51718466",
+      "native.log": "23c16edefa714370c9d3286a1dec9ae6abc37017a13cbf40a98b45b2457d157c"
+    },
+    "external_provider_requests": 0,
+    "actual_paid_campaign": "NOT_RUN",
+    "migration": "none"
+  },
+  "active_turn_usage_before_controls": {
+    "inspected_nexus_head": "ad440fca42253825fef9138ce05f72a11704b150",
+    "nexus_wheel_sha256": "af370051ed57f3106acb3a6d1a4324d01a7b6aab22cf4f5ebb2616bdd1bc0887",
+    "connector_wheel_sha256": "4b6679b5c7143c28245725e5cdf932cd29a8ba12d9d1fa09b84e730094bd04de",
+    "core_wheel_sha256": "2783456e93947de08c04a2b11dc38cce5d2382ed46b6c6d4094c64ecb7042f6b",
+    "codex_app_server_0_157_0_sha256": "ed1c7b36e44536809c868864c833af8a857f56599a7a7fe23b908a1ba1093b1f",
+    "platform": "Windows x64",
+    "evidence_directory": "D:/nxs-si038-active-usage-ad440fca",
+    "baseline_regression": "test_queue_reservation_requires_a_reader_for_the_active_turn",
+    "failed_before_fix": true,
+    "tests": {
+      "source_focused_passed": 46,
+      "installed_and_focused_passed": 50,
+      "installed_native_setup_cases": 4,
+      "installed_exit_code": 0,
+      "junit_sha256": "772c3b6f8d83ee360696ab0dd24ab934d973c27bedbf2caa2618406f75a5c66c",
+      "log_sha256": "857f2f699f4e04cb973657ae4b2f37afb2257e96782ee4782e872aa7fd92a02c",
+      "command": "python -B -m pytest -c pyproject.toml -o pythonpath= -o asyncio_default_fixture_loop_scope=function -p assert_contract_wheel -p anyio.pytest_plugin -p pytest_asyncio.plugin tests/execution_r4/test_si038_codex_setup_qualification.py tests/test_si038_codex_budget.py tests/test_si038_codex_usage.py tests/test_si038_codex_catalog.py --basetemp D:/nxs-si038-active-usage-ad440fca/pytest --junitxml D:/nxs-si038-active-usage-ad440fca/installed.xml -q"
+    },
+    "replay": {
+      "source_journal_sha256": "f833c00560ed12651b3aff395a8ae8c7b0dfda909ac170a42701772bf4706fd0",
+      "source_journal_preserved": true,
+      "original_order_admissions": 5,
+      "original_order_observed_simulated_tokens": 1173,
+      "original_order_provisioned_tokens": 375000,
+      "injected_active_tokens_after_queue": 225000,
+      "preventive_charge": 450000,
+      "queued_reservation_retained": true,
+      "steer_reserved_after_limit": false,
+      "external_provider_requests": 0,
+      "command": "python -B D:/nxs-si038-active-usage-ad440fca/replay.py D:/nxs-si038-active-usage-ad440fca",
+      "sha256": {
+        "replay.py": "7a26f6c7a64947d0f20c5dd3783aa287a4fb13159f446c6c393f23dc438cc466",
+        "replay.json": "e6819e1ed207c983c8f3ef9905898085f2246ba9f8506fc7236a5a7efba73f4e",
+        "original-order/si038-budget.jsonl": "dbb07a06a7e7c75d281ad90ad885c347b8182656ae4d92c1a7f121cb5af7ea7b",
+        "revised-active-counter/si038-budget.jsonl": "997a1215ca19cf7c8866cd7143d54eff123f7a47a5abb089862c8545f142b960"
+      }
+    },
+    "actual_paid_campaign": "NOT_RUN"
+  },
+  "current_native_journey_with_active_accounting": {
+    "inspected_nexus_head": "8e27b1b1a38a06c1394f821150c2d48bb9bbf88a",
+    "nexus_wheel_sha256": "af370051ed57f3106acb3a6d1a4324d01a7b6aab22cf4f5ebb2616bdd1bc0887",
+    "connector_wheel_sha256": "4b6679b5c7143c28245725e5cdf932cd29a8ba12d9d1fa09b84e730094bd04de",
+    "core_wheel_sha256": "2783456e93947de08c04a2b11dc38cce5d2382ed46b6c6d4094c64ecb7042f6b",
+    "codex_app_server_0_157_0_sha256": "ed1c7b36e44536809c868864c833af8a857f56599a7a7fe23b908a1ba1093b1f",
+    "codex_viewer_0_170_0_sha256": "8d06dc231dba649c7d48d3eecab239c452a1ac498c41dd6492a6f301b90a22ce",
+    "platform": "Windows x64, ConPTY, Edge 158.0.4370.33",
+    "qualification_level": "installed_runtime_real_app_server_viewer_connector_and_browser_simulated_model",
+    "setup_usage_simulated_separately": true,
+    "active_journal_reads": {
+      "before_binding": true,
+      "before_queue_reservation": true,
+      "before_steer_reservation": true,
+      "same_turn_for_all_reads": true,
+      "tokens_reported_at_each_read": [null, null, null]
+    },
+    "permanent_provisions": 375000,
+    "simulated_observed_tokens": 1173,
+    "native_thread_count": 1,
+    "native_process_launches": 1,
+    "native_turns": 3,
+    "native_steers": 1,
+    "viewer_detaches_before_terminal_result": 2,
+    "retained_results": 3,
+    "scoped_original_work_events_observed": 43,
+    "sqlite_integrity": "ok",
+    "sqlite_foreign_key_violations": 0,
+    "loopback_model_requests": 4,
+    "external_provider_requests": 0,
+    "canonical_close_and_listener_exit": true,
+    "native_tests_passed": 1,
+    "exit_codes": {"native": 0, "browser": 0, "durability": 0, "audit": 0},
+    "first_fixture_failure": "The protected operator session was unavailable when the connector spawned Nexus. A fresh disposable installation loaded the vault fixture only under its test home.",
+    "evidence_directory": "D:/nxs-si038-native-vault-8e27b1b1",
+    "temporary_venv_removed": true,
+    "reproduction_setup": "Recreate venv with Python 3.13.1, sync requirements.txt offline, and copy vault-loader.pth into that venv's Lib/site-packages before running run.ps1.",
+    "commands": [
+      "powershell -NoProfile -File D:/nxs-si038-native-vault-8e27b1b1/run.ps1",
+      "node D:/nxs-si038-native-vault-8e27b1b1/browser.cjs D:/nxs-si038-native-vault-8e27b1b1",
+      "python -B D:/nxs-si038-native-vault-8e27b1b1/prove_durability.py",
+      "python -B D:/nxs-si038-native-vault-8e27b1b1/audit.py"
+    ],
+    "sha256": {
+      "test_terminal_home.py": "faba4d626d0b9cbfaa7503986ddcce81269ae6343619d57cc7af9e9c98045c02",
+      "browser.cjs": "0fa5cdcce011a841f33a93c41bc8990d843610c9e00ab46c337406c4afabc8de",
+      "run.ps1": "2b8d579800b23b3719cdbbad11a88dd532aa9f2da776aa626420a27cb9b9ec46",
+      "requirements.txt": "1f632ea0937844fe5308c4496e1f05e23755673dae6d202ffc22f4ac7cbc7c36",
+      "terminal-home.xml": "b85ce3cbad21eb5dfb6dee3d2efc45e72f9483856099dc9267d7ec9ad4fc55cb",
+      "accounting-controls.json": "6aeee72677ada29581463f190ce36061a4019168f05453728f547ecbad6eea42",
+      "browser-final.json": "08465178bbf6d3b5ddb3047bbda47f01185ecb6ee8f8790608f93d4d22df4d1e",
+      "si038-budget.jsonl": "d8e6198e129a86481dd2e83bcff87248a508157055b669aae2bb26f281de1a01",
+      "proof.json": "bd6504abeb6c72a135780e2243aeeeb86ed328677707a644f790e77cda9b37e2",
+      "durability.json": "b0373cacf8aac6290be9a6b15f645ea7db01a7d32dcfdc33370b7a29a033a64f",
+      "vault-loader.pth": "25111e49fbbe09e856600aefb7768e298fdbdd1549239cdf9c60c44e8e4bf41a"
+    },
+    "actual_paid_campaign": "NOT_RUN"
+  },
+  "native_queue_retained_at_preventive_stop": {
+    "inspected_nexus_head": "67e8b2189f7a8ed925cd7a76634310abea25eaa8",
+    "artifact_reference": "current_native_journey_with_active_accounting",
+    "platform": "Windows x64, ConPTY, Edge 158.0.4370.33",
+    "qualification_level": "installed_runtime_real_app_server_viewer_connector_and_browser_simulated_model",
+    "fault_scope": "Usage report injected into a disposable copy read only by the budget controller",
+    "injected_active_turn_tokens": 225000,
+    "native_journal_cumulative_simulated_tokens": 630,
+    "budget_only_snapshot_cumulative_tokens": 225105,
+    "preventive_charge_retained": 450000,
+    "reserved_steps": ["setup", "home", "interactive", "queued"],
+    "steer_reservations": 0,
+    "steer_operations": 0,
+    "steer_requests_to_app_server": 0,
+    "original_queue_final_state": "ACCEPTED_NATIVE",
+    "queue_usage_observed_after_stop": 315,
+    "original_queue_delivered_once": true,
+    "native_thread_count": 1,
+    "native_process_launches": 1,
+    "native_turns": 3,
+    "same_session_results": 3,
+    "viewer_detaches_before_terminal_result": 2,
+    "sqlite_integrity": "ok",
+    "sqlite_foreign_key_violations": 0,
+    "loopback_model_requests": 3,
+    "external_provider_requests": 0,
+    "canonical_close_and_listener_exit": true,
+    "native_tests_passed": 1,
+    "exit_codes": {"native": 0, "browser": 0, "audit": 0},
+    "first_fixture_failure": "Missing contextlib.closing import before the snapshot was created",
+    "evidence_directory": "D:/nxs-si038-native-stop-confirmed-67e8b218",
+    "reproduction_setup": "Recreate venv with Python 3.13.1, sync requirements.txt offline, and copy vault-loader.pth into that venv's Lib/site-packages before running run.ps1.",
+    "commands": [
+      "powershell -NoProfile -File D:/nxs-si038-native-stop-confirmed-67e8b218/run.ps1",
+      "node D:/nxs-si038-native-stop-confirmed-67e8b218/browser.cjs D:/nxs-si038-native-stop-confirmed-67e8b218",
+      "python -B D:/nxs-si038-native-stop-confirmed-67e8b218/audit-stop.py"
+    ],
+    "sha256": {
+      "test_terminal_home.py": "56bd4d890606a028d6c6df9479c4fe5ac05ab156b8e881ff0ba798eea47a64d8",
+      "browser.cjs": "0fa5cdcce011a841f33a93c41bc8990d843610c9e00ab46c337406c4afabc8de",
+      "run.ps1": "b07dd762ae212fe28dddf8246361be0e88b3ababe4ffe31561557450f9cb0de5",
+      "terminal-home.xml": "0b64a88d050efc46dff26e02891286caec71889ce91ea344affbf2d1e9e4e154",
+      "proof.json": "3aa62ddab779fa12dde517e6c81ae89f8915a2d7218bd08783250107331d733e",
+      "browser-final.json": "08465178bbf6d3b5ddb3047bbda47f01185ecb6ee8f8790608f93d4d22df4d1e",
+      "preventive-stop.json": "ac9b26979e34db4c1e9d8a4db4b535ce98ce19c20da98b5a364245f69abfe55e",
+      "si038-budget.jsonl": "6bed29805c220f2845664e8a675839b006e90e4d0eb64ff0dda089c43fc647b7",
+      "audit-stop.py": "6d585668b241be8ff6a03d374ab37dd5ee4d3daa7a6cd5b9523f40344b1916a3",
+      "requirements.txt": "1f632ea0937844fe5308c4496e1f05e23755673dae6d202ffc22f4ac7cbc7c36",
+      "vault-loader.pth": "b2c7d033c03e0f2dd4077803352d3a00158d01999a6a0e6392542160b1502372"
+    },
+    "actual_paid_campaign": "NOT_RUN"
+  }
+}

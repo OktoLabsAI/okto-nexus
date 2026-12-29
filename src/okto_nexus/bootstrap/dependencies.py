@@ -67,6 +67,8 @@ from okto_nexus.adapters.outbound.sqlite.policy_repo import (
     SqlitePolicyRepo,
 )
 from okto_nexus.adapters.outbound.sqlite.poll_tokens_repo import SqlitePollTokenRepo
+from okto_nexus.adapters.outbound.sqlite.observations_repo import SqliteObservationRepo
+from okto_nexus.adapters.outbound.sqlite.observation_correlations_repo import SqliteObservationCorrelationRepo
 from okto_nexus.adapters.outbound.sqlite.tag_catalog_repo import SqliteTagCatalogRepo
 from okto_nexus.adapters.outbound.telemetry import LocalTelemetryEventStore, NexusTelemetryHttpSink
 from okto_nexus.adapters.outbound.telemetry.event_emitter import TelemetryEventEmitter
@@ -125,6 +127,8 @@ def build_repos(clock: Clock, config: NexusConfig) -> tuple[Repos, EventEmitter]
 
     Returns the populated :class:`Repos` registry and the shared emitter.
     """
+    from ..adapters.outbound.sqlite.coordination_requests import SqliteCoordinationRequestRepo
+    from ..adapters.outbound.sqlite.remote_setup_repo import SqliteRemoteSetupRepo
     events_repo = SqliteEventRepo(clock)
     repos = Repos(
         workspaces=SqliteWorkspaceRepo(clock),
@@ -133,6 +137,7 @@ def build_repos(clock: Clock, config: NexusConfig) -> tuple[Repos, EventEmitter]
         events=events_repo,
         channels=SqliteChannelRepo(clock),
         messages=SqliteMessageRepo(clock),
+        coordination_requests=SqliteCoordinationRequestRepo(),
         deliveries=SqliteMessageDeliveryRepo(clock),
         tasks=SqliteTaskRepo(clock),
         handoffs=SqliteHandoffRepo(clock),
@@ -156,6 +161,9 @@ def build_repos(clock: Clock, config: NexusConfig) -> tuple[Repos, EventEmitter]
         comm_bindings=SqliteAgentCommBindingRepo(clock),
         approvals=SqliteApprovalRepo(),
         poll_tokens=SqlitePollTokenRepo(clock),
+        remote_setup=SqliteRemoteSetupRepo(),
+        observations=SqliteObservationRepo(),
+        observation_correlations=SqliteObservationCorrelationRepo(),
     )
     emitter = SqliteEventEmitter(events_repo)
     return repos, emitter
@@ -250,9 +258,9 @@ def bootstrap(
     from ..application.execution_binding_approvals import (
         BINDING_APPROVAL_ACTION, ExecutionBindingApprovals,
     )
+    binding_decisions = ExecutionBindingApprovals(access=build_execution_access(deps))
     approvals.register_transactional_decision(
-        BINDING_APPROVAL_ACTION,
-        ExecutionBindingApprovals(access=build_execution_access(deps)).decide)
+        BINDING_APPROVAL_ACTION, binding_decisions.decide, detail=binding_decisions.detail)
     from importlib.util import find_spec
     if find_spec("nexus_connector_core") is not None:
         from ..application.execution_native_decisions import ExecutionNativeDecisions

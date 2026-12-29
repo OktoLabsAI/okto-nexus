@@ -4,7 +4,7 @@ This is context, not a principal or an authentication mechanism. Callers must
 authorize the operation before projecting it and revalidate before transport.
 No metadata, credential, private policy, path or native configuration is copied.
 """
-from ..domain.messages import is_lifecycle_notice
+from ..domain.messages import is_server_notice
 from ..domain.routing import normalize_capabilities
 from ..errors import ErrorCode, OktoNexusError
 import json
@@ -26,7 +26,7 @@ def relay_text(relay_results, max_depth=None):
         hops = f"{max_depth} hops" if max_depth else "a fixed number of hops"
         return ("Your final answer is sent to the sender as a new message. "
                 "Do not also send it with message_create. "
-                "End with NO_REPLY when no answer is needed. "
+                "When no answer is needed, write NO_REPLY alone on the last line. "
                 f"A conversation stops relaying after {hops}; then use message_create.")
     return "Your final answer is stored only. To reach any agent, call message_create."
 
@@ -37,7 +37,8 @@ def delivery_prompt(envelope):
     context.pop("trust", None)
     runtime = context.get("runtime_context") or {}
     note = ""
-    notice = any(isinstance(part, dict) and part.get("type") == "text" and is_lifecycle_notice(part.get("text"))
+    notice = any(isinstance(part, dict) and part.get("type") == "text"
+                 and is_server_notice(context.get("message_id"), part.get("text"))
                  for part in context.get("content") or ())
     if notice:
         # The relay skips a turn that answers a system notice (#92).

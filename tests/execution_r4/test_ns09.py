@@ -164,11 +164,332 @@ def admit(deps, app):
     return resolution
 
 
+def assert_session_input_authority(deps, app, access, scope, expected_grant, channel):
+    from dataclasses import replace
+
+    from okto_nexus.application.session_interaction_authority import enqueue_human_input
+    from okto_nexus.domain.execution.keys import SessionKey, SessionOwnerGeneration
+    from okto_nexus.domain.session_interaction import InputAuthor, InputDeliveryState, InputScope
+
+    auth = app.state.operator_auth
+    assert auth.configure('fixture-operator', 'fixture-password', local=True)
+    token = auth.login('fixture-operator', 'fixture-password')
+    author = InputAuthor(auth.authority_reference(token), 'web')
+    factory = deps.connection_factory
+    exact = InputScope(SessionKey(scope['server_id'], scope['executor_id'], scope['session_id']),
+        SessionOwnerGeneration(scope['session_owner_generation']), scope['binding_id'], scope['workspace_id'],
+        scope['workspace_binding_id'], scope['agent_id'])
+    tables = ('execution_client_intents', 'execution_operations', 'execution_dispatch_outbox')
+    with factory.unit_of_work(write=False) as uow:
+        counts = tuple(uow.connection.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in tables)
+    args = dict(factory=factory, access=access, author=author, authority_fence=auth.authority_fence,
+                current_capability_revision=lambda uow, scope: 'synthetic-capability',
+                client_intent_id='human-input', capability_revision='synthetic-capability', text='Queued input')
+    stale = replace(exact, generation=SessionOwnerGeneration(scope['session_owner_generation'] + 1))
+    with pytest.raises(OktoNexusError, match='exact session is unavailable'):
+        enqueue_human_input(scope=stale, **args)
+    with pytest.raises(OktoNexusError, match='capability changed'):
+        enqueue_human_input(scope=exact, **{**args, 'capability_revision': 'stale-capability'})
+    accepted = enqueue_human_input(scope=exact, **args)
+    assert accepted.status is InputDeliveryState.QUEUED
+    assert enqueue_human_input(scope=exact, **args) == accepted
+    with factory.unit_of_work(write=False) as uow:
+        conn = uow.connection
+        assert tuple(conn.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in tables) == counts
+        active_grant = conn.execute('SELECT revision,used_executions FROM runtime_execution_grants WHERE grant_id=?',
+                                   (expected_grant,)).fetchone()
+        stored = conn.execute('SELECT authority_ref,source_grant_id,source_grant_revision FROM session_interaction_inputs'
+                              ' WHERE input_id=?', (accepted.input_id,)).fetchone()
+        assert tuple(stored) == (author.authority_ref, expected_grant, active_grant['revision'])
+        assert active_grant['used_executions'] == 0
+    assert_staged_input_respects_shared_pump(deps, app, access, exact, channel)
+    assert_interrupt_commits_exact_target_with_barrier(deps, app, access, exact, author, accepted.queue_revision)
+    assert_promotion_competes_with_next_turn(deps, app, access, exact, author, accepted, channel)
+    assert enqueue_human_input(scope=exact, **args) == accepted
+    auth.logout(token)
+    with pytest.raises(OktoNexusError, match='no longer signed in'):
+        enqueue_human_input(scope=exact, **args)
+
+
+def assert_staged_input_respects_shared_pump(deps, app, access, exact, channel):
+    from dataclasses import replace
+
+    from nexus_connector_core import CapacityReservation, capacity_reservation_id
+
+    from okto_nexus.adapters.outbound.sqlite.session_interaction import (
+        confirm_dispatch_capacity,
+        prepare_dispatch_head,
+        project_input_receipt,
+    )
+    from okto_nexus.adapters.outbound.sqlite.session_interaction_queue_controls import set_input_queue_paused
+    from okto_nexus.application.execution_dispatch import release_unsent_dispatch
+    from okto_nexus.application.execution_domain_delivery import DeliveryTransactionFactory
+    from okto_nexus.application.execution_native_facts import stamp
+    from okto_nexus.application.runtime_availability import CapacityHost
+    from okto_nexus.application.session_interaction_dispatch import admit_held_input, prepare_input_capacity
+
+    context = RuntimeRequestContext('operator', 'operator_session', trusted_local_operator=True)
+    factory = deps.connection_factory
+    with (pytest.raises(RuntimeError, match='rollback staged fixture'),
+          app.state.operator_auth.authority_fence() as resolve, factory.unit_of_work() as uow):
+        borrowed = DeliveryTransactionFactory(uow)
+        now = stamp(access.clock.now_iso())
+        head = prepare_dispatch_head(uow, scope=exact, now=now)
+        assert head is not None and head.source_grant is not None
+        common = {'actor_agent_id': 'operator', 'context': context, 'access': access,
+                  'fresh_publications': app.state.inventory_fresh_publications, 'remote_ready': True}
+
+        def admit_turn(client_id, text):
+            resolution = resolve_execution_intent(borrowed, request={
+                'client_intent_id': client_id, 'intent': 'turn.submit', 'agent_id': exact.agent_id,
+                'binding_id': exact.binding_id, 'workspace_binding_id': exact.workspace_binding_id,
+                'session_id': exact.session.session_id, 'text': text,
+            }, **common)
+            assert resolution['can_submit'], resolution['blockers']
+            submit_execution_operation(borrowed, request={name: resolution[name] for name in (
+                'client_intent_id', 'operation_id', 'intent_hash', 'resolution_revision')}, **common)
+            return resolution
+
+        authority = {'factory': factory, 'access': access, 'resolve_human': resolve, 'scope': exact,
+                     'current_capability_revision': lambda uow, scope: 'synthetic-capability'}
+        attempt = prepare_input_capacity(uow, host=CapacityHost(channel, None, 'fixture-boot'), **authority)
+        request = attempt.request
+        held = CapacityReservation(capacity_reservation_id(request), request, 'HELD', 1, 9000, None)
+        stale = replace(held, request=replace(request,
+            scope=replace(request.scope, connection_generation=channel.connection_generation + 1)))
+        input_args = {**authority, 'fresh_publications': app.state.inventory_fresh_publications, 'remote_ready': True}
+        uow.connection.execute('SAVEPOINT stale_reservation')
+        with pytest.raises(OktoNexusError, match='differs from the prepared capacity request'):
+            admit_held_input(uow, reservation=stale, **input_args)
+        uow.connection.execute('ROLLBACK TO stale_reservation')
+        uow.connection.execute('RELEASE stale_reservation')
+        consumption = admit_held_input(uow, reservation=held, **input_args)
+        linked = uow.connection.execute('SELECT operation_id,capacity_state FROM session_interaction_inputs WHERE input_id=?',
+                                        (head.input_id,)).fetchone()
+        assert tuple(linked) == (consumption.turn_operation_id, 'WAITING_CONSUMPTION')
+        operation = uow.connection.execute('SELECT intent_hash FROM execution_operations WHERE operation_id=?',
+                                           (consumption.turn_operation_id,)).fetchone()
+        assert operation['intent_hash'] == consumption.turn_intent_hash
+        outbox = uow.connection.execute('SELECT dispatch_state FROM execution_dispatch_outbox WHERE operation_id=?',
+                                        (consumption.turn_operation_id,)).fetchone()
+        assert outbox['dispatch_state'] == 'WAITING_INTERACTION_CAPACITY'
+        assert prepare_dispatch_head(uow, scope=exact, now=now) is None
+        admit_turn('fixture-concurrent-r4', 'Concurrent text')
+        assert reserve_execution_dispatch(borrowed, server_id=exact.session.server_id,
+            executor_id=exact.session.executor_id, remote_ready=True) is None
+        confirmed = replace(held, state='CONSUMED', capacity_revision=2, consumption=consumption)
+        capacity_args = {'scope': exact, 'operation_id': consumption.turn_operation_id}
+        with pytest.raises(OktoNexusError, match='different input capacity claim'):
+            confirm_dispatch_capacity(uow, observed=replace(confirmed, reservation_id='other-reservation'), **capacity_args)
+        confirm_dispatch_capacity(uow, observed=confirmed, **capacity_args)
+        confirm_dispatch_capacity(uow, observed=confirmed, **capacity_args)
+        send_reservation = reserve_execution_dispatch(borrowed, server_id=exact.session.server_id,
+            executor_id=exact.session.executor_id, remote_ready=True)
+        assert send_reservation.operation_id == consumption.turn_operation_id
+        assert send_reservation.session_input
+        send_args = {'reservation': send_reservation, 'remote_ready': True, 'access': access,
+                     'fresh_publications': app.state.inventory_fresh_publications}
+        revision = uow.connection.execute('SELECT revision FROM session_interaction_queues').fetchone()[0]
+        pause_args = {'scope': exact, 'capability_revision': 'pause', 'verify_authority': lambda: 'pause'}
+        paused = set_input_queue_paused(uow, paused=True, expected_queue_revision=revision, **pause_args)
+        with pytest.raises(OktoNexusError, match='queue is paused') as blocked:
+            begin_execution_send(borrowed, **send_args)
+        assert blocked.value.details['transient'] == 'session_input_paused'
+        release_unsent_dispatch(borrowed, reservation=send_reservation)
+        assert reserve_execution_dispatch(borrowed, server_id=exact.session.server_id,
+            executor_id=exact.session.executor_id, remote_ready=True) is None
+        set_input_queue_paused(uow, paused=False, expected_queue_revision=paused.queue_revision, **pause_args)
+        send_reservation = reserve_execution_dispatch(borrowed, server_id=exact.session.server_id,
+            executor_id=exact.session.executor_id, remote_ready=True)
+        assert send_reservation.operation_id == consumption.turn_operation_id and send_reservation.attempt_no == 2
+        send_args['reservation'] = send_reservation
+        with pytest.raises(OktoNexusError, match='input author cannot be verified'):
+            begin_execution_send(borrowed, **send_args)
+        with pytest.raises(OktoNexusError, match='no longer signed in'):
+            begin_execution_send(borrowed, resolve_session_input_human=lambda _: None,
+                session_input_capability_revision=input_args['current_capability_revision'], **send_args)
+        assert uow.connection.execute('SELECT used_executions FROM runtime_execution_grants').fetchone()[0] == 0
+        authorized = begin_execution_send(borrowed, resolve_session_input_human=resolve,
+            session_input_capability_revision=input_args['current_capability_revision'], **send_args)
+        assert authorized.frame['operation_id'] == consumption.turn_operation_id
+        assert uow.connection.execute('SELECT possible_effect FROM session_interaction_inputs WHERE input_id=?',
+                                      (head.input_id,)).fetchone()[0] == 1
+        with pytest.raises(OktoNexusError, match='reservation changed'):
+            begin_execution_send(borrowed, resolve_session_input_human=resolve,
+                session_input_capability_revision=input_args['current_capability_revision'], **send_args)
+        key = (exact.session.server_id, exact.session.executor_id, consumption.turn_operation_id)
+        uow.connection.execute("UPDATE execution_dispatch_outbox SET dispatch_state='DISPATCHED' "
+                               "WHERE server_id=? AND executor_id=? AND operation_id=?", key)
+        uow.connection.execute("UPDATE execution_operations SET admission_state='DISPATCHED' "
+                               "WHERE server_id=? AND executor_id=? AND operation_id=?", key)
+        project_input_receipt(uow.connection, operation_key=key, stage='ACCEPTED',
+                              possible_effect=True, native_id='fixture-turn')
+        assert reserve_execution_dispatch(borrowed, server_id=exact.session.server_id,
+            executor_id=exact.session.executor_id, remote_ready=True) is None
+        uow.connection.execute("UPDATE execution_operations SET admission_state='RESOLVED_TERMINAL' "
+                               "WHERE server_id=? AND executor_id=? AND operation_id=?", key)
+        following = reserve_execution_dispatch(borrowed, server_id=exact.session.server_id,
+            executor_id=exact.session.executor_id, remote_ready=True)
+        assert following and following.operation_id != consumption.turn_operation_id
+        raise RuntimeError('rollback staged fixture')
+
+
+def assert_interrupt_commits_exact_target_with_barrier(deps, app, access, exact, author, queue_revision):
+    from contextlib import nullcontext
+
+    from okto_nexus.adapters.outbound.sqlite.session_interaction_queue_controls import (
+        is_input_queue_paused,
+        set_input_queue_paused,
+    )
+    from okto_nexus.application.execution_domain_delivery import (
+        DeliveryTransactionFactory,
+    )
+    from okto_nexus.application.session_interaction_controls import (
+        request_exact_human_interrupt,
+    )
+    from okto_nexus.application.session_interaction_targets import ExactNativeTurn
+    from tests.session_interaction.test_receipt_lookup import _store_operation
+
+    with (pytest.raises(RuntimeError, match='rollback control fixture'),
+          app.state.operator_auth.authority_fence() as resolve, deps.connection_factory.unit_of_work() as uow):
+        borrowed = DeliveryTransactionFactory(uow)
+        _store_operation(uow, exact, 'fixture-active-turn', 'turn.submit')
+        target = ExactNativeTurn('fixture-turn', 'fixture-active-turn', 'fixture-interrupt', 'fixture-stream')
+
+        def revision_for(*_):
+            return target.revision
+
+        options = {'factory': borrowed, 'access': access, 'authority_fence': lambda: nullcontext(resolve),
+                   'current_interrupt_target': lambda *_: target, 'scope': exact, 'author': author,
+                   'client_intent_id': 'fixture-exact-interrupt', 'capability_revision': 'fixture-interrupt',
+                   'expected_queue_revision': queue_revision, 'remote_ready': True,
+                   'fresh_publications': app.state.inventory_fresh_publications}
+        operation, reused = request_exact_human_interrupt(native_turn_id='fixture-turn', **options)
+        operation_id = operation['operation_id']
+        assert not reused and is_input_queue_paused(uow.connection, exact.session)
+        with pytest.raises(OktoNexusError, match='different content'):
+            request_exact_human_interrupt(native_turn_id='replacement-turn', **options)
+        reserved = reserve_execution_dispatch(borrowed, server_id=exact.session.server_id,
+            executor_id=exact.session.executor_id, remote_ready=True)
+        assert reserved.operation_id == operation_id and reserved.session_control
+        send = {'reservation': reserved, 'access': access, 'remote_ready': True,
+                'fresh_publications': app.state.inventory_fresh_publications}
+        with pytest.raises(OktoNexusError, match='interrupt author cannot be verified'):
+            begin_execution_send(borrowed, **send)
+        with pytest.raises(OktoNexusError, match='no longer signed in'):
+            begin_execution_send(borrowed, resolve_session_input_human=lambda _: None,
+                session_interrupt_capability_revision=revision_for, **send)
+        authorized = begin_execution_send(borrowed, resolve_session_input_human=resolve,
+            session_interrupt_capability_revision=revision_for, **send)
+        assert authorized.frame['action'] == 'turn.interrupt' and authorized.frame['expected_turn_id'] == 'fixture-turn'
+        with pytest.raises(OktoNexusError, match='Wait for the interrupt outcome'):
+            set_input_queue_paused(uow, scope=exact, paused=False, expected_queue_revision=queue_revision + 1,
+                                   capability_revision='fixture-resume', verify_authority=lambda: 'fixture-resume')
+        assert is_input_queue_paused(uow.connection, exact.session)
+        uow.connection.execute("UPDATE execution_operations SET admission_state='RESOLVED_TERMINAL' "
+                               "WHERE server_id=? AND executor_id=? AND operation_id=?",
+                               (exact.session.server_id, exact.session.executor_id, operation_id))
+        set_input_queue_paused(uow, scope=exact, paused=False, expected_queue_revision=queue_revision + 1,
+                               capability_revision='fixture-resume', verify_authority=lambda: 'fixture-resume')
+        same, reused = request_exact_human_interrupt(native_turn_id='fixture-turn', **options)
+        assert reused and same['operation_id'] == operation_id
+        assert not is_input_queue_paused(uow.connection, exact.session)
+        raise RuntimeError('rollback control fixture')
+
+
+def assert_promotion_competes_with_next_turn(deps, app, access, exact, author, accepted, channel):
+    from contextlib import nullcontext
+
+    from okto_nexus.adapters.outbound.sqlite.session_interaction import (
+        prepare_dispatch_head,
+    )
+    from okto_nexus.adapters.outbound.sqlite.session_interaction_queue_controls import (
+        set_input_queue_paused,
+    )
+    from okto_nexus.application.execution_domain_delivery import (
+        DeliveryTransactionFactory,
+    )
+    from okto_nexus.application.execution_native_facts import stamp
+    from okto_nexus.application.runtime_availability import CapacityHost
+    from okto_nexus.application.session_interaction_dispatch import (
+        prepare_input_capacity,
+    )
+    from okto_nexus.application.session_interaction_promotion import (
+        promote_queued_human_input,
+    )
+    from okto_nexus.domain.session_interaction import InputDeliveryState
+
+    factory = deps.connection_factory
+    with (pytest.raises(RuntimeError, match='rollback promotion fixture'),
+          app.state.operator_auth.authority_fence() as resolve, factory.unit_of_work() as uow):
+        borrowed = DeliveryTransactionFactory(uow)
+        now = stamp(access.clock.now_iso())
+        revisions = ('fixture-steer', 'fixture-immediate-effect')
+        options = {'factory': borrowed, 'access': access, 'authority_fence': lambda: nullcontext(resolve),
+                   'current_steer_revisions': lambda *_: revisions, 'scope': exact, 'author': author,
+                   'input_id': accepted.input_id, 'native_turn_id': 'fixture-turn',
+                   'capability_revision': revisions[0], 'confirmed_effect_revision': revisions[1],
+                   'expected_queue_revision': accepted.queue_revision,
+                   'expected_input_revision': accepted.input_revision, 'remote_ready': True,
+                   'fresh_publications': app.state.inventory_fresh_publications}
+        with pytest.raises(OktoNexusError, match='input or queue changed'):
+            promote_queued_human_input(**(options | {'expected_input_revision': accepted.input_revision + 1}))
+        with pytest.raises(OktoNexusError, match='capability or effect changed'):
+            promote_queued_human_input(**(options | {'confirmed_effect_revision': 'stale-effect'}))
+        uow.connection.execute('SAVEPOINT prepare_first')
+        prepared = prepare_input_capacity(uow, factory=factory, access=access, resolve_human=resolve,
+            current_capability_revision=lambda *_: 'synthetic-capability', scope=exact,
+            host=CapacityHost(channel, None, 'fixture-boot'))
+        assert prepared.input_id == accepted.input_id
+        with pytest.raises(OktoNexusError, match='pending delivery must be resolved'):
+            promote_queued_human_input(**options)
+        uow.connection.execute('ROLLBACK TO prepare_first')
+        uow.connection.execute('RELEASE prepare_first')
+
+        promoted = promote_queued_human_input(**options)
+        assert promoted.input_id == accepted.input_id and promoted.sequence == accepted.sequence
+        assert promoted.status is InputDeliveryState.DISPATCHING and not promoted.possible_effect
+        assert promoted.input_revision == accepted.input_revision + 1
+        assert promoted.queue_revision == accepted.queue_revision + 1
+        assert promote_queued_human_input(**options) == promoted
+        with pytest.raises(OktoNexusError, match='retained reorientation targets a different effect'):
+            promote_queued_human_input(**(options | {'native_turn_id': 'replacement-turn'}))
+        assert prepare_dispatch_head(uow, scope=exact, now=now) is None
+        assert uow.connection.execute("SELECT count(*) FROM execution_operations WHERE action='turn.steer'").fetchone()[0] == 1
+
+        reserved = reserve_execution_dispatch(borrowed, server_id=exact.session.server_id,
+            executor_id=exact.session.executor_id, remote_ready=True)
+        assert reserved.operation_id == promoted.operation_id and reserved.session_control and reserved.session_input
+        send = {'reservation': reserved, 'access': access, 'remote_ready': True,
+                'fresh_publications': app.state.inventory_fresh_publications, 'resolve_session_input_human': resolve}
+        uow.connection.execute('SAVEPOINT pause_before_steer')
+        set_input_queue_paused(uow, scope=exact, paused=True, expected_queue_revision=promoted.queue_revision,
+                               capability_revision='pause', verify_authority=lambda: 'pause')
+        with pytest.raises(OktoNexusError, match='paused before reorientation'):
+            begin_execution_send(borrowed, session_steer_revisions=options['current_steer_revisions'], **send)
+        uow.connection.execute('ROLLBACK TO pause_before_steer')
+        uow.connection.execute('RELEASE pause_before_steer')
+        with pytest.raises(OktoNexusError, match='capability or effect changed'):
+            begin_execution_send(borrowed, session_steer_revisions=lambda *_: None, **send)
+        with pytest.raises(OktoNexusError, match='no longer signed in'):
+            begin_execution_send(borrowed, session_steer_revisions=options['current_steer_revisions'],
+                **(send | {'resolve_session_input_human': lambda _: None}))
+        authorized = begin_execution_send(borrowed, session_steer_revisions=options['current_steer_revisions'], **send)
+        assert authorized.frame['action'] == 'turn.steer' and authorized.frame['expected_turn_id'] == 'fixture-turn'
+        stored = uow.connection.execute('SELECT content,capacity_state FROM session_interaction_inputs WHERE input_id=?',
+                                        (promoted.input_id,)).fetchone()
+        assert authorized.frame['payload'] == {'text': stored['content']} and stored['capacity_state'] is None
+        retained = promote_queued_human_input(**options)
+        assert retained.operation_id == promoted.operation_id and retained.possible_effect
+        raise RuntimeError('rollback promotion fixture')
+
+
 def test_ns09_02_server_grant_core_application_and_replay(tmp_path, monkeypatch):
     connector = pytest.importorskip('okto_nexus_connector.transport.wss_r4')
     from okto_nexus_connector.transport.https_client import NexusHTTPClient
     from test_vertical_inventory import _NativeFactory
-    deps, app, access, operator, canonical, candidate, info, revisions, link_ticket, lane_ticket, server_id, executor_id = setup_authority(tmp_path, monkeypatch)
+    deps, app, access, operator, canonical, candidate, info, revisions, link_ticket, lane_ticket, server_id, executor_id = setup_authority(
+        tmp_path, monkeypatch, actions=['open', 'send', 'steer', 'interrupt', 'close'])
     path = f'wss://127.0.0.1:8202/v1/runtime/executors/{executor_id}/link'
     with TestClient(app, base_url='https://127.0.0.1:8202') as client:
         with client.websocket_connect(path, headers={'Authorization': f'Bearer {link_ticket}'}, subprotocols=['nxl.v1']) as ws:
@@ -267,6 +588,7 @@ def test_ns09_02_server_grant_core_application_and_replay(tmp_path, monkeypatch)
                                 stream_epoch='epoch', receipt_revision=1)
                             with deps.connection_factory.unit_of_work(write=False) as uow:
                                 assert uow.connection.execute('SELECT lifecycle_state FROM execution_sessions').fetchone()[0] == 'READY'
+                            assert_session_input_authority(deps, app, access, scope, canonical['grant_id'], channel)
                             for index in range(2):
                                 turn = resolve_execution_intent(deps.connection_factory, actor_agent_id='subject',
                                     request=dict(client_intent_id=f'turn-{index}', intent='turn.submit',

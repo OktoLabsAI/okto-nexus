@@ -8,7 +8,6 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import secrets
-import time
 from typing import Any, Mapping
 
 from nexus_connector_core.protocol import canonical_json
@@ -22,7 +21,7 @@ from .execution_binding_proposals import _agent_guard
 from .execution_semantics import execution_intent_hash, validate_execution_target
 
 
-_INTENTS = {"runtime.start": "runtime.open", "turn.submit": "turn.submit",
+_INTENTS = {"runtime.start": "runtime.open", "runtime.resume_saved": "runtime.open", "turn.submit": "turn.submit",
             "turn.steer": "turn.steer", "turn.interrupt": "turn.interrupt",
             "runtime.close": "runtime.close"}
 
@@ -32,12 +31,13 @@ def resolve_execution_intent(
     request: Mapping[str, Any], remote_ready: bool = False,
     fresh_publications: Mapping | None = None, access=None, context=None,
     session_metadata: Mapping | None = None, one_shot_slot_id: str | None = None,
-    reserved_session_id: str | None = None,
+    reserved_session_id: str | None = None, saved_resume_enabled: bool = False,
+    literal_session_input: bool = False, remote_saved_review: Mapping | None = None,
 ) -> dict[str, Any]:
     """Store a stable resolution; never write an effect outbox or call Core."""
     required = {"client_intent_id", "intent", "binding_id",
                 "workspace_binding_id"}
-    allowed = required | {"agent_id", "session_id", "new_session", "text", "target"}
+    allowed = required | {"agent_id", "session_id", "source_session_generation", "new_session", "text", "target"}
     if (not isinstance(request, Mapping) or not required <= set(request) or
             not set(request) <= allowed or
             any(type(request[name]) is not str or
@@ -45,6 +45,17 @@ def resolve_execution_intent(
             request["intent"] not in _INTENTS):
         raise OktoNexusError(ErrorCode.VALIDATION_ERROR,
                               "Invalid execution intent.", {})
+    saved_resume = request["intent"] == "runtime.resume_saved"
+    if saved_resume:
+        from .execution_saved_resume import require_saved_resume_operator
+        require_saved_resume_operator(actor=actor_agent_id, context=context, enabled=saved_resume_enabled)
+        generation = request.get('source_session_generation')
+        if (type(generation) is not int or not 1 <= generation <= 9007199254740991
+                or any(name in request for name in ('text', 'target', 'new_session'))
+                or not request.get('agent_id') or request['agent_id'] == actor_agent_id):
+            raise OktoNexusError(ErrorCode.VALIDATION_ERROR, 'Select an exact saved session and owner generation.', {})
+    elif 'source_session_generation' in request:
+        raise OktoNexusError(ErrorCode.VALIDATION_ERROR, 'A source generation applies only to saved resume.', {})
     if ("new_session" in request and type(request["new_session"]) is not bool):
         raise OktoNexusError(ErrorCode.VALIDATION_ERROR,
                               "Invalid session selection.", {})
@@ -82,6 +93,11 @@ def resolve_execution_intent(
     server_id, revisions, _ = current_agent_revisions(
         factory, agent_id=subject_agent_id)
     hash_body = dict(request)
+    if literal_session_input:
+        if (request['intent'] != 'turn.submit' or actor_agent_id != 'operator'
+                or context is None or context.authentication_source != 'operator_session'):
+            raise OktoNexusError(ErrorCode.VALIDATION_ERROR, 'Literal text requires an interactive session input.', {})
+        hash_body['_literal_session_input'] = True
     if reserved_session_id is not None:
         # Internal capacity composition only; never accepted in the public
         # request grammar. The immutable intent hash includes this selection.
@@ -117,7 +133,7 @@ def resolve_execution_intent(
             "w.workspace_id,w.status AS workspace_status,"
             "r.status AS realization_status,"
             "r.revision AS current_realization_revision,"
-            "e.control_state,e.revoked_at,e.registered_by_agent_id "
+            "e.control_state,e.revoked_at,e.registered_by_agent_id,e.kind AS executor_kind "
             "FROM execution_bindings b "
             "JOIN agent_endpoints ep ON ep.endpoint_id=b.endpoint_id "
             "JOIN execution_workspace_bindings w ON w.server_id=b.server_id "
@@ -243,6 +259,22 @@ def resolve_execution_intent(
             "binding_revision": binding["binding_revision"],
             "credential_epoch": revisions.credential_epoch,
         }
+        lineage = None
+        retired_scope = None
+        if saved_resume:
+            from .execution_saved_resume import require_saved_source_exclusive, require_saved_source_settled, saved_source
+            if binding['executor_kind'] == 'remote':
+                from .remote_saved_session import read_retired_remote_session
+                lineage, retired_scope, _, saved_codec = read_retired_remote_session(uow, scope,
+                    session_id=request['session_id'], generation=request['source_session_generation'],
+                    adapter_id=binding['adapter_id'])
+                if lineage != remote_saved_review:
+                    raise OktoNexusError(ErrorCode.CONFLICT, 'The saved session evidence changed or is unavailable.', {})
+            else:
+                lineage, _ = saved_source(conn, scope, request['session_id'], request['source_session_generation'],
+                                         adapter_id=binding['adapter_id'])
+            require_saved_source_exclusive(conn, scope, lineage)
+            require_saved_source_settled(conn, scope, lineage['source_session_id'])
         if containment and actor_agent_id != subject_agent_id:
             # A current operator may stop the existing authority, even after
             # its productive grant was revoked. Address the applied lease's
@@ -272,6 +304,10 @@ def resolve_execution_intent(
             {"reason": request.get("text", "Interrupt requested by the authorized agent.")}
             if action == "turn.interrupt" else {"text": request["text"]}
         )
+        if literal_session_input:
+            if binding['adapter_id'] != 'pi_rpc':
+                raise OktoNexusError(ErrorCode.CONFLICT, 'Literal input is unavailable for this harness.', {})
+            payload['literal'] = True
         if action == 'runtime.open':
             from .runtime_mcp_presets import snapshot
             preset = snapshot(conn, binding['endpoint_id'])
@@ -306,7 +342,7 @@ def resolve_execution_intent(
             "action": action, "target": dict(target), "payload": payload,
         }
         reuse = None
-        if action == "runtime.open" and request.get("new_session") is not True:
+        if action == "runtime.open" and not saved_resume and request.get("new_session") is not True:
             from .execution_session_reuse import reusable_opening
             reuse = reusable_opening(uow, factory=factory, access=access, context=context,
                 server_id=server_id, executor_id=binding["executor_id"], binding_id=binding["binding_id"],
@@ -314,6 +350,10 @@ def resolve_execution_intent(
             if reuse is not None:
                 scope, semantic, session_id = reuse["scope"], reuse["semantic_intent"], reuse["session_id"]
         operation_id = "op_" + secrets.token_hex(16)
+        if retired_scope is not None:
+            semantic[f'saved_{saved_codec.name}_resume'] = True
+            operation_id = saved_codec.operation_id(scope, execution_intent_hash(semantic),
+                                                     retired_scope, lineage['connector_source'])
         if reuse is not None:
             operation_id = reuse["operation_id"]
         if actor_guard and actor_guard.startswith('delegated:'):
@@ -339,6 +379,10 @@ def resolve_execution_intent(
         }
         if session_metadata is not None:
             resolved['_session_metadata'] = session_metadata
+        if lineage is not None:
+            if blockers:
+                raise OktoNexusError(ErrorCode.CONFLICT, 'The connection is not ready for saved session resume.', {})
+            resolved['saved_resume'] = lineage
         conn.execute(
             "INSERT INTO execution_client_intents(server_id,actor_agent_id,"
             "client_intent_id,body_hash,intent_id,operation_id,"
@@ -348,7 +392,8 @@ def resolve_execution_intent(
              body_hash, intent_id, operation_id,
              canonical_json(resolved).decode("utf-8"),
              _agent_guard(conn, subject_agent_id), "reuse" if reuse is not None else
-             "automatic" if action == "runtime.open" and request.get("new_session") is not True else "explicit", actor_guard),
+             "automatic" if action == "runtime.open" and not saved_resume and request.get("new_session") is not True
+             else "explicit", actor_guard),
         )
         if action == "runtime.open" and request.get("text") is not None:
             from .execution_initial_turns import plan_initial_turn
@@ -365,7 +410,7 @@ def read_execution_intent(factory: ConnectionFactory, *, actor_agent_id: str,
     server_id, _, _ = current_agent_revisions(factory, agent_id=actor_agent_id)
     with factory.unit_of_work(write=False) as uow:
         row = uow.connection.execute(
-            "SELECT resolved_json FROM execution_client_intents WHERE "
+            "SELECT resolved_json,initial_turn_json,reuse_admitted_at FROM execution_client_intents WHERE "
             "server_id=? AND actor_agent_id=? AND client_intent_id=? "
             "AND intent_id GLOB 'r4intent_*'",
             (server_id, actor_agent_id, client_intent_id),
@@ -375,9 +420,20 @@ def read_execution_intent(factory: ConnectionFactory, *, actor_agent_id: str,
                               "The client intent was not found.", {})
     resolution = json.loads(row["resolved_json"])
     resolution.pop('_session_metadata', None)
+    initial_turn_operation_id = None
+    if row['initial_turn_json'] is not None:
+        child = json.loads(row['initial_turn_json'])
+        if (child['scope'] != resolution['scope'] or
+                child['semantic_intent']['action'] != 'turn.submit' or
+                execution_intent_hash(child['semantic_intent']) != child['intent_hash']):
+            raise OktoNexusError(ErrorCode.DB_ERROR, 'The initial turn does not match its resolved request.', {})
+        initial_turn_operation_id = child['operation_id']
     subject = resolution['scope']['agent_id']
     from .execution_operator_authority import require_operator_request
     with factory.unit_of_work(write=False) as uow:
+        if 'saved_resume' in resolution:
+            from .execution_saved_resume import require_saved_resume_operator
+            require_saved_resume_operator(actor=actor_agent_id, context=context, enabled=True)
         require_operator_request(uow, actor=actor_agent_id, subject=subject,
                                  access=access, context=context, require_feature=False,
                                  binding_id=resolution['scope']['binding_id'],
@@ -387,15 +443,20 @@ def read_execution_intent(factory: ConnectionFactory, *, actor_agent_id: str,
     from ..adapters.outbound.sqlite.execution_receipts import (
         read_execution_operation_history,
     )
-    try:
-        operation = read_execution_operation_history(
-            factory, server_id=server_id,
-            executor_id=resolution["scope"]["executor_id"],
-            operation_id=resolution["operation_id"],
-            subject_agent_id=subject, actor_agent_id=actor_agent_id,
-        ).public_view()
-    except OktoNexusError as exc:
-        if exc.code != ErrorCode.NOT_FOUND:
-            raise
-        operation = None
-    return {"resolution": resolution, "operation": operation}
+    operation = None
+    # An existing opening is not proof of admission for a new reuse intent.
+    if not resolution.get("reuse") or row["reuse_admitted_at"] is not None:
+        try:
+            operation = read_execution_operation_history(
+                factory, server_id=server_id,
+                executor_id=resolution["scope"]["executor_id"],
+                operation_id=resolution["operation_id"],
+                subject_agent_id=subject, actor_agent_id=actor_agent_id,
+            ).public_view()
+        except OktoNexusError as exc:
+            if exc.code != ErrorCode.NOT_FOUND:
+                raise
+    # A reused opening can have children from several different requests. This
+    # reference correlates only the initial turn planned by this client intent.
+    return {"resolution": resolution, "operation": operation,
+            "initial_turn_operation_id": initial_turn_operation_id}

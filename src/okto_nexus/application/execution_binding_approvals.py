@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 import json
+from copy import deepcopy
 
 from ..errors import ErrorCode, OktoNexusError
 
@@ -9,9 +10,43 @@ from ..errors import ErrorCode, OktoNexusError
 BINDING_APPROVAL_ACTION = "execution.binding.authorize"
 
 
+def public_review_facts(expected):
+    """Allowlisted canonical comparison metadata, excluding authority/key guards."""
+    keys = ('authorization_revision', 'configuration_revision', 'inventory_revision',
+        'realization_revision', 'root_proof_digest', 'workspace_revision', 'workspace_status',
+        'configuration_digest', 'alias', 'connection_configuration', 'project_preset',
+        'native_decision_policy', 'remote_machine_policy')
+    result = {key: deepcopy(expected[key]) for key in keys if key in expected}
+    if isinstance(expected.get('previous_machines'), list):
+        result['previous_machines'] = [{key: row[key] for key in ('binding_id', 'executor_id', 'endpoint_id',
+            'binding_revision', 'endpoint_revision', 'connector_id')} for row in expected['previous_machines']]
+    if isinstance(expected.get('remote_setup'), dict):
+        result['remote_setup'] = {key: expected['remote_setup'][key]
+            for key in ('setup_run_id', 'review_revision') if key in expected['remote_setup']}
+    return result
+
+
 class ExecutionBindingApprovals:
-    def __init__(self, *, access):
-        self.access = access
+    def __init__(self, *, access, settings=None):
+        self.access, self.settings = access, settings
+
+    def detail(self, uow, approval):
+        """Expose the immutable reviewed scope, never host secrets or proof context."""
+        request = json.loads(approval.request_payload)['kwargs']
+        row = uow.connection.execute(
+            'SELECT * FROM execution_proposals WHERE proposal_id=? AND server_id=? AND subject_agent_id=?',
+            (request['proposal_id'], request['server_id'], approval.agent_id)).fetchone()
+        if row is None:
+            raise OktoNexusError(ErrorCode.CONFLICT, 'The binding proposal is unavailable.', {})
+        proposal = json.loads(row['proposal_json'])
+        expected = json.loads(row['expected_revisions_json'])
+        if (expected.get('operator_approval_id') != approval.approval_id or
+                row['diff_hash'] != request['approved_diff_hash'] or
+                row['proposal_revision'] != request['proposal_revision'] or
+                proposal['workspace_id'] != approval.workspace_id):
+            raise OktoNexusError(ErrorCode.CONFLICT, 'The approval does not match the binding proposal.', {})
+        return dict(proposal=proposal, canonical_fields=public_review_facts(expected), proposal_state=row['status'],
+            expired=datetime.fromisoformat(row['expires_at'].replace('Z', '+00:00')) <= datetime.now(timezone.utc))
 
     def decide(self, uow, approval, *, approved, response, context, decided_by, replay):
         from nexus_connector_core.protocol import canonical_json
@@ -48,6 +83,8 @@ class ExecutionBindingApprovals:
                   "operator_proof_ref": approval.approval_id if approved else None}
         if not approved:
             return result
+        from ..adapters.outbound.sqlite.remote_setup_repo import require_current_proposal_root
+        require_current_proposal_root(uow, row=row, expected=expected)
         self.access.authorize(context, uow=uow, audit=False)
         if (row["status"] != "PREPARED" or not proposal["can_apply"] or
                 datetime.fromisoformat(row["expires_at"].replace("Z", "+00:00")) <= datetime.now(timezone.utc) or
@@ -56,6 +93,8 @@ class ExecutionBindingApprovals:
                                   "The binding proposal expired or its policy changed.", {})
         _require_binding_method(conn, subject_agent_id=row["subject_agent_id"],
                                 adapter_id=proposal["adapter_id"])
+        from .execution_binding_setup import validate_project_review
+        validate_project_review(uow, expected, self.settings)
         proof = {"approval_id": approval.approval_id,
                  "proposal_id": row["proposal_id"],
                  "proposal_revision": row["proposal_revision"],

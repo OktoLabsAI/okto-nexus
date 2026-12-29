@@ -19,8 +19,19 @@ from nexus_connector_core import (
     PREOPEN_REFUSAL_REVISION,
 )
 from nexus_connector_core.startup_refusal_link import STARTUP_REFUSAL_REVISION
+from nexus_connector_core.pi_control_link import PI_RUN_CONTROL_REVISION
+from nexus_connector_core.saved_context_link import (
+    CLAUDE_SAVED_CONTEXT, PI_SAVED_CONTEXT, SAVED_CODEX_LINK_REVISION, SAVED_CODEX_OPEN_REVISION,
+)
+from nexus_connector_core.turn_operation import PI_LITERAL_INPUT_REVISION
+from nexus_connector_core.targeted_control_link import CLAUDE_OPERATION_INTERRUPT_CODEC, CLAUDE_OPERATION_STEER_CODEC
+from nexus_connector_core.presentation_link import (
+    CLAUDE_PRESENTATION_LINK_REVISION, CLAUDE_PRESENTATION_RESULT,
+    PI_PRESENTATION_LINK_REVISION, PI_PRESENTATION_RESULT, PRESENTATION_LINK_REVISION, PRESENTATION_RESULT,
+)
 
 from ....adapters.outbound.execution.core_inventory import protocol_info
+from ....adapters.outbound.execution.presentation_link import PresentationLink, SAVED_CONTEXT_RESULTS
 from ....adapters.outbound.sqlite.execution_identity import (
     ensure_execution_installation,
 )
@@ -104,6 +115,9 @@ def build_router() -> APIRouter:
         generation: int | None = None
         pump = None
         capacity_client = capacity_host = None
+        presentation = None
+        presentations = ws.app.state.remote_codex_presentation.links
+        presentation_key = server_id, executor_id
         availability = ws.app.state.deps.runtime_availability
         resumable_disconnect = False
         resume_supported = False
@@ -120,7 +134,8 @@ def build_router() -> APIRouter:
 
         async def _send_operation(frame):
             # The pump holds the same writer lock used by protocol replies.
-            await asyncio.wait_for(ws.send_text(encode_r4_frame(frame).decode("utf-8")), timeout=5)
+            raw = frame if isinstance(frame, bytes) else encode_r4_frame(frame)
+            await asyncio.wait_for(ws.send_text(raw.decode("utf-8")), timeout=5)
 
         async def _close_dispatch_link():
             error = pump.error if pump is not None else None
@@ -308,7 +323,7 @@ def build_router() -> APIRouter:
                 bootstrap_ticket_id = verified.ticket_id
                 with factory.unit_of_work() as uow:
                     row = uow.connection.execute(
-                        "SELECT generation,revoked_at,owner_instance_id "
+                        "SELECT generation,revoked_at,owner_instance_id,control_state "
                         "FROM execution_executors "
                         "WHERE server_id=? AND executor_id=? AND kind='remote'",
                         (server_id, executor_id),
@@ -316,13 +331,19 @@ def build_router() -> APIRouter:
                     if row is None or row["revoked_at"] is not None:
                         raise ValueError("executor unavailable")
                     if 'resume_connection_id' in hello:
-                        resume = uow.connection.execute('SELECT * FROM execution_connection_resumes WHERE server_id=? AND executor_id=?',
-                            (server_id, executor_id)).fetchone()
-                        if (not resume or row['owner_instance_id'] is not None
+                        resume = uow.connection.execute("""
+                            SELECT r.* FROM execution_connection_resumes r
+                            JOIN execution_link_tickets t ON t.ticket_id=r.ticket_id AND t.server_id=r.server_id
+                                AND t.executor_id=r.executor_id AND t.bound_connection_id=r.connection_id
+                            JOIN execution_agent_revisions a ON a.server_id=t.server_id AND a.agent_id=t.agent_id
+                            WHERE r.server_id=? AND r.executor_id=? AND r.ticket_id=? AND t.revoked_at IS NULL
+                              AND julianday(t.expires_at)>julianday('now') AND t.credential_epoch=a.credential_epoch
+                              AND t.authorization_revision=a.authorization_revision
+                            """, (server_id, executor_id, verified.ticket_id)).fetchone()
+                        if (not resume or row['owner_instance_id'] is not None or row['control_state'] != 'DISCONNECTED'
                                 or resume['connection_id'] != hello['resume_connection_id']
                                 or resume['connection_generation'] != hello.get('resume_connection_generation')
                                 or row['generation'] != resume['connection_generation']
-                                or resume['ticket_id'] != verified.ticket_id
                                 or datetime.fromisoformat(resume['expires_at']) <= datetime.now(timezone.utc)):
                             raise ValueError('connection resume unavailable')
                         uow.connection.execute("UPDATE execution_executors SET owner_instance_id=?,control_state='CONTROL_READY' "
@@ -346,6 +367,15 @@ def build_router() -> APIRouter:
                         "WHERE server_id=? AND executor_id=? AND "
                         "connection_generation<>?",
                         (server_id, executor_id, next_generation),
+                    )
+                    # Retire a different bootstrap proof from the previous
+                    # owner, including one retained during the resume window.
+                    uow.connection.execute(
+                        "UPDATE execution_link_tickets SET bound_connection_id=NULL, "
+                        "revoked_at=COALESCE(revoked_at,strftime('%Y-%m-%dT%H:%M:%fZ','now')) "
+                        "WHERE server_id=? AND executor_id=? AND binding_id IS NULL "
+                        "AND bound_connection_id IS NOT NULL AND ticket_id<>?",
+                        (server_id, executor_id, verified.ticket_id),
                     )
                     if row["owner_instance_id"] is not None:
                         uow.connection.execute(
@@ -398,11 +428,59 @@ def build_router() -> APIRouter:
             }
             if availability.enabled and CAPACITY_CONTRACT_REVISION in hello['control_capabilities']:
                 welcome['control_capabilities'].append(CAPACITY_CONTRACT_REVISION)
+                if (ws.app.state.deps.config.runtime_session_interaction_enabled
+                        and ws.app.state.deps.config.feature_harness_integrations):
+                    welcome['control_capabilities'].extend(
+                        codec.revision for codec in (CLAUDE_OPERATION_STEER_CODEC, CLAUDE_OPERATION_INTERRUPT_CODEC)
+                        if codec.revision in hello['control_capabilities'])
+            if (ws.app.state.deps.config.runtime_session_interaction_enabled
+                    and PRESENTATION_LINK_REVISION in hello['control_capabilities']):
+                welcome['control_capabilities'].append(PRESENTATION_LINK_REVISION)
+                if SAVED_CODEX_LINK_REVISION in hello['control_capabilities']:
+                    welcome['control_capabilities'].append(SAVED_CODEX_LINK_REVISION)
+                    if SAVED_CODEX_OPEN_REVISION in hello['control_capabilities']:
+                        welcome['control_capabilities'].append(SAVED_CODEX_OPEN_REVISION)
+            if (ws.app.state.deps.config.runtime_session_interaction_enabled
+                    and ws.app.state.deps.config.feature_harness_integrations
+                    and CLAUDE_PRESENTATION_LINK_REVISION in hello['control_capabilities']):
+                welcome['control_capabilities'].append(CLAUDE_PRESENTATION_LINK_REVISION)
+                saved_claude = (CLAUDE_SAVED_CONTEXT.link_revision, CLAUDE_SAVED_CONTEXT.open_revision)
+                if set(saved_claude).issubset(hello['control_capabilities']):
+                    welcome['control_capabilities'].extend(saved_claude)
+            if (ws.app.state.deps.config.runtime_session_interaction_enabled
+                    and ws.app.state.deps.config.feature_harness_integrations
+                    and PI_PRESENTATION_LINK_REVISION in hello['control_capabilities']):
+                welcome['control_capabilities'].append(PI_PRESENTATION_LINK_REVISION)
+                saved_pi = (PI_SAVED_CONTEXT.link_revision, PI_SAVED_CONTEXT.open_revision)
+                if set(saved_pi).issubset(hello['control_capabilities']):
+                    welcome['control_capabilities'].extend(saved_pi)
+                if (CAPACITY_CONTRACT_REVISION in welcome['control_capabilities']
+                        and PI_RUN_CONTROL_REVISION in hello['control_capabilities']):
+                    welcome['control_capabilities'].append(PI_RUN_CONTROL_REVISION)
+                if (CAPACITY_CONTRACT_REVISION in welcome['control_capabilities']
+                        and PI_LITERAL_INPUT_REVISION in hello['control_capabilities']):
+                    welcome['control_capabilities'].append(PI_LITERAL_INPUT_REVISION)
             negotiated_capabilities = tuple(welcome['control_capabilities'])
             resumed = 'resume_connection_id' in hello
             if resume_supported:
                 welcome['resumed'] = resumed
             await _send_text(encode_r4_frame(welcome).decode("utf-8"))
+
+            codex_presentation = PRESENTATION_LINK_REVISION in negotiated_capabilities
+            pi_presentation = PI_PRESENTATION_LINK_REVISION in negotiated_capabilities
+            claude_presentation = CLAUDE_PRESENTATION_LINK_REVISION in negotiated_capabilities
+            if codex_presentation or pi_presentation or claude_presentation:
+                async def send_presentation(raw):
+                    await anyio.to_thread.run_sync(_verify)
+                    await _send_text(raw)
+
+                presentation = PresentationLink(_channel(), send_presentation,
+                                                codex_enabled=codex_presentation, pi_enabled=pi_presentation,
+                                                claude_enabled=claude_presentation)
+                prior = presentations.get(presentation_key)
+                if prior is not None:
+                    prior.disconnect()
+                presentations[presentation_key] = presentation
 
             if CAPACITY_CONTRACT_REVISION in welcome['control_capabilities']:
                 from ....adapters.outbound.execution.capacity_link import CapacityLinkClient
@@ -458,7 +536,8 @@ def build_router() -> APIRouter:
                     send=_send_operation, send_lock=send_lock, verify_link=_verify,
                     close_link=_close_dispatch_link,
                     wake_deliveries=_wake_deliveries,
-                    resolve_native_input=ws.app.state.deps.native_decisions.inputs.resolve)
+                    resolve_native_input=ws.app.state.deps.native_decisions.inputs.resolve,
+                    **getattr(ws.app.state, 'session_input_dispatch_options', {}))
                 pump.start()
             else:
                 await anyio.to_thread.run_sync(lambda: recover_fenced_reservations(
@@ -471,6 +550,17 @@ def build_router() -> APIRouter:
                     await ws.close(code=4409)
                     break
                 frame = decode_control_frame(raw.encode("utf-8"), capabilities=welcome['control_capabilities'])
+                if frame['type'] in (PRESENTATION_RESULT, PI_PRESENTATION_RESULT, CLAUDE_PRESENTATION_RESULT,
+                                     *SAVED_CONTEXT_RESULTS):
+                    if presentation is None or presentations.get(presentation_key) is not presentation:
+                        raise CoreError('STALE_GENERATION', 'presentation_link')
+                    try:
+                        await anyio.to_thread.run_sync(_verify)
+                    except OktoNexusError:
+                        await ws.close(code=4403)
+                        break
+                    presentation.accept_result(frame)
+                    continue
                 if frame['type'] == 'event.artifact.put':
                     from nexus_connector_core.event_artifacts import encode_event_artifact, artifact_ack
                     def _store_event_artifact():
@@ -658,7 +748,8 @@ def build_router() -> APIRouter:
                             send=_send_operation, send_lock=send_lock,
                             verify_link=_verify, close_link=_close_dispatch_link,
                             wake_deliveries=_wake_deliveries,
-                            resolve_native_input=ws.app.state.deps.native_decisions.inputs.resolve)
+                            resolve_native_input=ws.app.state.deps.native_decisions.inputs.resolve,
+                            **getattr(ws.app.state, 'session_input_dispatch_options', {}))
                         pump.start()
                     continue
                 if frame["type"] == "error" and (
@@ -762,7 +853,8 @@ def build_router() -> APIRouter:
                     if state is not None and state["control_state"] == "RECOVERING":
                         await _request_reconcile()
         except WebSocketDisconnect as error:
-            resumable_disconnect = resume_supported and error.code in (1000, 1001, 1006)
+            # ASGI can report an aborted transport with no close status (1005).
+            resumable_disconnect = resume_supported and error.code in (1000, 1001, 1005, 1006)
         except asyncio.TimeoutError:
             resumable_disconnect = resume_supported
         except (CoreError, UnicodeError, ValueError, RecursionError) as error:
@@ -773,6 +865,10 @@ def build_router() -> APIRouter:
                 ' > '.join(f'{frame.name}:{frame.lineno}' for frame in traceback.extract_tb(error.__traceback__)))
             await ws.close(code=4406)
         finally:
+            if presentation is not None:
+                presentation.disconnect()
+                if presentations.get(presentation_key) is presentation:
+                    del presentations[presentation_key]
             with anyio.CancelScope(shield=True):
                 await session_releases.stop()
                 await startup_refusals.stop()
@@ -790,26 +886,55 @@ def build_router() -> APIRouter:
             if connection_id is not None and generation is not None:
                 def _release():
                     with factory.unit_of_work() as uow:
-                        released = uow.connection.execute(
+                        conn = uow.connection
+                        retained = False
+                        if resumable_disconnect:
+                            # Record the exact resume proof before clearing the owner, in the same transaction.
+                            retained = conn.execute("""
+                                INSERT OR REPLACE INTO execution_connection_resumes(
+                                    server_id,executor_id,connection_id,connection_generation,ticket_id,expires_at)
+                                SELECT e.server_id,e.executor_id,e.owner_instance_id,e.generation,t.ticket_id,?
+                                FROM execution_executors e
+                                JOIN execution_link_tickets t ON t.server_id=e.server_id AND t.executor_id=e.executor_id
+                                    AND t.bound_connection_id=e.owner_instance_id AND t.ticket_id=?
+                                JOIN execution_agent_revisions a ON a.server_id=t.server_id AND a.agent_id=t.agent_id
+                                WHERE e.server_id=? AND e.executor_id=? AND e.owner_instance_id=? AND e.generation=?
+                                  AND e.control_state='CONTROL_READY' AND e.revoked_at IS NULL AND t.revoked_at IS NULL
+                                  AND julianday(t.expires_at)>julianday('now') AND t.credential_epoch=a.credential_epoch
+                                  AND t.authorization_revision=a.authorization_revision
+                                """, ((datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat(), bootstrap_ticket_id,
+                                      server_id, executor_id, connection_id, generation)).rowcount == 1
+                        conn.execute(
                             "UPDATE execution_executors SET control_state='DISCONNECTED',"
                             "owner_instance_id=NULL WHERE server_id=? "
                             "AND executor_id=? AND owner_instance_id=? "
                             "AND generation=?",
                             (server_id, executor_id, connection_id,
                             generation),
-                        ).rowcount
-                        if resumable_disconnect and released == 1:
-                            uow.connection.execute('INSERT OR REPLACE INTO execution_connection_resumes VALUES (?,?,?,?,?,?)',
-                                (server_id, executor_id, connection_id, generation, bootstrap_ticket_id,
-                                 (datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat()))
+                        )
+                        if retained:
                             return
-                        uow.connection.execute(
+                        # Once a non-resumable owner leaves, a pending
+                        # bootstrap replaces its proof as it would offline.
+                        conn.execute(
+                            "UPDATE execution_link_tickets AS active SET "
+                            "revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') "
+                            "WHERE active.ticket_id=? AND active.bound_connection_id=? "
+                            "AND active.revoked_at IS NULL AND EXISTS ("
+                            "SELECT 1 FROM execution_link_tickets AS pending "
+                            "WHERE pending.server_id=active.server_id AND pending.executor_id=active.executor_id "
+                            "AND pending.agent_id=active.agent_id AND pending.audience=active.audience "
+                            "AND pending.binding_id IS NULL AND pending.bound_connection_id IS NULL "
+                            "AND pending.revoked_at IS NULL)",
+                            (bootstrap_ticket_id, connection_id),
+                        )
+                        conn.execute(
                             "UPDATE execution_control_lanes SET state='DISCONNECTED' "
                             "WHERE server_id=? AND executor_id=? AND "
                             "connection_id=? AND connection_generation=?",
                             (server_id, executor_id, connection_id, generation),
                         )
-                        uow.connection.execute(
+                        conn.execute(
                             "UPDATE execution_link_tickets SET "
                             "bound_connection_id=NULL WHERE server_id=? "
                             "AND executor_id=? AND bound_connection_id=?",

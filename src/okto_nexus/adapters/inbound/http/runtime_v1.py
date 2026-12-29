@@ -36,7 +36,7 @@ from ...outbound.sqlite.execution_tickets import (
     verify_execution_history_ticket, verify_execution_ticket,
 )
 from .app import extract_bearer, v1_err
-from .identity_ctx import get_authenticated_agent, runtime_request_context, trusted_local_operator
+from .identity_ctx import get_authenticated_agent, runtime_request_context, trusted_local_operator, current_operator
 
 
 MAX_INVENTORY_BODY_BYTES = 1024 * 1024
@@ -59,6 +59,40 @@ class SetupMCPPreset(BaseModel):
     servers: list[dict]
 
 
+class SetupAgentCreation(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    display_name: Annotated[str, Field(min_length=1, max_length=120)]
+    defaults_hash: Annotated[str, Field(pattern=r'^sha256:[0-9a-f]{64}$')]
+
+
+class SetupNativeDecisionPolicy(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    expected_revision: Annotated[str, Field(pattern=r'^[0-9a-f]{64}$')]
+    initialize: bool
+
+
+class AuthorizationReviewRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    binding_id: _Id
+    client_request_id: _Id
+    minutes: Annotated[int, Field(ge=1, le=1440)] = 60
+    max_executions: Annotated[int, Field(ge=1, le=1000)] = 20
+
+
+class AuthorizationIssueRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    binding_id: _Id
+    client_request_id: _Id
+    expected_revision: _Digest
+    expires_at: Annotated[str, Field(min_length=1, max_length=40)]
+    max_executions: Annotated[int, Field(ge=1, le=1000)]
+
+
+class SetupPresetUpdate(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    review_revision: _Digest
+
+
 class ConnectionSetupRequest(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     client_intent_id: Annotated[str, Field(min_length=1, max_length=100)]
@@ -72,6 +106,11 @@ class ConnectionSetupRequest(BaseModel):
     configuration: dict
     mcp_preset: SetupMCPPreset | None = None
     broadcast_handoff_auto_claim: bool | None = None
+    project_preset: dict | None = None
+    preset_update: SetupPresetUpdate | None = None
+    agent_creation: SetupAgentCreation | None = None
+    native_decision_policy: SetupNativeDecisionPolicy | None = None
+    public_connection: dict | None = None
 
 
 class LocalInstallationCheckRequest(BaseModel):
@@ -130,6 +169,7 @@ class ResolveIntentRequest(BaseModel):
     binding_id: _Id
     workspace_binding_id: _Id
     session_id: _Id | None = None
+    source_session_generation: Annotated[int, Field(ge=1, le=9007199254740991, strict=True)] | None = None
     new_session: Annotated[bool, Field(strict=True)] | None = None
     text: Annotated[str, Field(max_length=65536, strict=True)] | None = None
     target: dict[str, object] | None = None
@@ -198,7 +238,7 @@ def _path_free_trust_detail(reason: str) -> str:
             "see the server log for the resolved path")
 
 
-def build_router() -> APIRouter:
+def build_router(*, management=False) -> APIRouter:
     router = APIRouter()
 
     async def shutdown_authority(request, *, mutate):
@@ -592,6 +632,20 @@ def build_router() -> APIRouter:
         )
 
     def runtime_error(error, stage):
+        public_code = (error.details or {}).get('reason')
+        if error.code == ErrorCode.CONFLICT and public_code in {'HARNESS_ID_ALREADY_EXISTS', 'CONNECT_ID_PENDING'}:
+            response = v1_err(409, public_code, error.message, stage=stage)
+            response.headers['Cache-Control'] = 'no-store'
+            return response
+        public_code = (error.details or {}).get('reason')
+        if public_code in {'HARNESS_ID_ALREADY_EXISTS', 'CONNECT_ID_PENDING'}:
+            response = v1_err(409, public_code, error.message, stage=stage)
+            response.headers['Cache-Control'] = 'no-store'
+            return response
+        if (error.details or {}).get('reason') == 'SETUP_ACTIVATION_PENDING':
+            return JSONResponse({'error': {'code': error.code, 'stage': stage, 'message': error.message,
+                'possible_effect': True, 'retry_safe': False, 'operation_id': None, 'action': ''}},
+                status_code=409, headers={'Cache-Control': 'no-store'})
         status = {ErrorCode.NOT_FOUND: 404, ErrorCode.PERMISSION_DENIED: 403,
                   'SCOPE_MISMATCH': 403,
                   ErrorCode.CONFLICT: 409, ErrorCode.VALIDATION_ERROR: 422,
@@ -610,14 +664,38 @@ def build_router() -> APIRouter:
             return v1_err(401, "AUTH_FAILED", "Authentication is required.")
         factory = request.app.state.deps.connection_factory
         try:
-            resolution = await anyio.to_thread.run_sync(
-                lambda: resolve_execution_intent(
+            data = body.model_dump(exclude_none=True)
+            remote_review = None
+            if body.intent == 'runtime.resume_saved':
+                from ....application.remote_saved_session import review_saved_session_on_connector
+                from .operator_auth import COOKIE
+
+                state = request.app.state
+                ref = await anyio.to_thread.run_sync(state.operator_auth.authority_reference,
+                                                      request.cookies.get(COOKIE))
+                remote_review = await review_saved_session_on_connector(factory, data,
+                    context=runtime_request_context(), config=state.deps.config, auth=state.operator_auth,
+                    human_ref=ref, links=state.remote_codex_presentation.links)
+            def resolve():
+                return resolve_execution_intent(
                     factory, actor_agent_id=agent.agent_id,
-                    request=body.model_dump(exclude_none=True),
+                    request=data,
                     remote_ready=protocol_info()["remote_execution_ready"],
                     fresh_publications=request.app.state.inventory_fresh_publications,
                     access=build_execution_access(request.app.state.deps),
-                    context=runtime_request_context()))
+                    context=runtime_request_context(),
+                    remote_saved_review=remote_review,
+                    saved_resume_enabled=request.app.state.deps.config.runtime_session_interaction_enabled)
+
+            def resolve_with_human_fence():
+                if body.intent != 'runtime.resume_saved':
+                    return resolve()
+                with state.operator_auth.authority_fence() as current:
+                    if not current(ref):
+                        raise OktoNexusError(ErrorCode.PERMISSION_DENIED, 'The operator session ended.', {})
+                    return resolve()
+
+            resolution = await anyio.to_thread.run_sync(resolve_with_human_fence)
         except OktoNexusError as error:
             return runtime_error(error, "intent.resolve")
         return JSONResponse(resolution, headers={"Cache-Control": "no-store"})
@@ -648,15 +726,30 @@ def build_router() -> APIRouter:
             return v1_err(401, "AUTH_FAILED", "Authentication is required.")
         factory = request.app.state.deps.connection_factory
         try:
-            view, reused = await anyio.to_thread.run_sync(
-                lambda: submit_execution_operation(
+            def submit():
+                return submit_execution_operation(
                     factory, actor_agent_id=agent.agent_id,
                     request=body.model_dump(),
                     fresh_publications=request.app.state.inventory_fresh_publications,
                     remote_ready=protocol_info()["remote_execution_ready"],
                     access=build_execution_access(request.app.state.deps),
                     context=runtime_request_context(),
-                ))
+                    saved_resume_enabled=request.app.state.deps.config.runtime_session_interaction_enabled,
+                )
+
+            def submit_with_human_fence():
+                from nexus_connector_core.saved_context_link import SAVED_CONTEXT_CODECS
+                if not any(body.operation_id.startswith(codec.operation_prefix) for codec in SAVED_CONTEXT_CODECS):
+                    return submit()
+                from .operator_auth import COOKIE
+                auth = request.app.state.operator_auth
+                reference = auth.authority_reference(request.cookies.get(COOKIE), create=False)
+                with auth.authority_fence() as current:
+                    if not current(reference):
+                        raise OktoNexusError(ErrorCode.PERMISSION_DENIED, 'The operator session ended.', {})
+                    return submit()
+
+            view, reused = await anyio.to_thread.run_sync(submit_with_human_fence)
         except OktoNexusError as error:
             return runtime_error(error, "operation.admit")
         return JSONResponse(view, status_code=200 if reused else 202,
@@ -752,7 +845,8 @@ def build_router() -> APIRouter:
             server_id = ensure_execution_installation(factory).server_id
             return read_execution_session(factory, server_id=server_id, session_id=session_id,
                 context=runtime_request_context(),
-                access=build_execution_access(request.app.state.deps), executor_id=query.get("executor_id"))
+                access=build_execution_access(request.app.state.deps), executor_id=query.get("executor_id"),
+                include_executor_kind=management)
         try:
             view = await anyio.to_thread.run_sync(read)
         except OktoNexusError as error:
@@ -782,6 +876,46 @@ def build_router() -> APIRouter:
         except OktoNexusError as error:
             return runtime_error(error, "session.events")
         return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+    @router.get("/runtime/sessions/{session_id}/conversation")
+    async def session_conversation(
+        session_id: str, request: Request, server_id: str, executor_id: str,
+        binding_id: str, workspace_id: str, workspace_binding_id: str, agent_id: str,
+        expected_session_generation: int, stream_epoch: str | None = None,
+        after_sequence: int = 0, limit: int = 50,
+    ) -> JSONResponse:
+        if get_authenticated_agent() is None:
+            return v1_err(401, "AUTH_FAILED", "Authentication is required.")
+        from pydantic import ValidationError
+
+        from ....application.session_interaction_transcript import (
+            read_session_interaction_transcript,
+        )
+        from .session_interaction_contract import ExactSessionScope
+
+        query = request.query_params
+        if (set(query) - {"server_id", "executor_id", "binding_id", "workspace_id", "workspace_binding_id",
+                          "agent_id", "expected_session_generation", "stream_epoch", "after_sequence", "limit"}
+                or len(query.multi_items()) != len(query)):
+            return v1_err(422, "VALIDATION_ERROR", "Invalid conversation query.")
+        try:
+            scope = ExactSessionScope(
+                server_id=server_id, executor_id=executor_id, session_id=session_id,
+                binding_id=binding_id, workspace_id=workspace_id, workspace_binding_id=workspace_binding_id,
+                agent_id=agent_id,
+            ).input_scope(expected_session_generation)
+        except (ValidationError, ValueError):
+            return v1_err(422, "VALIDATION_ERROR", "Invalid conversation scope.")
+        deps = request.app.state.deps
+        try:
+            page = await anyio.to_thread.run_sync(lambda: read_session_interaction_transcript(
+                deps.connection_factory, scope=scope, context=runtime_request_context(),
+                access=build_execution_access(deps), stream_epoch=stream_epoch,
+                after_sequence=after_sequence, limit=limit,
+            ))
+        except OktoNexusError as error:
+            return runtime_error(error, "session.conversation")
+        return JSONResponse(page, headers={"Cache-Control": "no-store"})
 
     @router.get("/runtime/operations/{operation_id}")
     async def operation_view(operation_id: str,
@@ -891,22 +1025,68 @@ def build_router() -> APIRouter:
             return runtime_error(error, 'runtime-options.read')
         return JSONResponse(view, headers={"Cache-Control": "no-store"})
 
+    @router.post('/connections/authorizations:review')
+    async def connection_authorization_review(body: AuthorizationReviewRequest, request: Request):
+        from ....application.connection_authorization import review_authorization
+        try:
+            result = await anyio.to_thread.run_sync(lambda: review_authorization(
+                request.app.state.deps, runtime_request_context(), **body.model_dump()))
+            return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+        except OktoNexusError as error:
+            return runtime_error(error, 'connection.authorization')
+
+    @router.post('/connections/authorizations:issue')
+    @router.post('/connections/authorizations:recover')
+    async def connection_authorization_issue(body: AuthorizationIssueRequest, request: Request):
+        from ....application.connection_authorization import issue_authorization
+        try:
+            result = await anyio.to_thread.run_sync(lambda: issue_authorization(
+                request.app.state.deps, runtime_request_context(), body.model_dump(),
+                recover=request.url.path.endswith(':recover')))
+            return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+        except OktoNexusError as error:
+            return runtime_error(error, 'connection.authorization')
+
+    @router.get('/connections/project-preset')
+    async def project_preset_read(request: Request):
+        from ....application.project_preset import read_project_preset
+        try:
+            result = await anyio.to_thread.run_sync(lambda: read_project_preset(
+                request.app.state.deps, runtime_request_context()))
+            return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+        except OktoNexusError as error:
+            return runtime_error(error, 'connection.project_preset')
+
     @router.get('/connections/setup/{agent_id}')
-    async def connection_setup_read(agent_id: str, request: Request, binding_id: str | None = None):
+    async def connection_setup_read(agent_id: str, request: Request, binding_id: str | None = None,
+                                    new_agent_draft: bool = False):
         from ....application.connection_setup import load_setup
         try:
             result = await anyio.to_thread.run_sync(lambda: load_setup(request.app.state.deps,
-                runtime_request_context(), agent_id, binding_id))
+                runtime_request_context(), agent_id, binding_id, new_agent_draft=new_agent_draft,
+                settings=request.app.state.settings_service))
             return JSONResponse(result, headers={'Cache-Control':'no-store'})
         except OktoNexusError as error:
             return runtime_error(error, 'connection.setup')
 
+    @router.get('/connections/setup/{agent_id}/preset-update')
+    async def project_preset_update_read(agent_id: str, binding_id: str, request: Request):
+        from ....application.project_preset_update import prepare_preset_update
+        try:
+            result = await anyio.to_thread.run_sync(lambda: prepare_preset_update(
+                request.app.state.deps, runtime_request_context(), agent_id, binding_id))
+            return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+        except OktoNexusError as error:
+            return runtime_error(error, 'connection.preset_update')
+
     @router.get('/connections/workspaces')
-    async def connection_workspaces(request: Request, limit: int = 100, after_workspace_id: str | None = None):
+    async def connection_workspaces(request: Request, limit: int = 100, after_workspace_id: str | None = None,
+                                    cursor: str | None = None):
         from ....application.connection_workspaces import list_connection_workspaces
         try:
             result = await anyio.to_thread.run_sync(lambda: list_connection_workspaces(
-                request.app.state.deps, runtime_request_context(), limit=limit, after_workspace_id=after_workspace_id))
+                request.app.state.deps, runtime_request_context(), limit=limit, after_workspace_id=after_workspace_id,
+                cursor=cursor, principal=current_operator.get()))
             return JSONResponse(result, headers={'Cache-Control': 'no-store'})
         except OktoNexusError as error:
             return runtime_error(error, 'connection.workspaces')
@@ -926,9 +1106,27 @@ def build_router() -> APIRouter:
         from nexus_connector_core.connection_configuration import parse_connection_configuration
         from nexus_connector_core import CoreError
         result = body.model_dump()
+        if result.get('public_connection') is None:
+            result.pop('public_connection', None)
+        else:
+            from ....domain.connection_public_ids import normalize
+            result['public_connection'] = normalize(result['public_connection'])
         # Omission preserves policy for older clients; explicit null inherits.
         if 'broadcast_handoff_auto_claim' not in body.model_fields_set:
             result.pop('broadcast_handoff_auto_claim', None)
+        if result.get('agent_creation') is None:
+            result.pop('agent_creation', None)
+        if result.get('native_decision_policy') is None:
+            result.pop('native_decision_policy', None)
+        if result.get('preset_update') is None:
+            result.pop('preset_update', None)
+        if result.get('project_preset') is None:
+            result.pop('project_preset', None)
+        else:
+            origin = result['project_preset']
+            if (set(origin) != {'id', 'revision'} or origin['id'] != 'project-generalist' or
+                    type(origin['revision']) is not int or origin['revision'] < 1):
+                raise OktoNexusError(ErrorCode.VALIDATION_ERROR, 'Unknown project preset revision.', {})
         try:
             from ....application.connection_authorization import normalize_authorization
             result['configuration'] = normalize_authorization(parse_connection_configuration(normalize_authorization(result['configuration'])))
@@ -946,7 +1144,8 @@ def build_router() -> APIRouter:
         from nexus_connector_core import CoreError
         try:
             result = request.app.state.connection_tests.start(runtime_request_context(),
-                getattr(request.app.state,'embedded_inventory_owner',None), setup_request(body))
+                getattr(request.app.state,'embedded_inventory_owner',None), setup_request(body),
+                settings=request.app.state.settings_service)
             return JSONResponse(result, headers={'Cache-Control':'no-store'})
         except CoreError as error:
             return v1_err(409, error.code, 'Refresh installations and review the selected runtime.')
@@ -962,9 +1161,35 @@ def build_router() -> APIRouter:
         except OktoNexusError as error:
             return runtime_error(error, 'connection.test')
 
+    @router.get('/connections/setup-commits/{setup_run_id}')
+    async def connection_setup_commit_read(setup_run_id: str, request: Request):
+        from ....application.connection_setup import read_setup_commit
+        try:
+            result = await anyio.to_thread.run_sync(lambda: read_setup_commit(
+                request.app.state.deps, runtime_request_context(), setup_run_id,
+                settings=request.app.state.settings_service))
+            return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+        except OktoNexusError as error:
+            return runtime_error(error, 'connection.setup_commit')
+
+    @router.post('/connections/setup:recover')
+    async def connection_setup_recover(body: ConnectionSetupRequest, request: Request):
+        # Matching uses the same normalization as Test and Finish. Persistent
+        # state is read-only; a committed policy may refresh its live cache.
+        # Clients need not duplicate the Server's canonical request hashing.
+        from ....application.connection_setup import read_setup_commit
+        try:
+            value = setup_request(body)
+            result = await anyio.to_thread.run_sync(lambda: read_setup_commit(
+                request.app.state.deps, runtime_request_context(), value['client_intent_id'],
+                expected_request=value, settings=request.app.state.settings_service))
+            return JSONResponse(result, headers={'Cache-Control': 'no-store'})
+        except OktoNexusError as error:
+            return runtime_error(error, 'connection.setup_commit')
+
     @router.post('/connections/setup:finish')
     async def connection_setup_finish(body: ConnectionSetupRequest, request: Request):
-        from ....application.connection_setup import finish_setup, require_operator, runtime_enabled
+        from ....application.connection_setup import finish_setup, require_operator, runtime_enabled, setup_actor
         from nexus_connector_core import CoreError
         try:
             value = setup_request(body)
@@ -974,13 +1199,14 @@ def build_router() -> APIRouter:
             with request.app.state.deps.connection_factory.unit_of_work(write=False) as uow:
                 require_operator(build_execution_access(request.app.state.deps), context, uow)
                 prior = uow.connection.execute('SELECT 1 FROM connection_setup_commits WHERE actor_agent_id=? AND client_intent_id=?',
-                    (context.actor_agent_id,value['client_intent_id'])).fetchone()
+                    (setup_actor(context),value['client_intent_id'])).fetchone()
                 active = runtime_enabled(uow.connection, value['configuration'])
             verified = None
             if not prior and active and value['configuration']['execution_location'] != 'remote':
                 verified = request.app.state.connection_tests.verified(context, value, owner)
             result = await anyio.to_thread.run_sync(lambda: finish_setup(request.app.state.deps, context,
-                owner, request.app.state.inventory_fresh_publications, value, verified=verified))
+                owner, request.app.state.inventory_fresh_publications, value, verified=verified,
+                settings=request.app.state.settings_service))
             return JSONResponse(result, headers={'Cache-Control':'no-store'})
         except CoreError as error:
             return v1_err(409, error.code, 'Refresh installations and test the selected runtime again.')
@@ -992,4 +1218,8 @@ def build_router() -> APIRouter:
                     status_code=409, headers={'Cache-Control': 'no-store'})
             return runtime_error(error, 'connection.finish')
 
+    from .remote_setup import build_router as remote_setup_router
+    router.routes.extend(remote_setup_router(runtime_error).routes)
+    from .connection_public_ids import build_router as public_ids_router
+    router.routes.extend(public_ids_router(runtime_error, setup_request, ConnectionSetupRequest).routes)
     return router

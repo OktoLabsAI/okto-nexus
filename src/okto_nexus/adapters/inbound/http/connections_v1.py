@@ -59,6 +59,8 @@ class BindingPrepareRequest(BaseModel):
     replace_binding_id: _Id | None = None
     adopt_endpoint_id: _Id | None = None
     connection_configuration: dict | None = None
+    project_preset: dict | None = None
+    remote_setup: dict | None = None
     executor_id: _Id
     adapter_id: _Id
     candidate_ref: Annotated[str, Field(
@@ -96,6 +98,11 @@ def build_router() -> APIRouter:
         return JSONResponse(reach_info(), headers={'Cache-Control': 'no-store'})
 
     def binding_error(error, stage):
+        if (error.details or {}).get('reason') == 'SETUP_ACTIVATION_PENDING':
+            return JSONResponse({'error': dict(code='OUTCOME_UNKNOWN', stage=stage,
+                message=error.message, possible_effect=True, retry_safe=True, operation_id=None,
+                action='Resume the same binding apply intent to recover its committed result and current Server policy.')},
+                status_code=409, headers={'Cache-Control': 'no-store'})
         status = {ErrorCode.NOT_FOUND: 404, ErrorCode.PERMISSION_DENIED: 403,
                   ErrorCode.CONFLICT: 409, ErrorCode.VALIDATION_ERROR: 422,
                   'RECONCILIATION_REQUIRED': 409, 'APPROVAL_REQUIRED': 403}.get(error.code, 500)
@@ -154,12 +161,28 @@ def build_router() -> APIRouter:
         return JSONResponse({
             "server_id": server_id, "agent_id": agent.agent_id,
             "display_name": display[:4096], "permissions": allowed,
+            "capabilities": {"remote_setup": {"revision": 1, "draft_version": 1, "handoff_version": 1}},
             "revisions": {
                 "authorization": revisions.authorization,
                 "configuration": revisions.configuration,
                 "credential_epoch": revisions.credential_epoch,
             },
         })
+
+    @router.get('/connections/participant')
+    async def participant(request: Request, workspace_id: str):
+        from ....application.participant_setup import participant_context
+        agent = get_authenticated_agent()
+        if agent is None:
+            return v1_err(401, 'AUTH_FAILED', 'Authenticate with the existing participant key.')
+        if request.headers.get('X-Nexus-Agent-Hint', agent.agent_id) != agent.agent_id:
+            return v1_err(403, 'SCOPE_MISMATCH', 'The key belongs to another identity.')
+        try:
+            value = await anyio.to_thread.run_sync(lambda: participant_context(
+                request.app.state.deps, agent.agent_id, workspace_id))
+            return JSONResponse(value, headers={'Cache-Control': 'no-store'})
+        except OktoNexusError as error:
+            return binding_error(error, 'connection.participant')
 
     @router.post("/connections/executors:register")
     async def register_executor(request: Request,
@@ -213,6 +236,7 @@ def build_router() -> APIRouter:
             return prepare_execution_binding(
                 factory, actor_agent_id=agent.agent_id,
                 approvals=request.app.state.deps.approvals,
+                settings=request.app.state.settings_service,
                 request=body.model_dump(exclude_none=True),
                 fresh_publications=request.app.state.inventory_fresh_publications,
                 context=runtime_request_context(),
@@ -237,6 +261,7 @@ def build_router() -> APIRouter:
             return apply_execution_binding(
                 factory, actor_agent_id=agent.agent_id,
                 setup_deps=request.app.state.deps,
+                settings=request.app.state.settings_service,
                 request=body.model_dump(exclude_none=True),
                 fresh_publications=request.app.state.inventory_fresh_publications,
                 context=runtime_request_context(),

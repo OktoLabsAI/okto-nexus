@@ -15,6 +15,7 @@ def conversation_sessions(deps, context, *, workspace=None, agent=None, page=1):
         require_operator(access, context, uow)
         if not context.actor_agent_id:
             context = replace(context, actor_agent_id='operator')
+        # A session that failed before it opened has no conversation to read (#100).
         # Both runtime.start and turn.submit may reference one logical delivery.
         # Preserve retry history, deduplicate sessions and count messages once.
         source = '''WITH links AS (
@@ -36,7 +37,8 @@ def conversation_sessions(deps, context, *, workspace=None, agent=None, page=1):
             JOIN execution_bindings b USING(server_id,executor_id,binding_id)
             JOIN agent_endpoints ep ON ep.endpoint_id=b.endpoint_id
             JOIN execution_executors e USING(server_id,executor_id)
-            WHERE (? IS NULL OR s.workspace_id=?) AND (? IS NULL OR ep.agent_id=?)'''
+            WHERE (? IS NULL OR s.workspace_id=?) AND (? IS NULL OR ep.agent_id=?)
+            AND NOT (s.lifecycle_state='FAILED' AND s.lease_state IN ('NONE','CLOSED') AND s.stream_epoch IS NULL)'''
         args = (workspace, workspace, agent, agent)
         opened = "(s.lifecycle_state<>'CLOSED' AND NOT (s.lifecycle_state='FAILED' AND s.lease_state IN ('NONE','CLOSED')))"
         conn = uow.connection
@@ -50,7 +52,8 @@ def conversation_sessions(deps, context, *, workspace=None, agent=None, page=1):
         items = []
         for row in rows:
             session = read_execution_session(deps.connection_factory, server_id=row['server_id'],
-                executor_id=row['executor_id'], session_id=row['session_id'], context=context, access=access, _uow=uow)
+                executor_id=row['executor_id'], session_id=row['session_id'], context=context, access=access,
+                include_open_error=True, _uow=uow)
             items.append(session | dict(harness=row['adapter_id'], location=row['kind'],
                 host=row['label'] or ('Nexus server' if row['kind']=='embedded' else row['executor_id']),
                 last_interaction_at=row['last_interaction_at'], interaction_count=row['interaction_count'],

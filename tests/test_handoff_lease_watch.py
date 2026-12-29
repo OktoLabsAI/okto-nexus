@@ -124,6 +124,8 @@ def test_silence_notice_once_per_epoch_with_details(env):
                                  "WHERE n.handoff_id=?", hid)[0]["b"])
     assert body["claimed_by"] == "beta" and 43 <= body["minutes_silent"] <= 44
     assert body["lease_expires_at"] and len(body["options"]) == 3 and "claimant_session" in body
+    # handoff_cancel refuses a CLAIMED handoff, so the notice must not advise it as is.
+    assert "handoff_reject" in body["options"][2] and "only when the handoff is OPEN again" in body["options"][2]
     assert rows(deps, "SELECT count(*) c FROM messages WHERE body LIKE '%claimant_silent%'") == [{"c": 1}]
     # The handoff stays CLAIMED: the notice does not touch the claim.
     assert rows(deps, "SELECT status FROM handoffs WHERE handoff_id=?", hid) == [{"status": "CLAIMED"}]
@@ -246,7 +248,8 @@ def test_handoff_get_shows_progress_and_session_to_creator_and_claimant_only(env
         pytest.fail(str(exc))
     for agent in ("alpha", "beta"):
         got = _ok(tools["handoff_get"](project_root=root, handoff_id=hid, agent_id=agent))
-        assert got["claimant_session"] == {"state": "OPEN", "last_turn_end_at": "2026-01-01T00:05:00Z",
+        assert got["claimant_session"] == {"state": "OPEN", "busy": False, "turn_started_at": None,
+                                           "last_turn_end_at": "2026-01-01T00:05:00Z", "last_turn_state": "FAILED",
                                            "last_error_code": "TURN_TIMEOUT"}
     progress = rows(deps, "SELECT created_at c FROM messages WHERE message_id='msg_say_beta_a'")[0]["c"]
     assert _ok(tools["handoff_get"](project_root=root, handoff_id=hid, agent_id="alpha"))["last_progress_at"] == progress
@@ -300,3 +303,70 @@ def test_a_failing_lease_watch_rolls_back_and_the_sweep_goes_on(env):
         processor=None, lease_watch=broken)
     assert scheduler._reserve_page(False, True, (), 0) == ()
     assert rows(deps, "SELECT handoff_id FROM handoff_silence_notices WHERE handoff_id=?", "h_broken") == []
+
+
+def test_handoff_get_shows_a_running_turn_as_busy(env):
+    deps, tools, root, workspace = env
+    hid = claim(tools, root)
+    add_session(deps, workspace, "beta", "READY", None)
+    conn = deps.connection_factory.get_connection()
+    try:
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute("INSERT INTO execution_operations(server_id,executor_id,operation_id,subject_agent_id,actor_agent_id,binding_id,"
+                     "workspace_id,workspace_binding_id,session_id,action,intent_hash,semantic_payload,expected_revisions_json,"
+                     "admission_state,created_at) VALUES('s','e','op2','beta','beta','b',?,'wb','sess','turn.submit','h','{}','{}',"
+                     "'DISPATCHED','2026-01-01T00:06:00Z')", (workspace,))
+        conn.execute("INSERT INTO execution_receipts(server_id,executor_id,operation_id,receipt_revision,intent_hash,stage,"
+                     "possible_effect,retry_safe,received_at) VALUES('s','e','op2',1,'h','SUBMITTED',1,0,'2026-01-01T00:06:01Z')")
+        def session():
+            return _ok(tools["handoff_get"](project_root=root, handoff_id=hid, agent_id="alpha"))["claimant_session"]
+        running = session()
+        assert (running["state"], running["busy"], running["turn_started_at"]) == ("READY", True, "2026-01-01T00:06:00Z")
+        assert (running["last_turn_state"], running["last_turn_end_at"]) == ("FAILED", "2026-01-01T00:05:00Z")
+        conn.execute("INSERT INTO execution_receipts(server_id,executor_id,operation_id,receipt_revision,intent_hash,stage,"
+                     "possible_effect,retry_safe,received_at) VALUES('s','e','op2',2,'h','SUCCEEDED',1,0,'2026-01-01T00:07:00Z')")
+        done = session()
+        assert (done["busy"], done["turn_started_at"], done["last_turn_state"]) == (False, None, "SUCCEEDED")
+        assert done["last_turn_end_at"] == "2026-01-01T00:07:00Z"
+    finally:
+        conn.close()
+
+
+def test_handoff_get_keeps_the_last_progress_after_the_claim_ended(env):
+    deps, tools, root, workspace = env
+    hid = claim(tools, root)
+    say(deps, workspace, "beta", "alpha", "halfway", tag="progress")
+    set_lease(deps, hid, -5)
+    watch(deps)
+    got = _ok(tools["handoff_get"](project_root=root, handoff_id=hid, agent_id="alpha"))
+    said = rows(deps, "SELECT created_at c FROM messages WHERE message_id='msg_say_beta_progress'")[0]["c"]
+    assert (got["status"], got["previous_claimed_by"], got["last_progress_at"]) == ("OPEN", "beta", said)
+    for other in ("beta", "gamma"):
+        assert "last_progress_at" not in _ok(tools["handoff_get"](project_root=root, handoff_id=hid, agent_id=other))
+
+
+def test_a_silent_claim_reports_its_start_after_it_ended(env):
+    deps, tools, root, workspace = env
+    hid = claim(tools, root)
+    set_lease(deps, hid, -5)
+    watch(deps)
+    started = rows(deps, "SELECT created_at c FROM events WHERE type='handoff.claimed'")[0]["c"]
+    assert _ok(tools["handoff_get"](project_root=root, handoff_id=hid, agent_id="alpha"))["last_progress_at"] == started
+
+
+def test_reading_a_server_notice_sends_no_receipt_to_the_named_agent(env):
+    """The server wrote the notice in the claimant's name (#95)."""
+    deps, tools, root, workspace = env
+    hid = claim(tools, root)
+    set_lease(deps, hid, -5)
+    watch(deps)
+    notify_contained_claimant(deps, build_message_service(deps), server_id="server", executor_id="executor",
+        session_id="session-1", agent_id="gamma", reason="CONFLICT")
+    say(deps, workspace, "beta", "alpha", "a real message", tag="real")
+    pulled = _ok(tools["inbox_pull"](agent_id="alpha"))
+    ids = [item["message_id"] for item in pulled["messages"]]
+    assert len(ids) == 2
+    _ok(tools["inbox_ack"](agent_id="alpha", message_ids=ids))
+    receipts = rows(deps, "SELECT m.body b FROM messages m JOIN message_deliveries d USING(message_id) "
+                          "WHERE d.recipient_agent_id='beta' AND m.body LIKE '%message.read_receipt%'")
+    assert [json.loads(r["b"])["message_ids"] for r in receipts] == [["msg_say_beta_real"]]

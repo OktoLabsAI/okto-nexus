@@ -65,9 +65,11 @@ def publish_release_notifications(deps, messages):
         return len(rows)
 
 
-def notify_contained_claimant(deps, messages, *, server_id, executor_id, session_id, agent_id, reason):
+def notify_contained_claimant(deps, messages, *, server_id, executor_id, session_id, agent_id, reason, handoffs=None):
     """Record why a session was contained and tell the operator and the waiting creators.
 
+    With ``handoffs`` (the handoff service), the claims bound to this session
+    return to OPEN in the same transaction.
     Each CLAIMED handoff of the agent gets one notice to its creator. The
     operator always gets one notice with the agent, the reason and the session.
     It lists the claimed handoffs when there are any. The reason, the notices and
@@ -87,9 +89,11 @@ def notify_contained_claimant(deps, messages, *, server_id, executor_id, session
             conn.execute("UPDATE execution_sessions SET containment_reason=?,contained_at=? "
                 "WHERE server_id=? AND executor_id=? AND session_id=?",
                 (reason, now, server_id, executor_id, session_id))
-        handoffs = conn.execute(
+        claimed = conn.execute(
             "SELECT handoff_id,workspace_id,from_agent_id,lease_expires_at,updated_at FROM handoffs "
             "WHERE status='CLAIMED' AND claimed_by=? ORDER BY created_at,handoff_id", (agent_id,)).fetchall()
+        reopened = handoffs.release_session_claims(uow, server_id=server_id, executor_id=executor_id,
+            session_id=session_id, agent_id=agent_id, reason=reason, now=now) if handoffs else ()
         sent = 0
 
         def send(recipient_id, handoff_id, workspace_id, subject, body, push=False):
@@ -118,18 +122,21 @@ def notify_contained_claimant(deps, messages, *, server_id, executor_id, session
                     runtime_enabled=bool(getattr(deps.config, 'feature_harness_integrations', False)))
             sent += 1
 
-        for handoff in handoffs:
+        for handoff in claimed:
             creator = handoff['from_agent_id']
             if creator and creator not in (agent_id, 'operator'):
+                state = ("The handoff is OPEN again. An eligible agent can claim it now, or you can call handoff_cancel."
+                         if handoff['handoff_id'] in reopened else
+                         f"The lease of {agent_id} runs to {handoff['lease_expires_at']}.")
                 send(creator, handoff['handoff_id'], handoff['workspace_id'], f"handoff {handoff['handoff_id']} claimant session contained",
                     f"Claimant session contained (reason: {reason}). "
-                    f"Work after {handoff['updated_at']} may be lost. "
-                    f"The lease of {agent_id} runs to {handoff['lease_expires_at']}.\n\n"
+                    f"Work after {handoff['updated_at']} may be lost. {state}\n\n"
                     f"Handoff: {handoff['handoff_id']}\nClaimant: {agent_id}\nSession: {session_id}", push=True)
-        lines = ''.join(f"\nHandoff: {h['handoff_id']} (lease to {h['lease_expires_at']})" for h in handoffs)
-        affected = (f"Work of {agent_id} on {len(handoffs)} claimed handoff(s) may be lost.{lines}\n\n"
-            if handoffs else f"{agent_id} holds no claimed handoff.\n\n")
-        workspace_id = handoffs[0]['workspace_id'] if handoffs else (
+        lines = ''.join(f"\nHandoff: {h['handoff_id']} " + ("(OPEN again)" if h['handoff_id'] in reopened
+                        else f"(lease to {h['lease_expires_at']})") for h in claimed)
+        affected = (f"Work of {agent_id} on {len(claimed)} claimed handoff(s) may be lost.{lines}\n\n"
+            if claimed else f"{agent_id} holds no claimed handoff.\n\n")
+        workspace_id = claimed[0]['workspace_id'] if claimed else (
             recorded['workspace_id'] if recorded is not None else None)
         send('operator', '', workspace_id, f'claimant session of {agent_id} contained',
             f"Claimant session contained (reason: {reason}). {affected}"

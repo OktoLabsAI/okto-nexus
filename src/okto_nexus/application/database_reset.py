@@ -3,12 +3,18 @@
 # These are installation invariants, not execution history. Migration seeds
 # are not re-run when schema_migrations is preserved by a database reset.
 INSTALLATION_TABLES = frozenset({
-    'schema_migrations', 'settings', 'execution_installation',
+    'schema_migrations', 'settings', 'execution_installation', 'server_effective_policy',
     'runtime_policy_defaults', 'runtime_artifact_settings',
     'runtime_writer_contract', 'runtime_dispatcher_owner', 'runtime_journal_checkpoint',
     'runtime_reset_generation', 'execution_embedded_store_bindings',
     'one_shot_policy_settings', 'one_shot_host_limits',
     'handoff_runtime_schedule_scan',
+    # Retained configuration keeps its original authority episode. Canonical
+    # source DELETE triggers remove only the anchors of erased history/resources.
+    'attention_operation_epochs',
+    # No identity FKs: keep the allocator and spent rate budget through both
+    # reset modes, without retaining removed agent/source configuration.
+    'observation_installation', 'observation_rate_buckets', 'observation_correlations',
 })
 
 # Preserve the whole configured connection, including its original authority
@@ -23,12 +29,13 @@ AGENT_CONFIGURATION_TABLES = frozenset({
     'execution_local_realizations', 'execution_local_observations',
     'execution_inventory_snapshots', 'execution_inventory_current',
     'execution_inventory_revalidation', 'execution_installation_succession',
-    'execution_proposals', 'connection_setup_commits',
+    'execution_proposals', 'connection_setup_commits', 'remote_setup_runs', 'remote_setup_reviews',
     'execution_link_tickets', 'execution_control_lanes', 'execution_connection_resumes',
     'workspaces', 'permission_presets', 'tag_keys', 'tag_values',
     'agent_policy_bindings', 'policies', 'policy_versions', 'governance_policies',
     'agent_comm_binding', 'comm_presets', 'comm_preset_versions',
     'agent_groups', 'agent_group_members', 'guardrails', 'guardrail_versions', 'guardrail_assignments',
+    'observation_sources', 'observation_source_workspaces',
 })
 
 
@@ -81,16 +88,46 @@ def clear_operational_history(conn, *, keep_agents):
             conn.execute(f'DROP TRIGGER "{name}"')
             triggers.append(trigger[0])
     conn.execute('PRAGMA defer_foreign_keys=ON')
+    # RESTRICT credential/history FKs must be cleared in dependency order.
+    # Configuration may survive, but no old token or instance survives reset.
+    counts = {}
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='observation_correlations'").fetchone():
+        # Reset erases private operational proof, but never the per-instance
+        # revision high-water. Saturated rows are irrevocable by normal CAS;
+        # saturation must not prevent canonical reset or retain their proof.
+        conn.execute("UPDATE observation_correlations SET state='revoked',"
+            'revision=CASE WHEN revision<9223372036854775807 THEN revision+1 ELSE revision END,'
+            'server_id=NULL,executor_id=NULL,session_id=NULL,selection_json=NULL,proof_json=NULL,'
+            "correlation_digest=NULL,verified_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%f','now')||'000Z' "
+            "WHERE state='selected'")
+    observation_tables = ['observation_heads', 'observation_token_instances',
+                          'observation_tokens', 'observation_instances']
+    if not keep_agents:
+        observation_tables += ['observation_source_workspaces', 'observation_sources']
+    for table in observation_tables:
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            counts[table] = conn.execute(f'DELETE FROM "{table}"').rowcount
     tables = conn.execute("SELECT name FROM sqlite_master WHERE type='table' "
         "AND name NOT LIKE 'sqlite_%'").fetchall()
-    counts = {}
     for row in tables:
         table = row[0]
         if table not in preserved:
             escaped = table.replace('"', '""')
-            counts[table] = conn.execute(f'DELETE FROM "{escaped}"').rowcount
+            counts[table] = counts.get(table, 0) + conn.execute(f'DELETE FROM "{escaped}"').rowcount
     for sql in triggers:
         conn.execute(sql)
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='observation_rate_buckets'").fetchone():
+        # Keep all surviving identities' spent quota, including management
+        # budgets of agents with no source yet. Removed entities cannot leave
+        # unbounded orphan buckets across repeated full resets.
+        counts['observation_rate_buckets'] = conn.execute(
+            "DELETE FROM observation_rate_buckets AS b WHERE (b.scope_kind='source' AND NOT EXISTS "
+            '(SELECT 1 FROM observation_sources s WHERE s.source_id=b.scope_id)) OR '
+            "(b.scope_kind='agent' AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.agent_id=b.scope_id))").rowcount
+    # No operational work survives this explicit reset. Authority tombstones
+    # no longer explain a pending reference; retained configuration counters
+    # remain intact, including when identities are preserved.
+    conn.execute("DELETE FROM attention_operation_epochs WHERE source_type LIKE 'authority_%' AND state='deleted'")
     conn.execute('UPDATE runtime_reset_generation SET generation=generation+1 WHERE singleton=1')
     conn.execute("UPDATE handoff_runtime_schedule_scan SET handoff_cursor=0,attempt_cursor=0,notice_cursor='',"
                  'wake_generation=wake_generation+1 WHERE singleton=1')

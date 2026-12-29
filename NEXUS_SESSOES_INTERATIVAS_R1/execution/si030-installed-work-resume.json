@@ -1,0 +1,547 @@
+{
+  "tasks": [
+    "SI-030",
+    "SI-033",
+    "SI-040"
+  ],
+  "passed_scenarios": [
+    "SI-T-F14"
+  ],
+  "status": "INSTALLED_WORK_RESUME_PASS",
+  "baseline": {
+    "nexus": {
+      "branch": "feature/v0.3.8",
+      "head": "3546b8d35080b17fc00581aa2dbef0516bb32eb3",
+      "main": "8d77b50c00b417c86818d027aed7497fababac34",
+      "ahead_of_main": 521
+    },
+    "connector": {
+      "branch": "feature/v0.0.15",
+      "head": "76c5be8c4f47f81f5fc2c78044ddbd9a19a32487",
+      "main": "a3017d97b6a295cb2b46b9dd391b4c04ed121ee2",
+      "ahead_of_main": 87
+    },
+    "core": {
+      "branch": "feature/v0.0.16",
+      "head": "a10e4d665f00d8a8c97f0d386b30f964c97602ff",
+      "main": "19c99f15b17ae994653ad9e190964229a0e296e8",
+      "ahead_of_main": 66
+    },
+    "working_trees": "clean",
+    "upstream_drift": "0 ahead and 0 behind in all three repositories"
+  },
+  "installed_wheel_sha256": {
+    "nexus": "6899291fe034b25833429f3cf0a7a0a30154dc6ae4267f77acbd40b7257034cc",
+    "connector": "42edbbb83ef3de8eb49c139c0b8b60704799e4f9d609364389d45138d8a63b58",
+    "core": "9fbcd67ff0555e16b9bf0f8b6aef5603615351e372d15c062ea24039a6c0c74e"
+  },
+  "matching_product_files": 810,
+  "environment": {
+    "platform": "Windows x64 build 26300",
+    "terminal": "Installed okto-nexus.exe, Windows ConPTY and redirected JSON subprocesses",
+    "harness": "Two distinct installed Pi 0.87.1 processes on one disposable embedded binding and workspace",
+    "pi_build_sha256": "caf8bfad84ea26a7c8eaee06e0cde3dd7e34ef05e00dbebc348dfb3f22de487b",
+    "provider": "Deterministic fixture with external networking and provider credentials absent",
+    "transport_fault": "Withheld one positive HTTP response body after canonical admission"
+  },
+  "observations": {
+    "initial_response": "RESPONSE_UNCONFIRMED",
+    "http_status_before_body_loss": 202,
+    "lost_positive_responses": 1,
+    "exact_operation_from_checkpoint_and_both_recoveries": true,
+    "older_session_selected": true,
+    "sibling_newer_and_live": true,
+    "same_native_owners": true,
+    "conpty_recovery": true,
+    "redirected_json_recovery": true,
+    "resume_productive_requests": 0,
+    "resume_session_or_attachment_reads": 0,
+    "prior_checkpoint_contains_prompt": false,
+    "native_prompt_writes": 1,
+    "external_provider_calls": 0,
+    "terminal_receipt": "SUCCEEDED",
+    "canonical_closes": 2
+  },
+  "independent_read_only_audit": {
+    "integrity": "ok",
+    "foreign_key_violations": 0,
+    "operations_by_session": {
+      "selected": {
+        "runtime.close": 1,
+        "runtime.open": 1,
+        "turn.submit": 1
+      },
+      "sibling": {
+        "runtime.close": 1,
+        "runtime.open": 1
+      }
+    },
+    "opened_sessions": 2,
+    "closed_sessions": 2,
+    "attachments": 0,
+    "session_inputs": 0,
+    "setup_commits": 0,
+    "canonical_results": 1,
+    "preserved_intent_checkpoint_format": 1,
+    "exact_receipt_in_conpty_and_sqlite": true
+  },
+  "tests": {
+    "installed_integration": 1,
+    "installed_regressions": 8,
+    "installed_imports_verified": true
+  },
+  "fixture_directory": "D:/nxs-installed-work-resume-13e39362",
+  "artifact_sha256": {
+    "test_connect_pi.py": "3ebea7dd266d987a723e468290edf0ab4740561ef06b72d8d8ad4d8d696dfdb0",
+    "pi_fixture.py": "a4250b342e60cfdcc3c512e7e1eac8ce1ed3c0c35fab1a02f49d0713269447cd",
+    "run.ps1": "e4f39c7611e8af690d632631b4309bf9b4577c005db9649462337ac6e7da44d9",
+    "focus.xml": "ec1f4b04bf4ddd5b3e045b42d8ee14579f53a94b36c7f3e3b8abdef247be7ad9",
+    "regressions.xml": "7a9071c5dcecf337e4ace4ee280c65b1c34f7a5158d4135a4b557a32810da973",
+    "resume-conpty.txt": "2f35c72e973454d06c93b0cef6c7f3644d6bc6cb45e64603b873de866dcfe2b4",
+    "proof.json": "7db340e02d9b5b08e2cd430332c124ad7e92f536b7bf29a9dbd3cbd9bf2d9466",
+    "audit.json": "e54df41d041d69c4d7362169b2e62ed797ce67e431031fc3644b7590788d6e03"
+  },
+  "cleanup": {
+    "listeners": 0,
+    "fixture_processes": 0
+  },
+  "limits": [
+    "The installed journey covers post-admission HTTP response loss, with the existing format 1 checkpoint in Nexus 0.3.8.",
+    "Lost resolution and absence of a durable intent were covered by focused regressions."
+  ],
+  "migration": "none",
+  "receipt_scope_regression": {
+    "baseline": "791451d59ce74ef45554d84fc433b0e169f19e11",
+    "scope": "Windows, ASGI operator API, SQLite and installed wheel; synthetic runtime peers and injected responses",
+    "local_evidence_directory": "D:/nxs-si030-work-receipt-791451d5",
+    "commands": [
+      "python -B -m pytest -o pythonpath= -p assert_wheel_imports -q --tb=short tests/execution_r4/test_terminal_work.py -k 'resolution_for_a_sibling_session or last_confirmed_receipt' --junitxml D:\\nxs-si030-work-receipt-791451d5/before.xml",
+      "python -B -m pytest -q --tb=short tests/execution_r4/test_terminal_work.py tests/execution_r4/test_terminal_session_picker.py tests/session_interaction/test_session_cli.py --junitxml D:\\nxs-si030-work-receipt-791451d5/source.xml",
+      "uv build --offline --wheel --out-dir D:\\nxs-si030-work-receipt-791451d5/dist",
+      "python -B -m pytest -o pythonpath= -p assert_wheel_imports -q --tb=short tests/execution_r4/test_terminal_work.py tests/execution_r4/test_terminal_session_picker.py tests/session_interaction/test_session_cli.py --junitxml D:\\nxs-si030-work-receipt-791451d5/installed.xml"
+    ],
+    "before": {
+      "tests": 5,
+      "passed": 0,
+      "failed": 5,
+      "errors": 0,
+      "skipped": 0,
+      "junit": "before-focused.xml",
+      "junit_sha256": "0f2fcae1401ec2c7673707eba5a62be5406b920313953394d9c67f1b1a00749f"
+    },
+    "source": {
+      "broad": {
+        "tests": 129,
+        "passed": 125,
+        "failed": 3,
+        "errors": 0,
+        "skipped": 1,
+        "junit": "source.xml",
+        "junit_sha256": "1dfbaba7ace8d3aedf7fd879ef741baed7a62f51c93a3c977f857940d07c67fb"
+      },
+      "focused": {
+        "tests": 5,
+        "passed": 5,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0,
+        "junit": "source-focused.xml",
+        "junit_sha256": "d211ad6b145b1d306b492db747c7faa52c424e5f5f1184c14adff445b2f69306"
+      },
+      "distinct_tests": 129,
+      "passed": 128,
+      "skipped": 1
+    },
+    "installed": {
+      "broad": {
+        "tests": 129,
+        "passed": 125,
+        "failed": 3,
+        "errors": 0,
+        "skipped": 1,
+        "junit": "installed.xml",
+        "junit_sha256": "9fde9aa86f82283502344949b57ee9d5503b1e83574d09acc30e164a36917f92"
+      },
+      "focused": {
+        "tests": 5,
+        "passed": 5,
+        "failed": 0,
+        "errors": 0,
+        "skipped": 0,
+        "junit": "installed-focused.xml",
+        "junit_sha256": "b5842bc8223cc0354be33176072cb63d7c70d204f3d95cf70ecfb090db1582c9"
+      },
+      "distinct_tests": 129,
+      "passed": 128,
+      "skipped": 1
+    },
+    "skip_reason": "requires a POSIX pseudoterminal",
+    "focused_filter": "resolution_for_a_sibling_session or last_confirmed_receipt",
+    "focused_commands": [
+      "python -B -m pytest -q --tb=short tests/execution_r4/test_terminal_work.py -k 'resolution_for_a_sibling_session or last_confirmed_receipt' --junitxml D:\\nxs-si030-work-receipt-791451d5/source-focused.xml",
+      "python -B -m pytest -o pythonpath= -p assert_wheel_imports -q --tb=short tests/execution_r4/test_terminal_work.py -k 'resolution_for_a_sibling_session or last_confirmed_receipt' --junitxml D:\\nxs-si030-work-receipt-791451d5/before-focused.xml",
+      "python -B -m pytest -o pythonpath= -p assert_wheel_imports -q --tb=short tests/execution_r4/test_terminal_work.py -k 'resolution_for_a_sibling_session or last_confirmed_receipt' --junitxml D:\\nxs-si030-work-receipt-791451d5/installed-focused.xml"
+    ],
+    "wheel_sha256": {
+      "nexus": "e4674b139b1f3c755c4a6f46fc4ad1b161a72e6cba958af229ff64b09f66f4f0",
+      "connector": "5dbf3a86e770a4f0cdd0bd32ecb995ccd1f0129ea24ae1df4fecc0c70dcff5f3",
+      "core": "2783456e93947de08c04a2b11dc38cce5d2382ed46b6c6d4094c64ecb7042f6b"
+    },
+    "checked_sources": {
+      "src/okto_nexus/application/terminal_work.py": "fe046883576e1283d4b1c20557197c85d1ba3990f28a64999843223800cb215b",
+      "tests/execution_r4/test_terminal_work.py": "741626e8213b97ad1e7b176a30ed0e1bb560b702d9f70484aeb9d6083072ef24"
+    },
+    "cases": {
+      "sibling_session_during_send": "no new operation admission",
+      "sibling_session_during_recovery": "original pending checkpoint retained and no new operation admission",
+      "sibling_session_during_observation": "read refused while the original pending checkpoint remained",
+      "changed_operation_id": "previously confirmed checkpoint retained",
+      "changed_intent_hash": "previously confirmed checkpoint retained"
+    },
+    "early_broad_round_issue": "Three cases stopped while seeding the second synthetic turn. The focused rerun used two empty sessions.",
+    "external_provider_requests": 0,
+    "migration": "none"
+  },
+  "reused_opening_recovery": {
+    "baseline": "90532381bbd263699d1315f445a97da88a0650f7",
+    "scope": "Windows, operator API through ASGI, SQLite, installed CLI application and synthetic embedded peers",
+    "local_evidence_directory": "D:/nxs-si030-reuse-90532381",
+    "commands": [
+      "python -B -m pytest -o pythonpath= -p assert_wheel_imports -q --tb=short tests/execution_r4/test_terminal_work.py -k recover_reused_opening --junitxml D:\\nxs-si030-reuse-90532381/before.xml",
+      "python -B -m pytest -q --tb=short tests/execution_r4/test_terminal_work.py tests/execution_r4/test_ns05.py -k 'recover_reused_opening or profile_without_work_checkpoint_reuses or lost_submission_response or ns05_04' --junitxml D:\\nxs-si030-reuse-90532381/source.xml",
+      "uv build --offline --wheel --out-dir D:\\nxs-si030-reuse-90532381/dist",
+      "python -B -m pytest -o pythonpath= -p assert_wheel_imports -q --tb=short tests/execution_r4/test_terminal_work.py tests/execution_r4/test_ns05.py -k 'recover_reused_opening or profile_without_work_checkpoint_reuses or lost_submission_response or ns05_04' --junitxml D:\\nxs-si030-reuse-90532381/installed.xml"
+    ],
+    "before": {
+      "tests": 3,
+      "passed": 1,
+      "failed": 2,
+      "errors": 0,
+      "skipped": 0,
+      "junit": "before.xml",
+      "junit_sha256": "06eb48c62b60948c18d1c52b482c51695bc0e4c17ea3b8f52f1922080620981b"
+    },
+    "source": {
+      "tests": 7,
+      "passed": 7,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "junit": "source.xml",
+      "junit_sha256": "266b57217f0de08eba696d2605bf9d3ae5996652b8cbcc405fd6002f6c73ca47"
+    },
+    "installed": {
+      "tests": 7,
+      "passed": 7,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "junit": "installed.xml",
+      "junit_sha256": "2399bca7edc8f1c6fc3ab49a0bf0760d89875bc35b14cdf70af02b18c6936c3e"
+    },
+    "wheel_sha256": {
+      "nexus": "7b3b22b9682a5cfb3f0b065b24d9e17327751a8c1452ec48439ada4f393789af",
+      "connector": "5dbf3a86e770a4f0cdd0bd32ecb995ccd1f0129ea24ae1df4fecc0c70dcff5f3",
+      "core": "2783456e93947de08c04a2b11dc38cce5d2382ed46b6c6d4094c64ecb7042f6b"
+    },
+    "checked_sources": {
+      "src/okto_nexus/application/execution_intents.py": "d1303e093ac8c5fa8f72224ba651717929fe7586741a3279da48051bbf57bf2b",
+      "tests/execution_r4/test_terminal_work.py": "bbffd12b75d2a37db5f2b4293fb36f770bb05c0d6f8718ef6ab4338ed1c93019",
+      "tests/execution_r4/test_session_reuse.py": "514c2b7ae00e444776a60ebf9cf6700a67b3e5faa025882e128a92aba2afc17e"
+    },
+    "faults": [
+      {
+        "cut": "resolution response lost",
+        "admissions_during_resume": 1
+      },
+      {
+        "cut": "admission request did not arrive",
+        "admissions_during_resume": 1
+      },
+      {
+        "cut": "admission response lost",
+        "admissions_during_resume": 0
+      }
+    ],
+    "native_turns_per_case": 1,
+    "same_opening_and_planned_turn_recovered": true,
+    "external_provider_requests": 0,
+    "migration": "none"
+  },
+  "initial_turn_receipt_recovery": {
+    "baseline": "19132c4ed692ce142109033cbdf03e42b6e948ef",
+    "scope": "Windows, installed terminal work application, operator API via ASGI, SQLite, injected replies and synthetic embedded peers",
+    "local_evidence_directory": "D:/nxs-si030-initial-receipt-19132c4e",
+    "commands": [
+      "python -B -m pytest -o pythonpath= -p assert_wheel_imports -q --tb=short tests/execution_r4/test_terminal_work.py -k 'lost_initial_turn_lookup or confirmed_initial_turn' --junitxml D:\\nxs-si030-initial-receipt-19132c4e/before.xml",
+      "python -B -m pytest -q --tb=short tests/execution_r4/test_terminal_work.py -k 'lost_initial_turn_lookup or confirmed_initial_turn or recover_reused_opening or profile_without_work_checkpoint_reuses or lost_submission_response or last_confirmed_receipt or unconfirmed_resolution_requires' --junitxml D:\\nxs-si030-initial-receipt-19132c4e/source-candidate.xml",
+      "uv build --offline --wheel --out-dir D:\\nxs-si030-initial-receipt-19132c4e/candidate-dist",
+      "python -B -m pytest -o pythonpath= -p assert_wheel_imports -q --tb=short tests/execution_r4/test_terminal_work.py -k 'lost_initial_turn_lookup or confirmed_initial_turn or recover_reused_opening or profile_without_work_checkpoint_reuses or lost_submission_response or last_confirmed_receipt or unconfirmed_resolution_requires' --junitxml D:\\nxs-si030-initial-receipt-19132c4e/installed-candidate.xml"
+    ],
+    "before": {
+      "tests": 2,
+      "passed": 0,
+      "failed": 2,
+      "errors": 0,
+      "skipped": 0,
+      "junit": "before.xml",
+      "junit_sha256": "8f212caa8692000ef3d42962a3f8f17125e20afd23f14eac1dd5fd5099b4fc5c"
+    },
+    "source": {
+      "tests": 12,
+      "passed": 12,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "junit": "source-candidate.xml",
+      "junit_sha256": "34f26f13fa55ae3af33ce378461e06b86e6a6bf948ff9a740a25eaba19a5e009"
+    },
+    "installed": {
+      "tests": 12,
+      "passed": 12,
+      "failed": 0,
+      "errors": 0,
+      "skipped": 0,
+      "junit": "installed-candidate.xml",
+      "junit_sha256": "07232fa3bb7c8358033e5a0b018c4109c4f560bbb38ee14b975f14d5e636d0c8"
+    },
+    "wheel_sha256": {
+      "nexus": "ffc527d61ea3952272b8bde91b014a95dc8a2dcb72d4bda9e38b79afa40129c8",
+      "connector": "5dbf3a86e770a4f0cdd0bd32ecb995ccd1f0129ea24ae1df4fecc0c70dcff5f3",
+      "core": "2783456e93947de08c04a2b11dc38cce5d2382ed46b6c6d4094c64ecb7042f6b"
+    },
+    "checked_sources": {
+      "src/okto_nexus/application/terminal_work.py": "81e163706de64f1864d69e41d174800873d8943ae32698261050a23a2cab4178",
+      "tests/execution_r4/test_terminal_work.py": "56b654333d7ba636a5fa2200bf96b3508732a539e686b7c0b78414fa1df061e6"
+    },
+    "cases": [
+      "initial receipt read interrupted after confirmed opening, checkpoint stays pending",
+      "missing confirmed admission or receipt does not allow a second admission",
+      "read-only recovery confirms the original initial turn",
+      "a different real turn in the same session cannot replace the confirmed initial turn",
+      "legacy admitted label without a confirmed turn can still recover an unadmitted reuse"
+    ],
+    "checkpoint_version": 1,
+    "external_provider_requests": 0,
+    "migration": "none"
+  },
+  "explicit_resume_selectors": {
+    "platform": "Windows x64",
+    "intake": {
+      "nexus": {
+        "branch": "feature/v0.3.8",
+        "head": "edafef0f0eded07a0946c57c0eab14d8696e339c",
+        "origin_main": "8d77b50c00b417c86818d027aed7497fababac34",
+        "head_main_drift": [
+          637,
+          0
+        ]
+      },
+      "connector": {
+        "branch": "feature/v0.0.15",
+        "head": "2b0000a1b65be8dc9757b7c23a8f7948d0f9a11d",
+        "origin_main": "a3017d97b6a295cb2b46b9dd391b4c04ed121ee2",
+        "head_main_drift": [
+          113,
+          0
+        ]
+      },
+      "core": {
+        "branch": "feature/v0.0.16",
+        "head": "94aeb596e345a1c68c73f766fb21f7d4f539c297",
+        "origin_main": "19c99f15b17ae994653ad9e190964229a0e296e8",
+        "head_main_drift": [
+          95,
+          0
+        ]
+      },
+      "working_trees_clean": true
+    },
+    "wheel_comparison": {
+      "before_sha256": "0814c210e6107bbd8666dc374c49a1d48295d56fcb5011b139447884daa95971",
+      "after_sha256": "a33dd81c6c5c59e05ae4011258f2003f922052fdd9dc3e64af029b4371495873",
+      "package_members": 817,
+      "changed_modules": [
+        "okto_nexus/adapters/inbound/cli/work.py",
+        "okto_nexus/application/terminal_work.py"
+      ],
+      "same_after_normalizing_eol": 350,
+      "frontend_assets_equal_after_eol_normalization": 2
+    },
+    "installed_dependency_hashes": {
+      "connector": "4b6679b5c7143c28245725e5cdf932cd29a8ba12d9d1fa09b84e730094bd04de",
+      "core": "2783456e93947de08c04a2b11dc38cce5d2382ed46b6c6d4094c64ecb7042f6b"
+    },
+    "sdist_sha256": "f491f1fab8309ae9772897e46187ca8b2e37f41dec1f29b448f9c61f24f9e83c",
+    "tests": {
+      "before": {
+        "tests": 2,
+        "failures": 2,
+        "errors": 0,
+        "skipped": 0,
+        "new_regression_cases": [
+          "test_cli_resume_refuses_mismatched_selector_before_admission[--request-id]",
+          "test_cli_resume_refuses_mismatched_selector_before_admission[--session-id]"
+        ]
+      },
+      "source": {
+        "tests": 7,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "new_regression_cases": [
+          "test_cli_resume_refuses_mismatched_selector_before_admission[--request-id]",
+          "test_cli_resume_refuses_mismatched_selector_before_admission[--session-id]"
+        ]
+      },
+      "installed": {
+        "tests": 12,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "new_regression_cases": [
+          "test_cli_resume_refuses_mismatched_selector_before_admission[--request-id]",
+          "test_cli_resume_refuses_mismatched_selector_before_admission[--session-id]"
+        ]
+      }
+    },
+    "commands": [
+      "python -B -m pytest -o pythonpath= -p assert_setup_wheels -q --tb=short tests/execution_r4/test_terminal_work.py -k \"mismatched_selector_before_admission\"",
+      "python -B -m pytest -q --tb=short tests/execution_r4/test_terminal_work.py -k \"mismatched_selector_before_admission or lost_submission_response or cli_submission_resume_watch or cli_drain_observes_and_recovers\"",
+      "uv build --offline --out-dir <evidence>/pkgs <source-export>",
+      "uv tool run --offline twine check --strict <wheel> <sdist>",
+      "uv pip install --offline --no-deps --no-index --target <evidence>/installed <wheel>",
+      "okto-nexus work --help",
+      "python -B -m pytest -o pythonpath= -p assert_setup_wheels -q --tb=short tests/execution_r4/test_terminal_work.py -k \"mismatched_selector_before_admission or lost_submission_response or cli_submission_resume_watch or cli_drain_observes_and_recovers or lost_initial_turn_lookup or recover_reused_opening\"",
+      "uv lock --offline --check"
+    ],
+    "checks": {
+      "ruff_F_E9": "PASS",
+      "strict_twine": "PASS",
+      "offline_lock": "PASS",
+      "installed_cli_help": "PASS"
+    },
+    "cases": [
+      "lost resolution response with an unresolved, unadmitted original intent",
+      "mismatched request ID or session ID refuses the original admission and preserves the checkpoint byte for byte",
+      "matching selectors recover and admit the original operation exactly once",
+      "unscoped recovery and canonical control recovery during drain remain covered"
+    ],
+    "checkpoint_version": 1,
+    "synthetic_harness_peer": true,
+    "external_provider_requests": 0,
+    "migration": "none",
+    "evidence_directory": "D:/nxs-si030-work-resume-scope-edafef0f",
+    "evidence_sha256": {
+      "before.xml": "51173e464231472cacceb8f723cb275ac1c722bdc9c30bfe4440d8aa936631b9",
+      "before.log": "b9ff33661b2747c51aac6d0bd5d6d1d48b1302824e54851fa2ef11a5505520d7",
+      "source.xml": "f9caded73cac35b39da77dbdcb0de23fc63315e4dd4cca5b3029b7a5c3a06dff",
+      "source.log": "62ad23eebb9ccfb753e95326f18460e3bf7d8df9a23db9ddfe963e909b7e942e",
+      "installed.xml": "1f3346d375507684353237d9cd90ebeec483f6e73abe1fae0fad55ef874a86ba",
+      "installed.log": "20243617c3f9174322ae541e970e55d56e4eb8e2d2975dffd17b77b0e74c22be",
+      "wheel-audit.json": "e8eb6861b6990e9c43f15363235ef28c673c77fa8cec104e7816c4450b566103",
+      "audit-wheel.py": "3b32e133e6aef64cfc5991a186ed308471c0573898b37dec98ff4d70501b28b8",
+      "help.log": "c379350287bd61bf868139244ee8b194a507d3b54c754d5d7f822e699394560f",
+      "build.log": "b427dcf1430bc6ebaf5dae4b3eeaa925a369e55529f6c2ccde7c3bc616fe60df"
+    }
+  },
+  "interactive_resume_selection": {
+    "intake": {
+      "nexus": {
+        "branch": "feature/v0.3.8",
+        "head": "7808ce5db6cfb573beed7c3fad68db3842f5e21f",
+        "origin_main": "8d77b50c00b417c86818d027aed7497fababac34",
+        "head_main_drift": [
+          639,
+          0
+        ]
+      },
+      "connector": {
+        "branch": "feature/v0.0.15",
+        "head": "2b0000a1b65be8dc9757b7c23a8f7948d0f9a11d",
+        "origin_main": "a3017d97b6a295cb2b46b9dd391b4c04ed121ee2",
+        "head_main_drift": [
+          113,
+          0
+        ]
+      },
+      "core": {
+        "branch": "feature/v0.0.16",
+        "head": "94aeb596e345a1c68c73f766fb21f7d4f539c297",
+        "origin_main": "19c99f15b17ae994653ad9e190964229a0e296e8",
+        "head_main_drift": [
+          95,
+          0
+        ]
+      },
+      "working_trees_clean": true
+    },
+    "platform": "Windows x64, installed CLI logic and HTTP/SQLite fixtures with synthetic peers",
+    "before_behavior": "chat selected sibling, but /resume displayed the saved result and switched the prompt to its session",
+    "verified_behavior": [
+      "mismatch preserves the open sibling, saved work checkpoint and native process count",
+      "new draft refuses /resume without observing or recovering the sibling",
+      "matching /resume verifies the open session and watches the original receipt",
+      "profile-level recovery before session selection and unscoped JSON resume still work"
+    ],
+    "wheels": {
+      "members": 817,
+      "only_changed_module": "okto_nexus/adapters/inbound/cli/work.py",
+      "before_sha256": "a33dd81c6c5c59e05ae4011258f2003f922052fdd9dc3e64af029b4371495873",
+      "candidate_sha256": "63f5c509f01accc15138867eb716b0dad78e5f4f373a4db35b0227869b14a6b0"
+    },
+    "sdist_sha256": "be166a9efc8141c3285a7c3c41761fc3ad6802fda0f9a7127aae8c31de3ba75d",
+    "connector_sha256": "4b6679b5c7143c28245725e5cdf932cd29a8ba12d9d1fa09b84e730094bd04de",
+    "core_sha256": "2783456e93947de08c04a2b11dc38cce5d2382ed46b6c6d4094c64ecb7042f6b",
+    "tests": {
+      "sibling_scope_regression_before": {
+        "tests": 1,
+        "failures": 1,
+        "errors": 0,
+        "skipped": 0
+      },
+      "old_test_double_signature": {
+        "tests": 1,
+        "failures": 1,
+        "errors": 0,
+        "skipped": 0
+      },
+      "source": {
+        "tests": 25,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "installed": {
+        "tests": 25,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    "commands": [
+      "uv build --offline --out-dir <evidence>/pkgs <staged previous sdist with the updated CLI module>",
+      "uv tool run --offline twine check --strict <wheel> <sdist>",
+      "uv pip install --offline --no-deps --no-index --target <evidence>/installed <wheel>",
+      "python -B -m pytest -q --tb=short tests/execution_r4/test_terminal_session_picker.py tests/execution_r4/test_terminal_work.py -k \"terminal_session_picker or interactive_session_choice or interactive_resume_keeps_the_selected_sibling_session or interactive_unknown_admission or mismatched_selector_before_admission\"",
+      "python -B -m pytest -o pythonpath= -p assert_setup_wheels -q --tb=short tests/execution_r4/test_terminal_session_picker.py tests/execution_r4/test_terminal_work.py -k \"terminal_session_picker or interactive_session_choice or interactive_resume_keeps_the_selected_sibling_session or interactive_unknown_admission or mismatched_selector_before_admission\""
+    ],
+    "evidence_directory": "C:/Users/jpamb/AppData/Local/Temp/nexus-si030-chat-selection-7808ce5d",
+    "evidence_sha256": {
+      "before.xml": "1169a7df9986d240bdfd70b25076c1149536117d82316ea33d6e22f0a8dee392",
+      "before.log": "4c9dbf2c7952bd9b57c93dc1b71afd7db002957c058ede762633859a89ebd404",
+      "legacy-picker.xml": "e85c084d0134da0a65f21bd2e84387c4012de8e41470827636329a4471c7418a",
+      "legacy-picker.log": "d12b497da6f235c4f69b0eca6f3181052f1f0e1d0d72bc858fb0c653f8b447c0",
+      "source.xml": "d3275a774945b3b149af255f7342b145480eda931e3ef6b2de7f1313595d491f",
+      "source.log": "a0979e38aab8ac0162fc7b0a8b9848c078899b3fbde2736dc8f43e0d0b92cf77",
+      "installed.xml": "6198c7a77f81438807cadc8a4cad873f207b40e6c71ea8b25cc7f549ae504368",
+      "installed.log": "cee4f8c2db089ac4bce6b3a42ff1cfe1ed3e3f29ec2da5a70905b3126068de59",
+      "audit-wheel.py": "f3343d3c7be9f8b2e3d9f1050c98b68d0a66997cdf604987bbb9745011ad3870",
+      "wheel-audit.json": "8b1102f56a102b2cd4900841cc1d67096e86d749c9cffd7fa9c8fbde063e1a89",
+      "build.log": "c6b72a2874011785421e16a7a6ad58db531e925d20d85a8c52f0746488982eff"
+    },
+    "external_provider_requests": 0,
+    "checkpoint_version": 1,
+    "migration": "none"
+  }
+}

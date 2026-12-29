@@ -506,13 +506,15 @@ class IdentityService:
                 CapabilityCatalogService(
                     catalog=self._capability_catalog
                 ).ensure_registered(uow, announced, field="capabilities")
-            agent = self._agents.upsert(
-                uow,
-                agent_id=agent_id,
-                role=role,
-                capabilities=capabilities,
-                metadata=metadata,
-            )
+            from .agent_guard_carry import agent_edit
+            with agent_edit(uow, agent_id):
+                agent = self._agents.upsert(
+                    uow,
+                    agent_id=agent_id,
+                    role=role,
+                    capabilities=capabilities,
+                    metadata=metadata,
+                )
             # Registering is itself an interaction; stamp last_seen_at.
             self._agents.touch(uow, agent_id=agent_id, at=now)
         return {
