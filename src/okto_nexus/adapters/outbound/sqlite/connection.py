@@ -52,7 +52,8 @@ class SqliteUnitOfWork:
     """
 
     def __init__(self, connection: sqlite3.Connection, write: bool = True, before_write=None,
-                 writer_gate=None, busy_timeout_ms=5000, release=None) -> None:
+                 writer_gate=None, busy_timeout_ms=5000, release=None,
+                 renew=None) -> None:
         self.connection = connection
         self._release = release
         self._write = write
@@ -60,6 +61,7 @@ class SqliteUnitOfWork:
         self._before_write = before_write
         self._writer_gate = writer_gate if write else None
         self._busy_timeout_ms = busy_timeout_ms
+        self._renew = renew if write else None
         self._gate_acquired = False
         self._after_commit = []
 
@@ -73,6 +75,11 @@ class SqliteUnitOfWork:
                     raise OktoNexusError(ErrorCode.DB_ERROR,
                         "SQLite writer admission timed out. Retry the transaction.", {}, retryable=True) from exc
                 self._gate_acquired = True
+                # Settings change under this gate. A connection chosen before
+                # the wait may carry the functions of the older mode (#88).
+                renewed = self._renew() if self._renew is not None else None
+                if renewed is not None:
+                    self.connection, self._release = renewed
                 self.connection.execute(f"PRAGMA busy_timeout={int(remaining * 1000)}")
             self.connection.execute(statement)
             if self._gate_acquired:
@@ -443,12 +450,20 @@ class ConnectionFactory:
         ``write=False`` ONLY for scopes that never write (deferred snapshot
         read that does not queue behind writers).
         """
+        mode = bool(self._config.feature_harness_integrations)
         connection, release = self._checkout()
+
+        def renew():
+            if bool(self._config.feature_harness_integrations) == mode:
+                return None
+            release(connection, False)
+            return self._checkout()
+
         with self._count_lock:
             self._unit_counts[1 if write else 0] += 1
         return SqliteUnitOfWork(connection, write=write, before_write=self._sync_runtime_writer_mode,
                                writer_gate=self._writer_gate, busy_timeout_ms=self._config.busy_timeout_ms,
-                               release=release)
+                               release=release, renew=renew)
 
     def configure_runtime_owner(self, owner_id, epoch, *, clock=None):
         self._runtime_owner = (owner_id, epoch) if owner_id is not None else None

@@ -150,3 +150,32 @@ def test_writer_contract_diagnostics_are_operator_only(runtime):
     assert mcp["ok"] and mcp["data"] == response.json()["data"], mcp
     denied = tool(client, caller, "harness_list", {"view": "diagnostics"})
     assert not denied["ok"] and denied["error"]["code"] == "PERMISSION_DENIED", denied
+
+
+def test_a_writer_that_waited_for_the_disable_does_not_turn_admission_on_again(tmp_path):
+    # #88: a thread picks its reusable connection before it waits for the
+    # writer lock. When the operator disabled the feature during that wait, the
+    # connection still had the admission function and wrote the flag back to 1.
+    from okto_nexus.adapters.inbound.mcp.server import bootstrap
+    from okto_nexus.adapters.outbound.sqlite.runtime_outbox_repo import SqliteRuntimeOutboxRepo
+    from okto_nexus.domain.base import iso_plus
+    deps = bootstrap({}, ["--home", str(tmp_path / "store")])
+    factory = deps.connection_factory
+    deps.config.feature_harness_integrations = True
+    with factory.unit_of_work() as uow:
+        now = deps.clock.now_iso()
+        epoch = SqliteRuntimeOutboxRepo().acquire_owner(uow, owner_id="fixture-owner", now=now,
+            lease_expires_at=iso_plus(now, 40))
+    factory.configure_runtime_owner("fixture-owner", epoch, clock=deps.clock)
+
+    def admission(unit):
+        with unit as uow:
+            return uow.connection.execute("SELECT admission_enabled FROM runtime_writer_contract").fetchone()[0]
+    assert admission(factory.unit_of_work()) == 1
+    waiting = factory.unit_of_work()
+    deps.config.feature_harness_integrations = False
+    assert admission(waiting) == 0
+    assert admission(factory.unit_of_work()) == 0
+    waiting = factory.unit_of_work()
+    deps.config.feature_harness_integrations = True
+    assert admission(waiting) == 1
