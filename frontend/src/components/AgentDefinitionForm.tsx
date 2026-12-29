@@ -2,6 +2,7 @@ import {useState, type FormEvent} from 'react';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from './AgentActionModal';
 import {agentConsoleApi, type ConsoleAgent, type ConsoleHarness} from '../agentConsoleApi';
 import {permissionLabel} from '../agentConsolePresentation';
+import {ModelChoice} from './ModelChoice';
 
 const FIELD = 'mt-1 w-full rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-surface-600 dark:bg-surface-800';
 
@@ -14,6 +15,7 @@ export function AgentDefinitionForm({agent, harnesses, projects, onClose, onSave
   const [harness, setHarness] = useState(agent?.harness ?? harnesses.find(item => item.available)?.id ?? harnesses[0]?.id ?? '');
   const [project, setProject] = useState(agent?.project ?? projects[0] ?? '');
   const [model, setModel] = useState(agent?.model ?? '');
+  const [thinking, setThinking] = useState(agent?.thinking ?? '');
   const [instructions, setInstructions] = useState(agent?.instructions ?? '');
   const [mode, setMode] = useState(agent?.permission_mode ?? '');
   const [answers, setAnswers] = useState(agent?.answers_messages ?? false);
@@ -26,7 +28,7 @@ export function AgentDefinitionForm({agent, harnesses, projects, onClose, onSave
     event.preventDefault();
     setBusy(true); setError(null);
     const definition = {harness, project_root: project.trim(), model: model.trim() || null,
-      instructions: instructions.trim() || null, permission_mode: modes.includes(mode) ? mode : null,
+      instructions: instructions.trim() || null, permission_mode: modes.includes(mode) ? mode : null, thinking: thinking || null,
       answers_messages: answers, nexus_tools: tools};
     (agent ? agentConsoleApi.save(agent.agent_id, definition) : agentConsoleApi.create(name.trim(), definition))
       .then(result => onSaved(result.agent_id))
@@ -41,7 +43,7 @@ export function AgentDefinitionForm({agent, harnesses, projects, onClose, onSave
           className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 ${harness === item.id
             ? 'border-accent-500 bg-accent-50 dark:bg-accent-900/40' : 'border-surface-300 dark:border-surface-600'} ${item.available ? '' : 'opacity-60'}`}>
           <input type="radio" name="harness" value={item.id} checked={harness === item.id} disabled={!item.available}
-            onChange={() => setHarness(item.id)}/>{item.label}{!item.available && <span className="text-xs text-surface-500">Not installed</span>}
+            onChange={() => {setHarness(item.id); setModel(''); setThinking('');}}/>{item.label}{!item.available && <span className="text-xs text-surface-500">Not installed</span>}
         </label>)}</div></fieldset>
       <label className="block font-medium">Project folder
         <input className={`${FIELD} font-mono`} value={project} onChange={event => setProject(event.target.value)} required list="agent-projects" placeholder="/Users/you/projects/shop" spellCheck={false}/>
@@ -50,8 +52,7 @@ export function AgentDefinitionForm({agent, harnesses, projects, onClose, onSave
         <textarea className={FIELD} rows={5} value={instructions} onChange={event => setInstructions(event.target.value)}
           placeholder="What this agent does and how it should work."/></label>
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block font-medium">Model <span className="font-normal text-surface-500">(optional)</span>
-          <input className={FIELD} value={model} onChange={event => setModel(event.target.value)} placeholder="Harness default" spellCheck={false}/></label>
+        {selected?.available && <ModelChoice harness={harness} label={selected.label} model={model} thinking={thinking} onModel={setModel} onThinking={setThinking}/>}
         {modes.length > 0 && <label className="block font-medium">Permissions
           <select className={FIELD} value={modes.includes(mode) ? mode : ''} onChange={event => setMode(event.target.value)}>
             <option value="">Harness default</option>

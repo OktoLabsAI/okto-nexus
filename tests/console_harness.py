@@ -10,6 +10,16 @@ args = sys.argv[1:]
 if args == ["--version"]:
     print(os.environ.get("DEMO_VERSION", "2.1.358") + " (Claude Code)"); sys.exit(0)
 root = pathlib.Path(os.environ["CLAUDE_CONFIG_DIR"], "projects", "demo")
+if args[:2] == ["--print", "--input-format"]:  # Questions about the installation.
+    request = json.loads(sys.stdin.readline())
+    if os.environ.get("DEMO_SILENT"): time.sleep(60)
+    print("not json"); print(json.dumps(dict(type="system")))
+    models = [dict(value="default", displayName="Default", supportedEffortLevels=["low", "high"]),
+              dict(value="opus", displayName="Opus 5.6", description="For complex work", supportedEffortLevels=["low", "max"]),
+              dict(value="claude-old-1", displayName="Old 1", overflow=True, supportsThinkingOff=True),
+              dict(value="--not a model", displayName="Bad")]
+    print(json.dumps(dict(type="control_response", response=dict(subtype="success", request_id=request["request_id"],
+          response=dict(models=models, account=dict(email="person@example.test")))), ensure_ascii=False), flush=True); time.sleep(60)
 if args[0] == "--print":
     args = args[3:]
     session = None if args[0] == "--no-session-persistence" else args[1]

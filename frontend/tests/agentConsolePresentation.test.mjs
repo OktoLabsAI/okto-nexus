@@ -44,3 +44,16 @@ test('the card shows one state that a person understands', () => {
   assert.deepEqual(text({waiting_messages: 3, answers_paused: true}), {text: 'Hourly limit reached · 3 messages waiting', live: false});
   assert.equal(text({conversations: [{last_opened_at: new Date(2026, 11, 29, 9, 5).toISOString()}]}).text, 'Last used Today 09:05');
 });
+
+test('each model offers its own thinking levels and a saved choice is never hidden', () => {
+  const offer = {default_thinking: ['low', 'high'], models: [
+    {id: 'opus', group: null, thinking: ['low', 'max']}, {id: 'old', group: 'Other versions', thinking: []}, {id: 'haiku', group: null, thinking: ['off']}]};
+  assert.deepEqual(view.thinkingLevels(offer, '', ''), ['low', 'high']);
+  assert.deepEqual(view.thinkingLevels(offer, 'opus', ''), ['low', 'max']);
+  assert.deepEqual(view.thinkingLevels(offer, 'old', ''), []);
+  assert.deepEqual(view.thinkingLevels(offer, 'typed-by-hand', 'ultra'), ['low', 'high', 'ultra']);
+  assert.deepEqual(view.thinkingLevels(null, 'opus', 'max'), ['max']);
+  assert.deepEqual(view.modelGroups(offer.models).map(([group, models]) => [group, models.map(item => item.id)]),
+    [[null, ['opus', 'haiku']], ['Other versions', ['old']]]);
+  assert.deepEqual(['off', 'medium', 'xhigh'].map(view.thinkingLabel), ['Off', 'Medium', 'Extra high']);
+});

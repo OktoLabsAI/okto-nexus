@@ -237,6 +237,12 @@ class ConsoleReports(Protocol):
     def read(self, agent_id: str) -> tuple[str, str, str] | None: ...
 
 
+class HarnessQuestions(Protocol):
+    """Ask an installed harness about itself, without a conversation."""
+
+    async def ask(self, *, command: tuple[str, ...], requests: tuple[dict, ...]) -> dict[str, dict]: ...
+
+
 class HarnessTurns(Protocol):
     """Run one request without a terminal and return what the harness printed."""
 

@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from ....domain.agent_console import ConsoleProfile, ConsoleTurn, NativeSession
 
-_PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages, nexus_tools"
+_PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages, nexus_tools, thinking"
 _SESSION = "native_session_id, agent_id, workspace_id, harness, created_at, last_opened_at"
 _SESSION_LIMIT = 50
 
 
 def _profile(row) -> ConsoleProfile:
-    *fields, answers, tools = row
-    return ConsoleProfile(*fields, answers_messages=bool(answers), nexus_tools=bool(tools))
+    *fields, answers, tools, thinking = row
+    return ConsoleProfile(*fields, answers_messages=bool(answers), nexus_tools=bool(tools), thinking=thinking)
 
 
 class SqliteAgentConsoleRepository:
@@ -28,14 +28,14 @@ class SqliteAgentConsoleRepository:
 
     def save_profile(self, uow, profile, now):
         uow.connection.execute(
-            f"INSERT INTO agent_console_profiles ({_PROFILE}, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?) "
+            f"INSERT INTO agent_console_profiles ({_PROFILE}, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(agent_id) DO UPDATE SET workspace_id=excluded.workspace_id, harness=excluded.harness, "
             "model=excluded.model, instructions=excluded.instructions, "
             "permission_mode=excluded.permission_mode, answers_messages=excluded.answers_messages, "
-            "nexus_tools=excluded.nexus_tools, "
+            "nexus_tools=excluded.nexus_tools, thinking=excluded.thinking, "
             "updated_at=excluded.updated_at",
             (profile.agent_id, profile.workspace_id, profile.harness, profile.model, profile.instructions,
-             profile.permission_mode, int(profile.answers_messages), int(profile.nexus_tools), now, now))
+             profile.permission_mode, int(profile.answers_messages), int(profile.nexus_tools), profile.thinking, now, now))
 
     # -- messages that ask for an answer ---------------------------------
 

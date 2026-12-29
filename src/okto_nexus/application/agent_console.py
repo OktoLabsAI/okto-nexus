@@ -17,11 +17,14 @@ from ..domain.agent_console import (
     ConsoleProfile,
     agent_id_from_name,
     harness_arguments,
+    harness_models,
+    model_questions,
     validate_harness,
     validate_instructions,
     validate_model,
     validate_permission_mode,
     validate_size,
+    validate_thinking,
 )
 from ..domain.base import iso_plus
 from ..domain.ids import resolve_realpath, resolve_workspace_id
@@ -33,6 +36,7 @@ from .ports import (
     ConsoleReports,
     ConsoleTerminals,
     HarnessLocator,
+    HarnessQuestions,
 )
 
 _CHECK_SECONDS = 1.0
@@ -52,7 +56,7 @@ class ConsoleLaunch:
 class AgentConsoleService:
     def __init__(self, *, factory, repository: AgentConsoleRepository, agents, workspaces,
                  harnesses: HarnessLocator, terminals: ConsoleTerminals, reports: ConsoleReports,
-                 keys: ConsoleKeys, mcp_url: str | None, clock: Clock) -> None:
+                 questions: HarnessQuestions, keys: ConsoleKeys, mcp_url: str | None, clock: Clock) -> None:
         self._factory = factory
         self._repository = repository
         self._agents = agents
@@ -60,6 +64,7 @@ class AgentConsoleService:
         self._harnesses = harnesses
         self._terminals = terminals
         self._reports = reports
+        self._questions = questions
         self._keys = keys
         self._mcp_url = mcp_url
         self._clock = clock
@@ -110,6 +115,19 @@ class AgentConsoleService:
                  "unconfirmed": self._unconfirmed(harness, self._versions.get(harness)),
                  "permission_modes": list(PERMISSION_MODES[harness])}
                 for harness, label in HARNESS_LABELS.items()]
+
+    async def models(self, harness: str) -> dict[str, Any]:
+        """What the installed harness offers now, for this person's account."""
+        harness = validate_harness(harness)
+        executable = await asyncio.to_thread(self._harnesses.executable, harness)
+        if executable is None:
+            raise OktoNexusError(ErrorCode.CONFLICT, f"{HARNESS_LABELS[harness]} was not found on this machine.", {})
+        arguments, requests = model_questions(harness)
+        answers = await self._questions.ask(command=(executable, *arguments), requests=requests)
+        try:
+            return harness_models(harness, answers)
+        except (KeyError, TypeError, AttributeError) as error:
+            raise OktoNexusError(ErrorCode.CONFLICT, f"{HARNESS_LABELS[harness]} did not list its models.", {}) from error
 
     def describe(self) -> list[dict[str, Any]]:
         with self._factory.unit_of_work(write=False) as uow:
@@ -162,11 +180,12 @@ class AgentConsoleService:
         return candidate
 
     def save(self, uow, *, agent_id, harness, project_root, model=None, instructions=None,
-             permission_mode=None, answers_messages=False, nexus_tools=True) -> ConsoleProfile:
+             permission_mode=None, answers_messages=False, nexus_tools=True, thinking=None) -> ConsoleProfile:
         """Store the definition. The caller owns authorization and the transaction."""
         harness = validate_harness(harness)
         profile_fields = dict(model=validate_model(model), instructions=validate_instructions(instructions),
                               permission_mode=validate_permission_mode(harness, permission_mode),
+                              thinking=validate_thinking(thinking),
                               answers_messages=bool(answers_messages), nexus_tools=bool(nexus_tools))
         folder = os.path.expanduser(str(project_root or "").strip())
         if not os.path.isabs(folder):

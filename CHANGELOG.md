@@ -6,7 +6,7 @@ All notable changes to Okto Nexus are documented in this file.
 
 ### 0.4.0
 
-Migration 192 adds persistent agents. Core stays at 0.0.17 and Connector at
+Migrations 192 and 193 add persistent agents. Core stays at 0.0.17 and Connector at
 0.0.16.
 
 Persistent agents
@@ -15,6 +15,8 @@ Persistent agents
   terminal in the browser. Claude Code and Pi are supported on macOS and Linux.
 - Keep each conversation in the harness and continue it after a restart. Nexus
   follows a conversation that you start or choose inside the harness.
+- Choose the model and the thinking level from the lists that the installed
+  harness gives for your account.
 - Let an agent answer messages while its terminal is closed, in the same
   conversation. Add `stateless` to `message_create` for an answer outside it.
 - Connect each agent to the Nexus tools with a key that ends with its process.

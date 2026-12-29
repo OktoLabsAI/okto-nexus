@@ -1,4 +1,5 @@
 // Words shown for persistent agents. No ids: a person cannot act on them.
+import type {ConsoleModel, ConsoleModels} from './agentConsoleApi';
 
 const MODES: Record<string, string> = {
   manual: 'Ask before each change',
@@ -57,4 +58,23 @@ export const newLineSequence = (harness: string) => harness === 'pi' ? '\x1b[13;
 
 export function endedMessage(code: number | null | undefined, harness: string): string {
   return code ? `${harness} closed with an error. The message above says why.` : `${harness} was closed.`;
+}
+
+/** Models in the order of the harness. The current ones have no group. */
+export function modelGroups(models: ConsoleModel[]): [string | null, ConsoleModel[]][] {
+  const groups = new Map<string | null, ConsoleModel[]>();
+  for (const model of models) groups.set(model.group, [...(groups.get(model.group) ?? []), model]);
+  return [...groups];
+}
+
+/** The levels of the chosen model. A saved level stays visible when the harness does not list it. */
+export function thinkingLevels(offer: ConsoleModels | null, model: string, saved: string): string[] {
+  const chosen = offer?.models.find(item => item.id === model);
+  const levels = chosen ? chosen.thinking : offer?.default_thinking ?? [];
+  return saved && !levels.includes(saved) ? [...levels, saved] : levels;
+}
+
+export function thinkingLabel(level: string): string {
+  const labels: Record<string, string> = {off: 'Off', xhigh: 'Extra high', max: 'Maximum'};
+  return labels[level] ?? level.charAt(0).toUpperCase() + level.slice(1);
 }

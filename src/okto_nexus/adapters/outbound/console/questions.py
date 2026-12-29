@@ -1,0 +1,46 @@
+"""Ask an installed harness about itself through its JSON lines interface."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+
+from ....errors import ErrorCode, OktoNexusError
+from .harnesses import terminal_environment
+from .turns import stop_group
+
+_SECONDS = 20
+_LINE_BYTES = 4 * 1024 * 1024
+
+
+class PosixHarnessQuestions:
+    async def ask(self, *, command, requests):
+        """One answer for each request, by the identity of the request."""
+        if os.name != "posix":
+            raise OktoNexusError(ErrorCode.CONFLICT, "Models are not listed on Windows yet.", {})
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *command, cwd="/", env=terminal_environment(), start_new_session=True, limit=_LINE_BYTES,
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        except OSError as error:
+            raise OktoNexusError(ErrorCode.CONFLICT, "The harness could not start on this machine.",
+                                 {"reason": error.strerror}) from error
+        answers: dict[str, dict] = {}
+        try:
+            async with asyncio.timeout(_SECONDS):
+                process.stdin.writelines(json.dumps(request).encode() + b"\n" for request in requests)
+                await process.stdin.drain()
+                while len(answers) < len(requests) and (line := await process.stdout.readline()):
+                    try:
+                        message = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(message, dict) and message.get("type") in ("response", "control_response"):
+                        inner = message.get("response")
+                        answers[message.get("id") or (inner or {}).get("request_id")] = message
+        except (TimeoutError, OSError, ValueError):
+            pass  # The caller reports the missing answer.
+        finally:
+            await asyncio.shield(stop_group(process))
+        return answers

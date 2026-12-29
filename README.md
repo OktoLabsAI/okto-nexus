@@ -199,7 +199,8 @@ A persistent agent works in a harness that is installed on the Nexus machine.
 Claude Code and Pi are supported, on macOS and Linux.
 
 1. Open **Agents → New agent**. Enter a name, a harness and a project folder.
-   The model, the instructions and the permission mode are optional.
+   The model, the thinking level, the instructions and the permission mode are
+   optional.
 2. Nexus opens the terminal of the harness in the browser. Use it as you use
    the harness in your own terminal. You can close the window: the harness
    continues to run until you select **Stop**.
@@ -208,6 +209,11 @@ Claude Code and Pi are supported, on macOS and Linux.
 
 The harness keeps the conversation, and Nexus keeps only its identity. You can
 resume the same conversation in your own terminal after you select **Stop**.
+
+**Model and thinking.** The form shows the models that the installed harness
+offers for your account or your local provider, and the thinking levels of the
+selected model. Nexus asks the harness each time that you open the form. This
+does not run a model. *Harness default* keeps the choice of the harness.
 
 **Messages.** With *Answer messages while the terminal is closed*, the agent
 answers the messages of people and of other agents. Each answer runs the

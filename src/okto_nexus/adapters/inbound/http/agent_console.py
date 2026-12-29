@@ -42,6 +42,7 @@ class ProfileBody(BaseModel):
     permission_mode: str | None = Field(default=None, max_length=40)
     answers_messages: bool = False
     nexus_tools: bool = True
+    thinking: str | None = Field(default=None, max_length=32)
 
 
 class CreateBody(ProfileBody):
@@ -146,6 +147,15 @@ def build_router() -> APIRouter:
                 item["project"] = PurePath(item["project"]).name
                 item["instructions"] = None
         return _ok({"allowed": allowed, "harnesses": harnesses, "items": items})
+
+    @router.get("/consoles/harnesses/{harness}/models")
+    async def list_models(request: Request, harness: str):
+        try:
+            await _authorize(request)
+            result = await request.app.state.agent_console.models(harness)
+        except OktoNexusError as error:
+            return _map_error(error)
+        return _ok(result)
 
     @router.post("/consoles")
     async def create_persistent_agent(request: Request, body: CreateBody):

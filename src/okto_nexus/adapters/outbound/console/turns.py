@@ -45,10 +45,10 @@ class PosixHarnessTurns:
         except TimeoutError as error:
             raise OktoNexusError(ErrorCode.CONFLICT, "The harness did not finish in time.", {}) from error
         finally:
-            await asyncio.shield(_stop(process))
+            await asyncio.shield(stop_group(process))
 
 
-async def _stop(process) -> None:
+async def stop_group(process) -> None:
     """The harness leads its own process group, so its tools stop too."""
     for number in (signal.SIGTERM, signal.SIGKILL):
         with contextlib.suppress(ProcessLookupError, PermissionError):

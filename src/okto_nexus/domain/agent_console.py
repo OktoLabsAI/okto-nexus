@@ -36,9 +36,10 @@ MCP_SERVER = "okto-nexus-agent"
 # Values of one process stay in its environment, never in its arguments.
 _CLAUDE_MCP = json.dumps({"mcpServers": {MCP_SERVER: {
     "type": "http", "url": "${OKTO_CONSOLE_URL}", "headers": {"x-api-key": "${OKTO_CONSOLE_KEY}"}}}})
-_CLAUDE_SETTINGS = json.dumps({"hooks": {"SessionStart": [
-    {"hooks": [{"type": "command", "command": 'cat > "$OKTO_CONSOLE_SESSION"'}]}]}})
+_CLAUDE_HOOKS = {"hooks": {"SessionStart": [
+    {"hooks": [{"type": "command", "command": 'cat > "$OKTO_CONSOLE_SESSION"'}]}]}}
 
+_THINKING = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}")
 
 
@@ -52,6 +53,7 @@ class ConsoleProfile:
     permission_mode: str | None = None
     answers_messages: bool = False
     nexus_tools: bool = True
+    thinking: str | None = None
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,14 @@ def validate_model(value) -> str | None:
         return None
     if not _MODEL.fullmatch(value):
         raise _invalid("The model name has characters that are not allowed.")
+    return value
+
+
+def validate_thinking(value) -> str | None:
+    """The harness decides which levels exist, so a new one needs no new Nexus."""
+    value = value or None
+    if value is not None and not _THINKING.fullmatch(value):
+        raise _invalid("That thinking level is not valid.")
     return value
 
 
@@ -146,8 +156,11 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
             arguments += ["--no-session-persistence"]
         else:
             arguments += ["--resume" if resume else "--session-id", native_session_id]
-        if not turn:
-            arguments += ["--settings", _CLAUDE_SETTINGS]
+        settings = ({} if turn else _CLAUDE_HOOKS) | ({"alwaysThinkingEnabled": False} if profile.thinking == "off" else {})
+        if settings:
+            arguments += ["--settings", json.dumps(settings)]
+        if profile.thinking and profile.thinking != "off":
+            arguments += ["--effort", profile.thinking]
         if tools:
             arguments += ["--mcp-config", _CLAUDE_MCP, "--allowedTools", f"mcp__{MCP_SERVER}__*"]
     elif profile.harness == "pi":
@@ -156,6 +169,8 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
         arguments += ["--no-session"] if native_session_id is None else ["--session-id", native_session_id]
         if extension and (tools or not turn):
             arguments += ["--extension", extension]
+        if profile.thinking:
+            arguments += ["--thinking", profile.thinking]
     else:
         raise _invalid("Choose one of the supported harnesses.", supported=sorted(HARNESS_LABELS))
     if profile.model:
@@ -171,6 +186,49 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
     if system:
         arguments += ["--append-system-prompt", "\n\n".join(system)]
     return tuple(arguments)
+
+
+#: Questions about the installation. They start no conversation and no model.
+_MODEL_QUESTIONS = {
+    "claude_code": (("--print", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                     "--no-session-persistence", "--strict-mcp-config", "--settings", '{"disableAllHooks": true}'),
+                    ({"type": "control_request", "request_id": "models", "request": {"subtype": "initialize"}},)),
+    "pi": (("--mode", "rpc", "--no-session", "--no-extensions"),
+           ({"id": "models", "type": "get_available_models"}, {"id": "state", "type": "get_state"})),
+}
+_PI_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
+
+
+def model_questions(harness: str) -> tuple[tuple[str, ...], tuple[dict, ...]]:
+    """Arguments and requests that make a harness list its models."""
+    return _MODEL_QUESTIONS[harness]
+
+
+def _pi_levels(model: dict) -> list[str]:
+    if not model.get("reasoning"):
+        return []
+    named = model.get("thinkingLevelMap") or {}
+    # Pi offers the two highest levels only when the model names them.
+    return [level for level in _PI_LEVELS
+            if (named.get(level) if level in ("xhigh", "max") else named.get(level, level)) is not None]
+
+
+def harness_models(harness: str, answers: dict[str, dict]) -> dict:
+    """The models that a person can choose, and the levels of the default one."""
+    if harness == "claude_code":
+        rows = [({"id": row["value"], "name": row.get("displayName") or row["value"],
+                  "description": row.get("description"), "group": "Other versions" if row.get("overflow") else None},
+                 (["off"] if row.get("supportsThinkingOff") else []) + list(row.get("supportedEffortLevels") or []))
+                for row in answers["models"]["response"]["response"]["models"]]
+        default = next((levels for model, levels in rows if model["id"] == "default"), [])
+        rows = [row for row in rows if row[0]["id"] != "default"]
+    else:
+        rows = [({"id": f"{row['provider']}/{row['id']}", "name": row.get("name") or row["id"],
+                  "description": None, "group": row["provider"]}, _pi_levels(row))
+                for row in answers["models"]["data"]["models"]]
+        default = _pi_levels(answers["state"]["data"].get("model") or {})
+    return {"default_thinking": default,
+            "models": [model | {"thinking": levels} for model, levels in rows if _MODEL.fullmatch(model["id"])]}
 
 
 def turn_prompt(*, sender: str, subject: str | None, body: str | None) -> str:

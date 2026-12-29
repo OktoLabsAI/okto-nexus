@@ -32,6 +32,7 @@ from okto_nexus.domain.agent_console import (
     ConsoleProfile,
     agent_id_from_name,
     harness_arguments,
+    harness_models,
     validate_model,
 )
 from okto_nexus.domain.keys import is_well_formed_api_key
@@ -273,6 +274,60 @@ def test_the_conversation_chosen_inside_the_harness_continues(setup):
     change(theirs, project)
     client.post("/api/v1/consoles/code-reviewer/end")
     assert opened().json()["data"]["conversation"] == first
+
+
+@posix_only
+def test_the_installed_harness_lists_its_models_and_levels(setup, monkeypatch):
+    client, _deps, project = setup
+    reply = client.get("/api/v1/consoles/harnesses/claude_code/models")
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["data"] == {"default_thinking": ["low", "high"], "models": [
+        {"id": "opus", "name": "Opus 5.6", "description": "For complex work", "group": None, "thinking": ["low", "max"]},
+        {"id": "claude-old-1", "name": "Old 1", "description": None, "group": "Other versions", "thinking": ["off"]}]}
+    assert "person@example.test" not in reply.text
+    assert client.get("/api/v1/consoles/harnesses/codex/models").status_code == 422
+    assert client.get("/api/v1/consoles/harnesses/pi/models").status_code == 409  # It is not installed here.
+    assert client.get("/api/v1/consoles/harnesses/claude_code/models",
+                      headers={"x-forwarded-for": "10.0.0.9"}).status_code == 401
+    monkeypatch.setattr("okto_nexus.adapters.outbound.console.questions._SECONDS", 0.5)
+    monkeypatch.setenv("DEMO_SILENT", "1")
+    silent = client.get("/api/v1/consoles/harnesses/claude_code/models")
+    assert silent.status_code == 409 and "did not list its models" in silent.text
+
+
+@posix_only
+def test_the_thinking_level_is_kept_and_reaches_the_harness(setup):
+    client, _deps, project = setup
+    assert create(client, project, thinking="--danger").status_code == 422
+    assert create(client, project, thinking="max").status_code == 200
+    assert item(client)["thinking"] == "max"
+    client.post("/api/v1/consoles/code-reviewer/open", json={})
+    arguments = ready_line(client)["args"]
+    assert arguments[arguments.index("--effort") + 1] == "max"
+
+
+def test_each_harness_receives_thinking_in_its_own_words():
+    def arguments(harness, thinking, **extra):
+        return harness_arguments(ConsoleProfile("a", "w", harness, thinking=thinking), "id", **extra)
+
+    assert arguments("claude_code", None, turn=True) == ("--print", "--output-format", "json", "--session-id", "id")
+    assert arguments("claude_code", "high", turn=True)[-2:] == ("--effort", "high")
+    assert json.loads(arguments("claude_code", "off", turn=True)[-1]) == {"alwaysThinkingEnabled": False}
+    terminal = arguments("claude_code", "off")
+    assert set(json.loads(terminal[terminal.index("--settings") + 1])) == {"hooks", "alwaysThinkingEnabled"}
+    assert "--effort" not in terminal
+    assert arguments("pi", "off", turn=True) == ("--print", "--session-id", "id", "--thinking", "off")
+
+
+def test_pi_models_have_a_provider_and_the_levels_that_pi_accepts():
+    listed = harness_models("pi", {"state": {"data": {"model": {"reasoning": False}}}, "models": {"data": {"models": [
+        {"provider": "local", "id": "plain", "name": "Plain", "reasoning": False},
+        {"provider": "cloud", "id": "deep/one:free", "reasoning": True,
+         "thinkingLevelMap": {"off": None, "minimal": "low", "max": "max"}}]}}})
+    assert listed == {"default_thinking": [], "models": [
+        {"id": "local/plain", "name": "Plain", "description": None, "group": "local", "thinking": []},
+        {"id": "cloud/deep/one:free", "name": "deep/one:free", "description": None, "group": "cloud",
+         "thinking": ["minimal", "low", "medium", "high", "max"]}]}
 
 
 def harness(client, name="claude_code"):
