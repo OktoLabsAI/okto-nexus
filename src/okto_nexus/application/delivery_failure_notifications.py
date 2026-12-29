@@ -8,7 +8,7 @@ revision per day, so a queue of failed messages is not a queue of notices.
 import hashlib
 import json
 
-from ..adapters.outbound.sqlite.delivery_failures import failure_of, unreported_failures
+from ..adapters.outbound.sqlite.delivery_failures import failure_of, has_result, unreported_failures
 from ..domain.base import iso_plus
 from ..domain.messages import MESSAGE_CREATED_TYPE, MESSAGE_STREAM
 
@@ -51,8 +51,8 @@ def _pending(conn, now):
     found = {}
     for row in unreported_failures(conn, since=iso_plus(now, -WINDOW_SECONDS)):
         failure = failure_of(conn, row['delivery_id'])
-        if failure is None:
-            continue
+        if failure is None or failure['may_have_run'] and has_result(conn, row['operation_id']):
+            continue  # The sender already has the output of a turn that failed.
         identity = hashlib.sha256('|'.join((row['recipient_agent_id'], failure['code'], row['endpoint_id'],
             str(row['endpoint_revision']), row['day'])).encode()).hexdigest()
         message_id = 'msg_delivery_failed_' + identity
