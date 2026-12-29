@@ -115,12 +115,25 @@ def _split_serve_args(
     return port, host, project_root, log_level, rest
 
 
+def _url_host(host: str) -> str:
+    """The host to print in a URL that a person opens on this computer.
+
+    A wildcard bind address is no destination: the hub refuses the keyless
+    dashboard on it (#103). A literal IPv6 address needs brackets.
+    """
+    if host == "::":
+        return "[::1]"  # asyncio binds an IPv6 wildcard for IPv6 only.
+    if host in ("0.0.0.0", ""):
+        return "127.0.0.1"
+    return f"[{host}]" if ":" in host and not host.startswith("[") else host
+
+
 def _mcp_json_snippet(host: str, port: int, api_key: str) -> str:
     return json.dumps(
         {
             "mcpServers": {
                 "okto-nexus": {
-                    "url": f"http://{host}:{port}/mcp",
+                    "url": f"http://{_url_host(host)}:{port}/mcp",
                     "headers": {"Authorization": f"Bearer {api_key}"},
                 }
             }
@@ -278,17 +291,17 @@ def _watch_ready(
         service_log.write('READY_FOR_QUERIES', state='READY')
     print(
         f"[okto-nexus] MCP Server initialized successfully - "
-        f"http://{host}:{port}/mcp",
+        f"http://{_url_host(host)}:{port}/mcp",
         file=sys.stderr,
     )
     print(
         f"[okto-nexus] API Server initialized successfully - "
-        f"http://{host}:{port}/api/v1",
+        f"http://{_url_host(host)}:{port}/api/v1",
         file=sys.stderr,
     )
     print(
         f"[okto-nexus] Dashboard initialized successfully - "
-        f"http://{host}:{port}",
+        f"http://{_url_host(host)}:{port}",
         file=sys.stderr,
     )
     # Hold "ready" until the embedding warm-up resolves; bail out promptly if
