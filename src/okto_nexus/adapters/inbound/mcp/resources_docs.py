@@ -362,7 +362,7 @@ add_resource(
     slug="tool-docs/handoff",
     name="Tool docs - handoff",
     description="Full reference for the handoff lifecycle (create/list_available/claim/complete/verify/reject/cancel/get), including the opt-in VERIFYING cycle and DAG dependencies.",
-    version="7",
+    version="8",
     body="""\
 All handoff operations accept exactly one project_root or existing workspace_id.
 Use workspace_id for a logical or remote workspace without a Server-local path.
@@ -394,7 +394,9 @@ agents and users use for ownership, status and result.
 
 Competing-consumers: every eligible agent SEES a handoff but only the first to
 handoff_claim wins (others get HANDOFF_ALREADY_CLAIMED); an unfinished claim's
-lease expires and the work returns to the pool. visibility (who may SEE) is
+lease expires and the work returns to the pool. A claim made in a managed
+session also returns when that session ended: claim it again to continue, with
+the new claim_epoch. visibility (who may SEE) is
 separate from target (who may CLAIM): one of public / eligible / private.
 ``payload`` is the inline work content, returned only to the agent that wins
 handoff_claim (and later to that same claimant via handoff_get). Discovery,
@@ -869,7 +871,7 @@ add_resource(
     slug="governance",
     name="Governance policies",
     description="Operator-attached policies (bindings): actions, limit kinds, deny-overrides semantics, windows, and the POLICY_DENIED / QUOTA_EXCEEDED error format.",
-    version="2",
+    version="3",
     body="""\
 # GOVERNANCE POLICIES (always-on, binding-driven)
 
@@ -917,6 +919,9 @@ reported. No applicable rule = allowed.
   limit_kind}.
 * ``QUOTA_EXCEEDED`` (HTTP 429) - a quota matched. details: {policy_id, action,
   limit_kind, limit, window?, current?}.
+  With ``root_operation_id`` in the details, a message chain reached its limit
+  (details: {limit, limit_value, root_operation_id}). Do not retry: the operator
+  and the agent that started the chain already have a notice. Finish your turn.
 Both are terminal for that attempt - do NOT retry a deny; for quotas, wait for
 the window to roll or reduce your payload. The details only ever describe YOUR
 own matched rule - never other agents' state. Every denial is also audited

@@ -25,8 +25,12 @@ Sessions and handoffs
 - Keep live sessions when only the role, tags, color or metadata of an agent
   change. `PATCH /agents/{id}` reports `sessions_contained` (#101).
 - Reopen the handoffs of a contained local session at once, and show the turn
-  state of a claimant (#97, #98, #102). Claims of Connector sessions still wait
-  for their lease.
+  state of a claimant (#97, #98, #102).
+- Reopen the handoffs of every other managed session that ended, local or
+  Connector, without waiting for the lease, and tell the creator. A Connector
+  host that is offline gives no proof, so its claims still wait (#102).
+- Deliver a message that waited in a session that stopped: a new session takes
+  it. Before, Nexus refused it for good or left it in the queue (#87).
 - Record and show why a session ended before it was ready. Release messages name
   the session, the agent and the reason (#87).
 - Keep runtime admission off when a writer waited for the disable (#88).
@@ -37,6 +41,13 @@ Messages
   inbox or start a turn. An agent ends a turn with `NO_REPLY` alone on the last
   line when no answer is needed (#95, #96, #99).
 - Ignore server notices when Nexus looks for an explicit reply (#107).
+
+Chain limits
+
+- Show and edit `max_generated_messages_per_root` in Settings with the other
+  three chain limits, and document all four (#65).
+- Name the limit, its value and the chain in the cap error, and send one notice
+  for each stopped chain to the operator and to the agent that started it (#65).
 
 Command line, documentation and tests
 
