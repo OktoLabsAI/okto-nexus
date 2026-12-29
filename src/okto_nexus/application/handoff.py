@@ -2012,7 +2012,11 @@ class HandoffService:
             managed_lease = self.runtime_work.owns_claim(uow, handoff_id=handoff_id) if self.runtime_work else False
             from ..domain.execution_principal import current_execution_principal
             principal = current_execution_principal.get()
-            watched = None
+            watched, previous = None, None
+            if handoff.status == STATUS_OPEN and handoff.claim_epoch and agent_id == handoff.from_agent_id:
+                from . import handoff_lease_watch as watch
+                previous = watch.previous_claim(uow.connection, workspace_id=workspace_id,
+                    handoff_id=handoff_id, creator=handoff.from_agent_id, created_at=handoff.created_at)
             if (handoff.status == STATUS_CLAIMED and _is_nonempty_str(handoff.claimed_by)
                     and agent_id in (handoff.from_agent_id, handoff.claimed_by) and handoff.lease_expires_at):
                 from . import handoff_lease_watch as watch
@@ -2050,6 +2054,8 @@ class HandoffService:
             response["payload"] = handoff.payload
         if watched is not None:
             response["last_progress_at"], response["claimant_session"] = watched
+        if previous is not None:
+            response["previous_claimed_by"], response["last_progress_at"] = previous
         # Verification contract exposure (I4/FR6): the three columns surface
         # top-level ONLY when non-NULL (the trace_id pattern) - a
         # non-verifiable handoff keeps its pre-I4 shape byte-identical.
@@ -2142,6 +2148,34 @@ class HandoffService:
                 "operation_id": operation["operation_id"], "reconciliation_id": reconciliation_id, "reason": reason})
         return {"handoff_id": handoff_id, "status": STATUS_OPEN, "previous_claim_epoch": claim_epoch,
                 "automatic_execution": False}
+
+    def release_session_claims(self, uow, *, server_id, executor_id, session_id, agent_id, reason, now) -> set[str]:
+        """Reopen the handoffs that only this stopped session could finish (#102).
+
+        A claim made inside a managed session is bound to that session. No later
+        session may use it, so it stayed blocked until the lease ended. The
+        caller proved that the process stopped. ``reopen_expired`` keeps a claim
+        whose managed delivery has an unknown outcome: that one needs a
+        reconciliation. The next claim gets a new ``claim_epoch``.
+        """
+        rows = uow.connection.execute(
+            "SELECT h.handoff_id,h.workspace_id FROM execution_tool_claims t "
+            "JOIN handoffs h ON h.handoff_id=t.handoff_id AND h.claim_epoch=t.claim_epoch "
+            "WHERE t.server_id=? AND t.executor_id=? AND t.session_id=? AND h.status=? AND h.claimed_by=? "
+            "ORDER BY h.created_at,h.handoff_id",
+            (server_id, executor_id, session_id, STATUS_CLAIMED, agent_id)).fetchall()
+        released = set()
+        for row in rows:
+            handoff = self._handoffs.reopen_expired(uow, workspace_id=row["workspace_id"],
+                handoff_id=row["handoff_id"], updated_at=now)
+            if handoff is None:
+                continue
+            released.add(handoff.handoff_id)
+            self._emit(uow, handoff=handoff, event_type=EVENT_RECOVERED, actor_agent_id=None,
+                payload={"handoff_id": handoff.handoff_id, "workspace_id": handoff.workspace_id,
+                    "status": handoff.status, "previous_claimed_by": agent_id, "claim_epoch": handoff.claim_epoch,
+                    "session_id": session_id, "reason": "claimant_contained", "containment_reason": reason})
+        return released
 
     def _expire_old_leases(
         self, uow: UnitOfWork, *, workspace_id: str, now_iso: str
@@ -2286,7 +2320,8 @@ class HandoffService:
                 "options": [
                     "Wait: the lease runs to " + row["lease_expires_at"] + ". The handoff then returns to the pool.",
                     f"Ask: send a message to {claimant} and ask for status.",
-                    "Stop: call handoff_cancel with this handoff_id.",
+                    f"Stop: ask {claimant} to call handoff_reject. handoff_cancel works only when the "
+                    "handoff is OPEN again.",
                 ],
             }
             if self._notify_inbox(uow, workspace_id=row["workspace_id"], recipient_agent_id=creator,

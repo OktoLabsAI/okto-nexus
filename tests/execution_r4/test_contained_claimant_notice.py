@@ -1,5 +1,6 @@
 """A contained session tells the creators of its claimed handoffs and the operator."""
 import asyncio
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -242,3 +243,69 @@ def test_handoff_list_marks_a_claimant_whose_newest_session_was_contained(env):
     finally:
         conn.close()
     assert "claimant_session_lost" not in rows()[lost]
+
+
+def bind_claim(deps, handoff_id, session_id, *, epoch=1):
+    """Record the claim as made inside a managed session."""
+    conn = deps.connection_factory.get_connection()
+    try:
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute("INSERT INTO execution_tool_claims VALUES(?,?,'server','executor',?,'{}')",
+                     (handoff_id, epoch, session_id))
+    finally:
+        conn.close()
+
+
+def handoff_row(deps, handoff_id):
+    with deps.connection_factory.unit_of_work(write=False) as uow:
+        return tuple(uow.connection.execute(
+            "SELECT status,claimed_by,claim_epoch FROM handoffs WHERE handoff_id=?", (handoff_id,)).fetchone())
+
+
+def test_containment_reopens_only_the_claims_of_the_stopped_session(env):
+    from okto_nexus.adapters.inbound.mcp.tools.handoff import build_service as build_handoffs
+    deps, tools, root, workspace = env
+    bound, elsewhere, by_key = (claimed(tools, root, "beta") for _ in range(3))
+    bind_claim(deps, bound, "session-1")
+    bind_claim(deps, elsewhere, "session-2")
+    contain(deps, handoffs=build_handoffs(deps))
+    assert handoff_row(deps, bound) == ("OPEN", None, 1)
+    assert handoff_row(deps, elsewhere) == ("CLAIMED", "beta", 1)
+    assert handoff_row(deps, by_key) == ("CLAIMED", "beta", 1)
+    bodies = {next(h for h in (bound, elsewhere, by_key) if h in n["subject"]): n["body"] for n in notices(deps, "alpha")}
+    assert "is OPEN again" in bodies[bound] and "handoff_cancel" in bodies[bound]
+    assert "The lease of beta runs to" in bodies[elsewhere]
+    assert f"{bound} (OPEN again)" in notices(deps, "operator")[0]["body"]
+    with deps.connection_factory.unit_of_work(write=False) as uow:
+        payload = json.loads(uow.connection.execute(
+            "SELECT payload FROM events WHERE type='handoff.recovered'").fetchone()[0])
+    assert payload["reason"] == "claimant_contained" and payload["previous_claimed_by"] == "beta"
+    assert payload["containment_reason"] == "EVENT_OPERATION_MISMATCH"
+    # The next session claims at once, with a new epoch that fences the old one.
+    again = _ok(tools["handoff_claim"](project_root=root, handoff_id=bound, agent_id="beta"))
+    assert again["claim_epoch"] == 2
+    with deps.connection_factory.unit_of_work() as uow:
+        assert build_handoffs(deps).release_session_claims(uow, server_id="server", executor_id="executor",
+            session_id="session-1", agent_id="beta", reason="again", now=deps.clock.now_iso()) == set()
+    assert handoff_row(deps, bound) == ("CLAIMED", "beta", 2)
+
+
+def test_creator_can_cancel_the_reopened_handoff(env):
+    from okto_nexus.adapters.inbound.mcp.tools.handoff import build_service as build_handoffs
+    deps, tools, root, _ = env
+    handoff_id = claimed(tools, root, "beta")
+    bind_claim(deps, handoff_id, "session-1")
+    contain(deps, handoffs=build_handoffs(deps))
+    assert _ok(tools["handoff_cancel"](project_root=root, handoff_id=handoff_id, agent_id="alpha"))["status"] == "CANCELLED"
+
+
+def test_a_managed_delivery_with_an_unknown_outcome_stays_claimed(env):
+    from okto_nexus.adapters.inbound.mcp.tools.handoff import build_service as build_handoffs
+    deps, tools, root, workspace = env
+    handoff_id = claimed(tools, root, "beta")
+    bind_claim(deps, handoff_id, "session-1")
+    service = build_handoffs(deps)
+    service._handoffs = SimpleNamespace(reopen_expired=lambda uow, **_: None)  # what the guard in its SQL returns
+    contain(deps, handoffs=service)
+    assert handoff_row(deps, handoff_id) == ("CLAIMED", "beta", 1)
+    assert "The lease of beta runs to" in notices(deps, "alpha")[0]["body"]

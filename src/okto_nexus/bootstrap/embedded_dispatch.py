@@ -470,9 +470,10 @@ class EmbeddedDispatchOwner:
         (logger.info if code in ('RECOVERY_READY', 'RECOVERY_AGENT_READY') else logger.warning)('Runtime recovery: %s %s',code,message)
 
     def _notify_contained_claimant(self, session_id, agent_id, reason):
+        from ..adapters.inbound.mcp.tools.handoff import build_service as build_handoffs
         from ..adapters.inbound.mcp.tools.messages import build_service
         from ..application.execution_release_notifications import notify_contained_claimant
-        return notify_contained_claimant(self.deps, build_service(self.deps),
+        return notify_contained_claimant(self.deps, build_service(self.deps), handoffs=build_handoffs(self.deps),
             server_id=self.channel.server_id, executor_id=self.channel.executor_id,
             session_id=session_id, agent_id=agent_id, reason=reason)
 

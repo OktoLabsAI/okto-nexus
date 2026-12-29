@@ -38,8 +38,10 @@ def last_progress_at(conn, *, claimant: str, creator: str, since: str) -> str | 
 def claimant_session(conn, *, workspace_id: str, agent_id: str) -> dict[str, Any] | None:
     """Return the state of the newest runtime session of ``agent_id`` or None.
 
-    ``last_turn_end_at`` is the time of the last final turn receipt.
-    ``last_error_code`` is the error code of that receipt.
+    ``busy`` is True while a turn has no final receipt; ``turn_started_at`` is
+    the admission time of that turn (#97). ``last_turn_end_at``,
+    ``last_turn_state`` and ``last_error_code`` come from the last final turn
+    receipt.
     """
     op = conn.execute(
         "SELECT server_id,executor_id,session_id FROM execution_operations "
@@ -51,14 +53,43 @@ def claimant_session(conn, *, workspace_id: str, agent_id: str) -> dict[str, Any
         "SELECT lifecycle_state FROM execution_sessions WHERE server_id=? AND executor_id=? AND session_id=?",
         (op['server_id'], op['executor_id'], op['session_id'])).fetchone()
     turn = conn.execute(
-        "SELECT r.received_at,r.error_code FROM execution_operations o JOIN execution_receipts r "
+        "SELECT r.received_at,r.error_code,r.stage FROM execution_operations o JOIN execution_receipts r "
         "ON r.server_id=o.server_id AND r.executor_id=o.executor_id AND r.operation_id=o.operation_id "
         "WHERE o.server_id=? AND o.executor_id=? AND o.session_id=? AND o.action='turn.submit' "
         "AND r.stage IN ('SUCCEEDED','FAILED','CANCELLED') ORDER BY r.received_at DESC LIMIT 1",
         (op['server_id'], op['executor_id'], op['session_id'])).fetchone()
+    running = conn.execute(
+        "SELECT o.created_at FROM execution_operations o "
+        "WHERE o.server_id=? AND o.executor_id=? AND o.session_id=? AND o.action='turn.submit' "
+        "AND o.admission_state IN ('ACCEPTED','DISPATCH_PENDING','DISPATCHED') "
+        "AND NOT EXISTS (SELECT 1 FROM execution_receipts r WHERE r.server_id=o.server_id "
+        "AND r.executor_id=o.executor_id AND r.operation_id=o.operation_id "
+        "AND r.stage IN ('SUCCEEDED','FAILED','CANCELLED','UNCERTAIN')) ORDER BY o.created_at LIMIT 1",
+        (op['server_id'], op['executor_id'], op['session_id'])).fetchone()
     return {'state': session['lifecycle_state'] if session else None,
+            'busy': running is not None,
+            'turn_started_at': running['created_at'] if running else None,
             'last_turn_end_at': turn['received_at'] if turn else None,
+            'last_turn_state': turn['stage'] if turn else None,
             'last_error_code': turn['error_code'] if turn else None}
+
+
+def previous_claim(conn, *, workspace_id: str, handoff_id: str, creator: str,
+                   created_at: str) -> tuple[str, str] | None:
+    """Return (claimant, last progress) of the last ended claim of an OPEN handoff (#98).
+
+    The claim is no longer in the handoff row, so its last ``handoff.claimed``
+    event names the claimant and the start. None when the event was pruned.
+    """
+    row = conn.execute(
+        "SELECT json_extract(payload,'$.claimed_by') AS claimant,created_at FROM events "
+        "WHERE workspace_id=? AND stream='handoff' AND type IN ('handoff.claimed','handoff.execution_requested') "
+        "AND created_at>=? AND json_extract(payload,'$.handoff_id')=? ORDER BY event_id DESC LIMIT 1",
+        (workspace_id, created_at, handoff_id)).fetchone()
+    if row is None or not row['claimant']:
+        return None
+    return row['claimant'], (last_progress_at(conn, claimant=row['claimant'], creator=creator,
+                                              since=row['created_at']) or row['created_at'])
 
 
 def earliest_due(conn, horizon: str) -> str | None:
