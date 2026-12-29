@@ -9,15 +9,22 @@ import time
 from nexus_connector_core import CoreError
 from nexus_connector_core.environment import child_environment
 
+from ..domain.delivery_failures import LAUNCH_CHANGED_STAGE
 from ..adapters.outbound.sqlite.execution_agent_revisions import current_agent_revisions
 from .execution_binding_proposals import agent_authority_guard
 from .execution_local_realizations import _digest, directory_identity, same_directory
 from nexus_connector_core.discovery import selected_fingerprint
 
 
-def _refuse():
-    return CoreError("PROFILE_DRIFT", "local_configuration",
+def _refuse(stage="local_configuration"):
+    return CoreError("PROFILE_DRIFT", stage,
                      message="The approved local execution configuration changed.")
+
+
+def _changed_during_launch():
+    """The scope of this one launch is old. The approval itself is intact, so the
+    next launch can pass. ``delivery_failures`` does not call it a blocked agent."""
+    return _refuse(LAUNCH_CHANGED_STAGE)
 
 
 class ProviderSecretResolver:
@@ -62,11 +69,11 @@ class ApprovedLocalLaunch:
         _, revisions, _ = current_agent_revisions(deps.connection_factory, agent_id=scope["agent_id"])
         if (revisions.authorization, revisions.configuration, revisions.credential_epoch) != tuple(
                 scope[k] for k in ("authorization_revision", "configuration_revision", "credential_epoch")):
-            raise _refuse()
+            raise _changed_during_launch()
         with deps.connection_factory.unit_of_work(write=False) as uow:
             if not owner.dispatcher.repo.owns(uow, owner_id=owner.dispatcher.owner_id,
                     epoch=owner.dispatcher.epoch, now=deps.clock.now_iso()):
-                raise _refuse()
+                raise _changed_during_launch()
             row = uow.connection.execute(
                 "SELECT l.local_record_json,l.created_at AS realization_created_at,r.configuration_digest,r.local_root_proof_digest,r.body_hash,"
                 "r.local_consent_id,r.subject_agent_id,r.candidate_ref,r.inventory_revision,"
@@ -93,7 +100,7 @@ class ApprovedLocalLaunch:
                  scope["workspace_binding_id"], scope["workspace_id"], scope["agent_id"], scope["session_id"],
                  scope["session_owner_generation"], owner.dispatcher.owner_id, owner.generation)).fetchone()
             if row is None or not row["is_active"] or row["subject_agent_id"] != scope["agent_id"]:
-                raise _refuse()
+                raise _changed_during_launch()
             # A label edit does not change what this launch may do (#101).
             guard = agent_authority_guard(uow.connection, scope["agent_id"])
             return dict(row), guard
@@ -131,7 +138,7 @@ class ApprovedLocalLaunch:
                                                                approved_at=row["realization_created_at"]):
                     raise _refuse()
             if self._database() != (row, guard):
-                raise _refuse()
+                raise _changed_during_launch()
             # Discovery is intentionally untrusted. The exact installation has
             # now passed current binding, operator consent, identity and drift
             # checks, so grant selection only to this scoped launch copy.
@@ -142,7 +149,7 @@ class ApprovedLocalLaunch:
     def check(self):
         snapshot, _, _ = self._read()
         if snapshot != self._snapshot:
-            raise _refuse()
+            raise _changed_during_launch()
 
     async def fresh_claude_grant(self, prepared, session_id, context, environment):
         from nexus_connector_core import ClaudeTerminalFreshGrant

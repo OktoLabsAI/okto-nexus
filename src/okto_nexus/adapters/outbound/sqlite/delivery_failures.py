@@ -4,10 +4,10 @@ from __future__ import annotations
 import json
 import re
 
-from ....domain.delivery_failures import BLOCKING_CODES, describe_failure
+from ....domain.delivery_failures import BLOCKING_CODES, LAUNCH_CHANGED, LAUNCH_CHANGED_STAGE, describe_failure
 
 # "Session <id>: CoreError: PROFILE_DRIFT at local_configuration"
-_BLOCK_CODE = re.compile(r"^Session \S+: \w+: ([A-Za-z][A-Za-z0-9_.-]{0,79}) at ")
+_BLOCK_CODE = re.compile(r"^Session \S+: \w+: ([A-Za-z][A-Za-z0-9_.-]{0,79}) at (\S+)")
 
 # The event table has no index and keeps every event, so read only its tail.
 _RECENT_BLOCKS = ("code='RECOVERY_SESSION_BLOCKED' AND id>(SELECT COALESCE(max(id),0)-20000 FROM runtime_recovery_events)")
@@ -19,7 +19,9 @@ _ATTEMPTS = ("SELECT server_id,executor_id,operation_id FROM execution_domain_de
 
 def _block_code(message: str) -> str | None:
     found = _BLOCK_CODE.match(message or "")
-    return found.group(1) if found else None
+    if found is None:
+        return None
+    return LAUNCH_CHANGED if found.group(2) == LAUNCH_CHANGED_STAGE else found.group(1)
 
 
 def _attempts(conn, operation_id):

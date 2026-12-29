@@ -8,6 +8,11 @@ from __future__ import annotations
 _RECONNECT = "Open Agents, choose {agent}, open Connections, run Test and then choose Finish."
 _RESEND = "Then send the message again."
 
+# Stage and code of a launch that raced with a settings change. Core reports
+# PROFILE_DRIFT for it, and for a folder or harness that is no longer approved.
+LAUNCH_CHANGED_STAGE = "local_launch_changed"
+LAUNCH_CHANGED = "LAUNCH_CHANGED"
+
 # code -> (what happened, what the operator does). ``{agent}`` is the recipient.
 _KNOWN = {
     "PROFILE_DRIFT": ("{agent} cannot start: its approved folder, harness or connection settings changed.",
@@ -17,6 +22,7 @@ _KNOWN = {
     "BINDING_NOT_AUTHORIZED": ("{agent} cannot start: its connection is no longer approved.", _RECONNECT + " " + _RESEND),
     "AGENT_AUTHORITY_CHANGED": ("The permissions of {agent} changed while its session was open.",
                                 "Send the message again."),
+    LAUNCH_CHANGED: ("The settings of {agent} changed while its session was starting.", "Send the message again."),
     "authorization_changed": ("The permission for this delivery changed before it was sent.",
                               "Check the connection of {agent}. " + _RESEND),
     "canonical_dispatch_refused": ("The runtime of {agent} refused this delivery before it was sent.",

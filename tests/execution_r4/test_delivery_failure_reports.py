@@ -96,6 +96,11 @@ def test_only_startup_causes_block_an_agent():
     from okto_nexus.bootstrap.embedded_agent_recovery import _diagnostic
     drift = f"Session ses_1: {_diagnostic(CoreError('PROFILE_DRIFT', 'local_configuration'))}"
     assert _block_code(drift) == 'PROFILE_DRIFT' and 'PROFILE_DRIFT' in BLOCKING_CODES
+    # A launch that raced with an agent edit passes the next time.
+    from okto_nexus.application.execution_local_launch import _changed_during_launch
+    raced = _block_code(f"Session ses_1: {_diagnostic(_changed_during_launch())}")
+    assert raced == 'LAUNCH_CHANGED' and raced not in BLOCKING_CODES
+    assert describe_failure(raced, 'lead')['repair'] == 'Send the message again.'
     assert _block_code('Session ses_1: unreadable') is None
     assert 'EVENT_OPERATION_MISMATCH' not in BLOCKING_CODES
     assert describe_failure(None, 'lead')['reason'] == 'lead did not process this message (UNKNOWN).'
