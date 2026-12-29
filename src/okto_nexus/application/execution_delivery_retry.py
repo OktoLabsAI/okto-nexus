@@ -43,7 +43,10 @@ def mark_unsent_closed_retry(conn, server_id, executor_id, operation_id):
     row = conn.execute('SELECT d.* FROM execution_domain_deliveries m JOIN delivery_outbox d '
         'ON d.operation_id=m.domain_operation_id WHERE m.server_id=? AND m.executor_id=? AND m.operation_id=?',
         (server_id, executor_id, operation_id)).fetchone()
-    if (row is None or row['status'] not in ('PENDING', 'CLAIMED', 'FAILED_FINAL') or row['ack_level'] != 'NONE'
+    # OUTCOME_UNKNOWN with no acknowledgement comes from the opening receipt: the
+    # process started and its result is not known. The proof below shows that
+    # the message itself never left the queue, so a new session may carry it.
+    if (row is None or row['status'] not in ('PENDING', 'CLAIMED', 'FAILED_FINAL', 'OUTCOME_UNKNOWN') or row['ack_level'] != 'NONE'
             or row['reconciliation_id'] or row['terminal_event_id']
             or row['external_completed_at'] or not defaults(conn)['automatic_recovery']):
         return

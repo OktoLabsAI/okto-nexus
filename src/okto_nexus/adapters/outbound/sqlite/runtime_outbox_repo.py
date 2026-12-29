@@ -7,6 +7,12 @@ import sqlite3
 from ....errors import ErrorCode, OktoNexusError
 
 
+# The proven end of its session releases an uncertain delivery. It keeps its
+# unknown outcome and is never sent again, but it no longer holds the queue.
+_NOT_RELEASED = ("NOT EXISTS (SELECT 1 FROM execution_delivery_releases released "
+                 "WHERE released.domain_operation_id={}.operation_id) AND ")
+
+
 def require_capture_available(uow):
     """Transactional health fence shared by independent canonical writers."""
     row = uow.connection.execute("SELECT capture_available FROM runtime_writer_contract WHERE singleton=1").fetchone()
@@ -88,6 +94,7 @@ class SqliteRuntimeOutboxRepo:
             "AND (r.state<>'READY' OR r.generation<>e.generation)) "
             "AND NOT EXISTS (SELECT 1 FROM execution_domain_deliveries m WHERE m.domain_operation_id=pending.operation_id) AND NOT EXISTS "
             "(SELECT 1 FROM delivery_outbox busy WHERE busy.endpoint_id=pending.dispatch_endpoint_id AND busy.reconciliation_id IS NULL AND busy.external_completed_at IS NULL AND "
+            + _NOT_RELEASED.format("busy") +
             "(busy.status IN ('CLAIMED','SENDING','OUTCOME_UNKNOWN') OR "
             "(busy.status IN ('SENT_UNCONFIRMED','ACCEPTED') AND busy.terminal_event_id IS NULL AND busy.canonical_terminal_operation_id IS NULL))) "
             "AND NOT EXISTS (SELECT 1 FROM runtime_commands c WHERE c.endpoint_id=pending.dispatch_endpoint_id AND c.reconciliation_id IS NULL AND "
@@ -98,7 +105,9 @@ class SqliteRuntimeOutboxRepo:
             "AND earlier.status IN ('PENDING','RETRY_WAIT') AND earlier.reconciliation_id IS NULL "
             "AND (earlier.created_at,earlier.operation_id)<(pending.created_at,pending.operation_id)) "
             "AND NOT EXISTS (SELECT 1 FROM delivery_outbox active WHERE active.recipient_agent_id=pending.recipient_agent_id "
-            "AND active.reconciliation_id IS NULL AND active.external_completed_at IS NULL AND active.status IN ('CLAIMED','SENDING','OUTCOME_UNKNOWN')) "
+            "AND active.reconciliation_id IS NULL AND active.external_completed_at IS NULL AND "
+            + _NOT_RELEASED.format("active") +
+            "active.status IN ('CLAIMED','SENDING','OUTCOME_UNKNOWN')) "
             "AND NOT EXISTS (SELECT 1 FROM runtime_commands active JOIN agent_endpoints endpoint USING(endpoint_id) "
             "WHERE endpoint.agent_id=pending.recipient_agent_id AND active.verb='send_turn' "
             "AND active.reconciliation_id IS NULL AND active.status IN ('CLAIMED','SENDING','OUTCOME_UNKNOWN'))")

@@ -74,6 +74,15 @@ def release_ready_initial_turns(conn, *, server_id, executor_id):
         (server_id, executor_id))
 
 
+_OPEN_FAILED = ('INITIAL_OPEN_FAILED', 'The opening failed before its initial message was dispatched.')
+_SESSION_CLOSED = ('SESSION_CLOSED', 'The session closed before this operation was dispatched.')
+
+
+def _unsent_error(cause, operation_id):
+    return json.dumps(dict(code=cause[0], stage='dispatch', message=cause[1],
+        possible_effect=False, retry_safe=False, operation_id=operation_id))
+
+
 def settle_failed_initial_turns(conn, *, server_id, executor_id):
     """Resolve unsent children of failed openings; no executor receipt is invented."""
     children = conn.execute(
@@ -93,9 +102,7 @@ def settle_failed_initial_turns(conn, *, server_id, executor_id):
         (server_id, executor_id)).fetchall()
     for child in children:
         key = (server_id, executor_id, child['operation_id'])
-        error = json.dumps(dict(code='INITIAL_OPEN_FAILED', stage='dispatch',
-            message='The opening failed before its initial message was dispatched.',
-            possible_effect=False, retry_safe=False, operation_id=child['operation_id']))
+        error = _unsent_error(_OPEN_FAILED, child['operation_id'])
         conn.execute("INSERT INTO execution_dispatch_outbox(server_id,executor_id,operation_id,dispatch_state,last_error) "
                      "VALUES (?,?,?,'RESOLVED_TERMINAL',?)", (*key, error))
         conn.execute("UPDATE execution_operations SET admission_state='RESOLVED_TERMINAL' "
@@ -106,12 +113,26 @@ def settle_failed_initial_turns(conn, *, server_id, executor_id):
         mark_unsent_closed_retry(conn, *key)
 
 
-def settle_unsent_closed_session_operations(conn, *, server_id, executor_id, agent_id=None):
-    """A proved closed session cannot execute its never-dispatched queue."""
+def settle_unsent_closed_session_operations(conn, *, server_id, executor_id, agent_id=None, released_session_id=None):
+    """A proved closed session cannot execute its never-dispatched queue.
+
+    ``released_session_id`` settles only the messages that wait in one session
+    whose release was just proved. Without it, the dispatcher finds them in a
+    closed session, refuses them for good and the message is lost (#87). Work
+    with a capacity reservation keeps its own refusal and compensation path, and
+    a handoff notice of an older version waits for its retirement.
+
+    The first message of a failed opening keeps the cause ``INITIAL_OPEN_FAILED``,
+    because only that cause lets the retry use an approved alternative endpoint.
+    """
     rows = conn.execute(
-        "SELECT o.operation_id,coalesce(d.attempt_no,0) AS attempt_no FROM execution_operations o "
+        "SELECT o.operation_id,coalesce(d.attempt_no,0) AS attempt_no,"
+        "(d.operation_id IS NULL AND opening.admission_state='RESOLVED_TERMINAL') AS open_failed "
+        "FROM execution_operations o "
         "JOIN execution_sessions s USING(server_id,executor_id,session_id) "
         "LEFT JOIN execution_dispatch_outbox d USING(server_id,executor_id,operation_id) "
+        "LEFT JOIN execution_operations opening ON opening.server_id=s.server_id "
+        "AND opening.executor_id=s.executor_id AND opening.operation_id=s.open_operation_id "
         "WHERE o.server_id=? AND o.executor_id=? AND (? IS NULL OR o.subject_agent_id=?) "
         "AND s.lifecycle_state='CLOSED' AND s.lease_state='CLOSED' "
         "AND o.admission_state='ACCEPTED' "
@@ -122,16 +143,20 @@ def settle_unsent_closed_session_operations(conn, *, server_id, executor_id, age
         "AND NOT EXISTS (SELECT 1 FROM execution_receipts r WHERE r.server_id=o.server_id "
         "AND r.executor_id=o.executor_id AND r.operation_id=o.operation_id) "
         "AND NOT EXISTS (SELECT 1 FROM execution_local_publications p WHERE p.server_id=o.server_id "
-        "AND p.executor_id=o.executor_id AND p.operation_id=o.operation_id)",
-        (server_id, executor_id, agent_id, agent_id)).fetchall()
+        "AND p.executor_id=o.executor_id AND p.operation_id=o.operation_id) "
+        "AND (? IS NULL OR (o.session_id=? AND EXISTS (SELECT 1 FROM execution_domain_deliveries m "
+        "WHERE m.server_id=o.server_id AND m.executor_id=o.executor_id AND m.operation_id=o.operation_id "
+        "AND NOT EXISTS (SELECT 1 FROM execution_capacity_admissions a "
+        "WHERE a.domain_operation_id=m.domain_operation_id) "
+        "AND NOT EXISTS (SELECT 1 FROM delivery_outbox x JOIN runtime_handoff_notifications n USING(message_id) "
+        "WHERE x.operation_id=m.domain_operation_id AND n.runtime_route='legacy_admitted'))))",
+        (server_id, executor_id, agent_id, agent_id, released_session_id, released_session_id)).fetchall()
     for row in rows:
         key = (server_id, executor_id, row['operation_id'])
         if row['attempt_no'] == 0:
             conn.execute("INSERT INTO execution_unsent_dispatch_proofs(server_id,executor_id,operation_id,attempt_no,recorded_at) "
                 "VALUES(?,?,?,0,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT DO NOTHING", key)
-        error = json.dumps(dict(code='SESSION_CLOSED', stage='dispatch',
-            message='The session closed before this operation was dispatched.',
-            possible_effect=False, retry_safe=False, operation_id=row['operation_id']))
+        error = _unsent_error(_OPEN_FAILED if row['open_failed'] else _SESSION_CLOSED, row['operation_id'])
         # An initial turn can still be waiting for its first outbox row when
         # the opening is contained. It never crossed the dispatch boundary.
         conn.execute("INSERT INTO execution_dispatch_outbox(server_id,executor_id,operation_id,dispatch_state,last_error) "
