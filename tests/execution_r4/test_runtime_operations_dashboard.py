@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from dashboard_navigation import open_advanced
 from test_local_realization import local_setup
 from test_embedded_preparation_dashboard import local_browser, open_message_runtime
 from test_runtime_selection_dashboard import assets
@@ -150,7 +151,7 @@ def test_browser_session_history_refresh_gap_reload_and_scope(ready_runtime, req
     published = publish(setup, native, session_id, count=103)
     page, trace = request.getfixturevalue('local_browser')
     def open_history():
-        page.get_by_role('button', name='Agents', exact=True).click()
+        open_advanced(page, 'Agent administration')
         page.get_by_role('button', name='Runtime administration for subject', exact=True).click()
         page.get_by_role('button', name=f'Inspect session {session_id}', exact=True).click()
         page.get_by_role('button', name='History', exact=True).click()

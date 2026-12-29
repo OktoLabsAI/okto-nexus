@@ -8,6 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+from dashboard_navigation import open_advanced
 from test_local_realization import local_setup, publish
 from test_runtime_selection_dashboard import assets
 
@@ -36,7 +37,6 @@ def consent_browser(onboarding, assets):
         browser = driver.chromium.launch(channel='msedge', headless=True)
         context = browser.new_context(viewport={'width': 1440, 'height': 1100})
         context.add_init_script('sessionStorage.setItem("okto_nexus_operator_key", ' + json.dumps(headers['operator']['Authorization'][7:]) + ');')
-        context.add_init_script('localStorage.setItem("okto-nexus:metrics-opt-in-prompt-dismissed:1.0.0", "fixture");')
 
         def route_request(route):
             request = route.request
@@ -71,8 +71,7 @@ def consent_browser(onboarding, assets):
         page.set_default_timeout(15000)
         try:
             page.goto('http://nexus.test/')
-            page.get_by_test_id('onboarding-close').click()
-            page.get_by_role('button', name='Agents', exact=True).click()
+            open_advanced(page, 'Agent administration')
             page.get_by_test_id('connections-subject').click()
             from test_embedded_preparation_dashboard import configure_local_integration
             configure_local_integration(page)

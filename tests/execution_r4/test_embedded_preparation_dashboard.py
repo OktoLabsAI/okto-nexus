@@ -5,6 +5,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+from dashboard_navigation import open_advanced
 from test_local_realization import local_setup
 from test_runtime_selection_dashboard import assets
 
@@ -27,7 +28,6 @@ def local_browser(local_setup, assets, request):
         context = browser.new_context(viewport={'width': 1440, 'height': 1200})
         if not keyless:
             context.add_init_script('sessionStorage.setItem("okto_nexus_operator_key", ' + json.dumps(headers['operator']['Authorization'][7:]) + ');')
-        context.add_init_script('localStorage.setItem("okto-nexus:metrics-opt-in-prompt-dismissed:1.0.0", "fixture");')
 
         def route_request(route):
             request = route.request
@@ -79,7 +79,6 @@ def local_browser(local_setup, assets, request):
         page.set_default_timeout(15000)
         try:
             page.goto('http://nexus.test/')
-            page.get_by_test_id('onboarding-close').click()
             yield page, trace
         finally:
             context.close()
@@ -89,7 +88,7 @@ def local_browser(local_setup, assets, request):
 def select_local(page, setup):
     from playwright.sync_api import expect
     _, app, _, _, body, _, _ = setup
-    page.get_by_role('button', name='Agents', exact=True).click()
+    open_advanced(page, 'Agent administration')
     page.get_by_test_id('connections-subject').click()
     configure_local_integration(page, body['adapter_id'])
     panel = page.get_by_test_id('runtime-selection')
@@ -119,7 +118,7 @@ def open_message_runtime(page, client, headers, workspace_id):
         response = client.post('/api/v1/steering/messages', headers=headers['operator'], json=dict(
             workspace=workspace_id, to_agent_id='subject', subject=subject, body='Review this work in its message workspace.'))
         assert response.status_code == 200, response.text
-    page.get_by_role('button', name='Messages', exact=True).click()
+    open_advanced(page, 'Message history')
     page.get_by_test_id('message-row').filter(has_text=subject).first.click()
     recipient = page.get_by_label('Execution recipient', exact=True)
     expect(recipient).to_be_visible()
@@ -157,8 +156,6 @@ def test_local_preparation_reaches_binding_without_start_and_retries_same_consen
         expect(panel.get_by_role('button', name='Retry the same preparation', exact=True)).to_be_enabled()
         expect(panel.get_by_role('alert')).to_be_visible()
         page.reload()
-        if page.get_by_test_id('onboarding-close').is_visible():
-            page.get_by_test_id('onboarding-close').click()
         panel = select_local(page, local_setup)
         expect(panel.get_by_label('Workspace directory', exact=True)).to_have_value(str(root))
         expect(panel.get_by_label('Workspace directory', exact=True)).to_be_disabled()

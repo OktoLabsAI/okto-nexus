@@ -4,6 +4,34 @@ All notable changes to Okto Nexus are documented in this file.
 
 ## Unreleased
 
+### 0.4.0
+
+Migration 192 adds persistent agents. Core stays at 0.0.17 and Connector at
+0.0.16.
+
+Persistent agents
+
+- Create an agent with a name, a harness and a project folder, and use its real
+  terminal in the browser. Claude Code and Pi are supported on macOS and Linux.
+- Keep each conversation in the harness and continue it after a restart. Nexus
+  follows a conversation that you start or choose inside the harness.
+- Let an agent answer messages while its terminal is closed, in the same
+  conversation. Add `stateless` to `message_create` for an answer outside it.
+- Connect each agent to the Nexus tools with a key that ends with its process.
+- Accept every installed harness version, with a note until an untested version
+  connects once.
+- Open terminals only from the Nexus machine. `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED`
+  allows a signed-in operator over HTTPS.
+
+Dashboard
+
+- Reduce the menu to Agents, Conversations, Files and Advanced. Conversations is
+  one chat with each agent. The graph, handoffs, statistics, history and
+  administration are in Advanced.
+- Add **Connect a running harness**: one command for the harness and a status
+  that shows when it connected.
+- Remove the automatic welcome window and the automatic metrics question.
+
 ### 0.3.10
 
 No database migration. Core stays at 0.0.17 and Connector at 0.0.16.

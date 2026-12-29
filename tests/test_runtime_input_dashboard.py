@@ -6,10 +6,10 @@ an installed Edge browser are required. No provider/model or personal profile.
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 
 import pytest
+from dashboard_navigation import open_advanced
 
 from test_pr34_remediation import runtime as runtime_fixture, send_message
 from test_runtime_native_approvals import approval_peer, pending
@@ -41,7 +41,6 @@ def dashboard(runtime, dashboard_build):
         context.set_default_timeout(5000)
         context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(base + "/") else route.abort())
         context.add_init_script("sessionStorage.setItem('okto_nexus_operator_key', " + json.dumps(operator) + ");")
-        context.add_init_script("localStorage.setItem('okto-nexus:metrics-opt-in-prompt-dismissed:1.0.0', 'fixture');")
         page = context.new_page()
         # Only build artifacts are served by the fixture. Every /api request
         # goes to the real Nexus composition with its real authentication.
@@ -52,8 +51,7 @@ def dashboard(runtime, dashboard_build):
         page.route(base + "/assets/*", asset)
         try:
             page.goto(base + "/")
-            page.get_by_test_id("onboarding-close").click()
-            page.get_by_role("button", name=re.compile("^Approvals")).click()
+            open_advanced(page, "Approval history")
             yield page
         finally:
             context.close()

@@ -48,7 +48,6 @@ def test_selection_uses_refs_and_invalidates_on_revocation(onboarding, assets, t
         browser = driver.chromium.launch(channel='msedge', headless=True)
         context = browser.new_context(viewport={'width': 1440, 'height': 1100})
         context.add_init_script('sessionStorage.setItem("okto_nexus_operator_key", ' + json.dumps(headers['operator']['Authorization'][7:]) + ');')
-        context.add_init_script('localStorage.setItem("okto-nexus:metrics-opt-in-prompt-dismissed:1.0.0", "fixture");')
 
         def route_request(route):
             nonlocal options_reads
@@ -92,7 +91,6 @@ def test_selection_uses_refs_and_invalidates_on_revocation(onboarding, assets, t
         page.set_default_timeout(15000)
         try:
             page.goto('http://nexus.test/')
-            page.get_by_test_id('onboarding-close').click()
             from test_embedded_preparation_dashboard import open_message_runtime
             open_message_runtime(page, client, headers, scope['workspace_id'])
             panel = page.get_by_test_id('runtime-selection')

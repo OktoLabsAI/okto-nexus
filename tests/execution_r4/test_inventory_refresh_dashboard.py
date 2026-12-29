@@ -5,6 +5,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+from dashboard_navigation import open_advanced
 from test_binding_operator import onboarding
 from test_runtime_selection_dashboard import assets
 
@@ -23,7 +24,6 @@ def test_local_refresh_survives_lost_reply_selection_and_reload(onboarding, asse
         browser = driver.chromium.launch(channel='msedge', headless=True)
         context = browser.new_context(viewport={'width': 1440, 'height': 1100})
         context.add_init_script('sessionStorage.setItem("okto_nexus_operator_key", ' + json.dumps(headers['operator']['Authorization'][7:]) + ');')
-        context.add_init_script('localStorage.setItem("okto-nexus:metrics-opt-in-prompt-dismissed:1.0.0", "fixture");')
         def routed(route):
             nonlocal lose_reply
             request = route.request
@@ -57,14 +57,13 @@ def test_local_refresh_survives_lost_reply_selection_and_reload(onboarding, asse
         page = context.new_page()
         page.set_default_timeout(15000)
         def open_panel():
-            page.get_by_role('button', name='Agents', exact=True).click()
+            open_advanced(page, 'Agent administration')
             page.get_by_test_id('connections-subject').click()
             from test_embedded_preparation_dashboard import configure_local_integration
             configure_local_integration(page)
             return page.get_by_test_id('runtime-selection')
         try:
             page.goto('http://nexus.test/')
-            page.get_by_test_id('onboarding-close').click()
             panel = open_panel()
             expect(panel.get_by_label('Execution host', exact=True)).to_have_count(0)
             refresh = panel.get_by_test_id('inventory-refresh')

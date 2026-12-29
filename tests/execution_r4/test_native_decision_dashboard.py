@@ -1,11 +1,11 @@
 """R4 native decisions through installed UI/API and real canonical CAS/outbox."""
 import json
 import os
-import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+from dashboard_navigation import open_advanced
 from fastapi.testclient import TestClient
 from test_native_decisions import decision_state, snapshot
 from test_open_bootstrap import opening
@@ -53,8 +53,7 @@ def test_approval_status_tabs_filters_and_full_history(decision_state, native_br
 
 
 def open_approvals(page):
-    page.get_by_role('button', name='Advanced', exact=True).click()
-    page.get_by_test_id('advanced-view').get_by_role('button', name=re.compile('^Approval history')).click()
+    open_advanced(page, 'Approval history')
 
 
 @pytest.fixture
@@ -73,7 +72,6 @@ def native_browser(decision_state, assets, request):
     with sync_playwright() as driver:
         browser = driver.chromium.launch(channel='msedge', headless=True)
         context = browser.new_context(viewport={'width': 1440, 'height': 1100})
-        context.add_init_script('localStorage.setItem("okto-nexus:metrics-opt-in-prompt-dismissed:1.0.0", "fixture");')
         def route_request(route):
             request = route.request
             url = urlsplit(request.url)
@@ -106,9 +104,6 @@ def native_browser(decision_state, assets, request):
             page.goto(origin + '/')
             bell = page.get_by_test_id('global-attention-button')
             bell.wait_for(state='visible')
-            onboarding = page.get_by_test_id('onboarding-close')
-            if onboarding.is_visible():
-                onboarding.click()
             request_id = body['approval_key']['canonical_request_id']
             case = getattr(request.node, 'callspec', None)
             if case and case.params.get('decision_state') == 'claude_read':

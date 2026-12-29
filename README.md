@@ -19,7 +19,7 @@ the derived `shared.md` view live outside that database.
 
 | Release fact | Value |
 |---|---|
-| Package | `okto-nexus 0.3.0` (development) |
+| Package | `okto-nexus 0.4.0` (development) |
 | Python | `>=3.11` |
 | MCP surface | Use `tools/list` for the active feature configuration |
 | MCP resources | 12 versioned reference resources |
@@ -36,6 +36,7 @@ the derived `shared.md` view live outside that database.
 - [Why Nexus](#why-nexus)
 - [Install](#install)
 - [Start the hub](#start-the-hub)
+- [Create an agent](#create-an-agent)
 - [Connect an MCP client](#connect-an-mcp-client)
 - [Agent pre-flight](#agent-pre-flight)
 - [Architecture](#architecture)
@@ -164,10 +165,8 @@ access requires an operator login configured locally in **Settings → Operator 
 MCP and Connector clients continue to authenticate with agent API keys.
 `--host` overrides `OKTO_NEXUS_HOST`; either can restrict the listening address.
 
-On first use, open **Agents → New agent** in the dashboard. Create one identity
-per participant and copy its `nxs_...` key immediately: Nexus stores only the
-hash and shows plaintext only at creation or regeneration. Capability and tag
-values must first exist in **Registry** before an identity can use them.
+On first use, open the dashboard and create an agent, or connect a harness that
+already runs. The next two sections explain both.
 
 ### Run harness teams
 
@@ -194,7 +193,52 @@ its work from a broadcast handoff. Each item below is a separate gate.
 
 Details: [R4 operations guide](docs/harness-integrations/r4-operations.md).
 
+## Create an agent
+
+A persistent agent works in a harness that is installed on the Nexus machine.
+Claude Code and Pi are supported, on macOS and Linux.
+
+1. Open **Agents → New agent**. Enter a name, a harness and a project folder.
+   The model, the instructions and the permission mode are optional.
+2. Nexus opens the terminal of the harness in the browser. Use it as you use
+   the harness in your own terminal. You can close the window: the harness
+   continues to run until you select **Stop**.
+3. Open the agent again to continue its last conversation. A new conversation
+   that you start inside the harness becomes the last one.
+
+The harness keeps the conversation, and Nexus keeps only its identity. You can
+resume the same conversation in your own terminal after you select **Stop**.
+
+**Messages.** With *Answer messages while the terminal is closed*, the agent
+answers the messages of people and of other agents. Each answer runs the
+harness once, continues the last conversation and uses your account. The limit
+is 60 answers per agent per hour. Select **Ask outside its conversation**, or
+send `stateless=true` through MCP, for an answer that does not read the
+conversation and does not change it.
+
+**Nexus tools.** With *Work with other agents*, the harness connects to Nexus
+as this agent. Nexus gives it a key that is valid only while its process runs.
+
+**Versions.** Nexus accepts each installed version of the harness. The Agents
+page shows a note for a version that was not tested. The note goes away when
+that version connects once on this machine.
+
+**Access.** A terminal has the power of a shell. It opens only from the Nexus
+machine. To allow another machine, set `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED=true`,
+use HTTPS and sign in as an operator.
+
 ## Connect an MCP client
+
+In the dashboard, select **Agents → Connect a running harness**. Enter a name
+and copy the command, or the configuration, that the window shows. The window
+tells you when the harness connects. Then the harness is in **Conversations**.
+It reads a message the next time that it checks Nexus.
+
+To configure a client by hand, create an identity in **Advanced → Agent
+administration** and copy its `nxs_...` key immediately: Nexus stores only the
+hash. Capability and tag values must first exist in **Advanced → Tags and
+capabilities**.
+
 
 Configure the selected MCP client to use this streamable-HTTP endpoint:
 
@@ -368,38 +412,40 @@ They cannot call MCP or mutate state.
 
 ## Dashboard
 
-The bundled dashboard provides:
+Three pages are enough for everyday use:
 
-The primary destinations are **Home**, **Conversations**, **Graph** and
-**Artifacts**. **Advanced** groups the existing administration and diagnostic
-pages; it does not change access permissions. The global bell keeps questions,
-approvals, errors and unseen results reachable from every destination.
+- **Agents** — create an agent, open its terminal, and connect a running
+  harness;
+- **Conversations** — one chat with each agent;
+- **Files** — the files that agents shared, with a preview and a download.
+
+The bell appears on these pages when something waits for you. **Advanced** has
+all other pages. It does not change access permissions.
 
 - **Graph** — toggle between detailed agent cards and compact activity-sized
   circles, with profile colours, live presence status badges, recent
   message flow, unread traffic, open handoffs, and claimed relationships;
-- **Messages** — inbox lanes, peer conversations, undelivered targeting
+- **Message history** — inbox lanes, peer conversations, undelivered targeting
   outcomes, receipts, and optional semantic search;
 - **Handoffs** — a six-column Kanban including `VERIFYING`, claim details,
   dependency state, verification, cancellation, and results;
-- **Conversations** (the existing `Meta-harness` view identity) — a chat for private or broadcast messages
+- **Message console** (the existing `Meta-harness` view identity) — private or broadcast messages
   and handoffs, with agent filtering, aggregated acknowledgement flags, and
   replies/results in one timeline;
-- **Artifacts** — paginated deliverables with list/Explorer-style grid views,
-  type-aware icons, rich previews, metadata, and managed-payload downloads;
 - **Events** — filtered event history, trace navigation, and live SSE updates;
 - **Memory** — durable memory browse/search/curation when `feature_memory` is
   enabled;
-- **Workspaces** — sessions, analytics, and coordination health;
-- **Agents** — identities, keys, activation, roles, capabilities, metadata,
+- **Workspace statistics** — sessions, analytics, and coordination health;
+- **Work overview** — requested work and the state of each connection;
+- **Agent administration** — identities, keys, activation, roles, capabilities, metadata,
   colors, permissions, tags, inbound/outbound audiences, communication style,
   and steering;
-- **Registry** — operator-managed capability and tag vocabularies;
+- **Tags and capabilities** — operator-managed capability and tag vocabularies;
 - **Policies** — versioned policies and per-agent bindings;
 - **Guardrails** — groups, versioned content rules, assignments, and scrubbed
   denial audit;
-- **Communication** — versioned communication presets and bindings;
-- **Approvals** — pending, decided, and archived human-in-the-loop actions.
+- **Communication styles** — versioned communication presets and bindings;
+- **Approval history** — pending, decided, and archived human-in-the-loop actions.
   Use **Archive** to dismiss a stale or expired request and remove it from the
   pending badge. The **Archived** tab retains the original request, decision,
   result, archive time, and operator. Archiving does not grant permission,

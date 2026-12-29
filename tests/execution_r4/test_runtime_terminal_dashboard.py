@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 import pytest
+from dashboard_navigation import open_advanced
 from nexus_connector_core import RuntimeEvent
 from test_runtime_operations_dashboard import ready_runtime
 from test_local_realization import local_setup
@@ -43,7 +44,7 @@ def test_terminal_scrollback_live_resume_history_and_maximize(ready_runtime, req
     page, trace = request.getfixturevalue('local_browser')
     page_errors = []
     page.on('pageerror', lambda error: page_errors.append(str(error)))
-    page.get_by_role('button', name='Agents', exact=True).click()
+    open_advanced(page, 'Agent administration')
     page.get_by_role('button', name='Runtime administration for subject', exact=True).click()
     page.get_by_role('button', name=f'Inspect session {sid}', exact=True).click()
     tail = page.get_by_role('region', name='Session live tail', exact=True)

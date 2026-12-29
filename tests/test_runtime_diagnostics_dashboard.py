@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 import pytest
+from dashboard_navigation import open_advanced
 
 from test_pr34_remediation import runtime as runtime_fixture, open_rest, tool
 from test_runtime_input_dashboard import dashboard as dashboard_fixture, dashboard_build as build_fixture
@@ -17,7 +18,7 @@ pytestmark = pytest.mark.skipif(os.environ.get("OKTO_NEXUS_UI_CAMPAIGN") != "1",
 
 
 def open_view(page):
-    page.get_by_role("button", name="Runtimes", exact=True).click()
+    open_advanced(page, "Runtime administration")
 
 
 @pytest.mark.parametrize("version,disabled,expected", [("99.0.0", (), "Unavailable"), ("0.156.1", ("managed_work",), "Available")])
