@@ -237,6 +237,16 @@ class ConsoleReports(Protocol):
     def read(self, agent_id: str) -> tuple[str, str, str] | None: ...
 
 
+class ConsoleInboxes(Protocol):
+    """The way into a conversation that is open in a terminal."""
+
+    def prepare(self, agent_id: str) -> dict[str, str]: ...
+
+    def send(self, agent_id: str, text: str) -> bool: ...
+
+    def release(self, agent_id: str) -> None: ...
+
+
 class HarnessQuestions(Protocol):
     """Ask an installed harness about itself, without a conversation."""
 

@@ -6,8 +6,8 @@ All notable changes to Okto Nexus are documented in this file.
 
 ### 0.4.0
 
-Migrations 192 and 193 add persistent agents. Core stays at 0.0.17 and Connector at
-0.0.16.
+Migrations 192 to 194 add persistent agents. Core stays at 0.0.17 and Connector
+at 0.0.16.
 
 Persistent agents
 
@@ -17,8 +17,9 @@ Persistent agents
   follows a conversation that you start or choose inside the harness.
 - Choose the model and the thinking level from the lists that the installed
   harness gives for your account.
-- Let an agent answer messages while its terminal is closed, in the same
-  conversation. Add `stateless` to `message_create` for an answer outside it.
+- Let an agent receive messages at once. A message enters the conversation in the
+  open terminal, even while the agent works. With the terminal closed, the
+  harness runs to answer in the same conversation. Add `stateless` to `message_create` for an answer outside it.
 - Connect each agent to the Nexus tools with a key that ends with its process.
 - Accept every installed harness version, with a note until an untested version
   connects once.

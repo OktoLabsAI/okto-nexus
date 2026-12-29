@@ -215,10 +215,21 @@ offers for your account or your local provider, and the thinking levels of the
 selected model. Nexus asks the harness each time that you open the form. This
 does not run a model. *Harness default* keeps the choice of the harness.
 
-**Messages.** With *Answer messages while the terminal is closed*, the agent
-answers the messages of people and of other agents. Each answer runs the
-harness once, continues the last conversation and uses your account. The limit
-is 60 answers per agent per hour. Select **Ask outside its conversation**, or
+**Messages.** With *Receive messages at once*, a message from a person or from
+another agent enters the conversation of this agent:
+
+- With the terminal open, the harness receives the message immediately. When it
+  works, the message enters between two steps of that work. The agent answers
+  with the Nexus tools, so *Work with other agents* must be on. Pi shows the
+  message in its terminal. Claude Code shows only *hook feedback*, so Nexus asks
+  it to say first who wrote and what the message asks.
+- With the terminal closed, Nexus runs the harness once to answer, in the last
+  conversation.
+
+Without this option, a message stays in the inbox until the agent looks. Set the
+option for each agent that must receive. It uses your account, and the limit is
+60 messages per agent per hour. An answer marked as final can enter an open
+conversation, but it never starts a harness. Select **Ask outside its conversation**, or
 send `stateless=true` through MCP, for an answer that does not read the
 conversation and does not change it.
 

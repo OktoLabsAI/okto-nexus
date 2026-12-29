@@ -158,7 +158,7 @@ function Silent({agent, allowed, onChanged}: {agent: ConsoleAgent; allowed: bool
       .then(onChanged).catch(reason => setError((reason as Error).message)).finally(() => setBusy(false));
   };
   return <div className="flex flex-wrap items-center gap-3 text-sm">
-    <p className="mr-auto text-surface-500">{agent.name} works only in its terminal now. Each answer here runs {agent.harness_label} and uses your account.</p>
+    <p className="mr-auto text-surface-500">{agent.name} does not receive messages at once. If you allow it, each message enters its conversation and uses your account.</p>
     {error && <p role="alert" className="text-red-700 dark:text-red-300">{error}</p>}
-    <button className="btn btn-primary" disabled={busy || !allowed} onClick={allow}>Let it answer here</button></div>;
+    <button className="btn btn-primary" disabled={busy || !allowed} onClick={allow}>Allow messages</button></div>;
 }

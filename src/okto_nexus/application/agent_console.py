@@ -33,6 +33,7 @@ from .agent_console_keys import ConsoleKeys
 from .ports import (
     AgentConsoleRepository,
     Clock,
+    ConsoleInboxes,
     ConsoleReports,
     ConsoleTerminals,
     HarnessLocator,
@@ -56,7 +57,7 @@ class ConsoleLaunch:
 class AgentConsoleService:
     def __init__(self, *, factory, repository: AgentConsoleRepository, agents, workspaces,
                  harnesses: HarnessLocator, terminals: ConsoleTerminals, reports: ConsoleReports,
-                 questions: HarnessQuestions, keys: ConsoleKeys, mcp_url: str | None, clock: Clock) -> None:
+                 inboxes: ConsoleInboxes, questions: HarnessQuestions, keys: ConsoleKeys, mcp_url: str | None, clock: Clock) -> None:
         self._factory = factory
         self._repository = repository
         self._agents = agents
@@ -64,6 +65,7 @@ class AgentConsoleService:
         self._harnesses = harnesses
         self._terminals = terminals
         self._reports = reports
+        self._inboxes = inboxes
         self._questions = questions
         self._keys = keys
         self._mcp_url = mcp_url
@@ -71,6 +73,8 @@ class AgentConsoleService:
         self._free = lambda: None
         self._opening: dict[str, asyncio.Lock] = {}
         self._turns: dict[str, asyncio.Task] = {}
+        # Open terminals that can receive a message. Other threads read it.
+        self._live: frozenset[str] = frozenset()
         self._versions: dict[str, str | None] = {}
         self._lookup: asyncio.Task | None = None
         self._checks: set[asyncio.Task] = set()
@@ -260,6 +264,8 @@ class AgentConsoleService:
         key = self._keys.issue(profile.agent_id) if tools else None
         if key is not None:
             environment |= {"OKTO_CONSOLE_URL": self._mcp_url, "OKTO_CONSOLE_KEY": key}
+            if not turn:
+                environment |= self._inboxes.prepare(profile.agent_id)
         return ConsoleLaunch(profile.agent_id, native, (executable, *arguments), folder, profile.harness,
                              environment, key)
 
@@ -281,18 +287,24 @@ class AgentConsoleService:
             launch = await asyncio.to_thread(self._prepare, agent_id, conversation)
 
             def ended():
+                self._live -= {agent_id}
+                self._inboxes.release(agent_id)
                 self._keys.revoke(launch.key)
                 self._free()
 
             try:
                 if running is not None:
                     await self._terminals.close(agent_id)
+                if launch.key is not None:
+                    self._live |= {agent_id}
                 await self._terminals.start(agent_id, launch.native_session_id, command=launch.command,
                                             directory=launch.directory, columns=columns, rows=rows,
                                             environment=launch.environment, on_end=ended)
             except BaseException:
+                self._live -= {agent_id}
                 self._keys.revoke(launch.key)
                 raise
+            self._free()  # Messages that waited can enter this conversation.
             check = asyncio.create_task(self._confirm_terminal(launch), name="agent-console-check")
             self._checks.add(check)
             check.add_done_callback(self._checks.discard)
@@ -305,6 +317,16 @@ class AgentConsoleService:
             await asyncio.wait({turn})
         async with self._opening.setdefault(agent_id, asyncio.Lock()):
             return await self._terminals.close(agent_id) or turn is not None
+
+    # -- messages into an open terminal ----------------------------------
+
+    def live(self) -> frozenset[str]:
+        return self._live
+
+    async def deliver(self, agent_id: str, text: str) -> bool:
+        """``False`` when the harness cannot receive now, for example while it starts."""
+        async with self._opening.setdefault(agent_id, asyncio.Lock()):
+            return agent_id in self._live and await asyncio.to_thread(self._inboxes.send, agent_id, text)
 
     # -- answers without a terminal --------------------------------------
 

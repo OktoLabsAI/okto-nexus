@@ -1,4 +1,7 @@
-"""Persistent agents answer the messages they receive while no terminal is open."""
+"""Give each message to its persistent agent at once.
+
+An open terminal receives it inside the conversation. Without a terminal the
+harness runs, answers and ends."""
 
 from __future__ import annotations
 
@@ -10,6 +13,7 @@ from ..domain.agent_console import (
     TURN_WINDOW_SECONDS,
     ConsoleTurn,
     fit_answer,
+    live_prompt,
     turn_answer,
     turn_prompt,
 )
@@ -22,12 +26,15 @@ from .ports import AgentConsoleRepository, Clock, HarnessTurns
 MAX_PARALLEL = 4
 # Turns become free by wake. The interval only covers a pause that ended.
 _IDLE_SECONDS = 60.0
+# A harness that just received a message needs a moment before the next one.
+_RETRY_SECONDS = 1.0
 _LOG = logging.getLogger(__name__)
 
 
 class AgentConsoleAnswers:
-    """One owner in the Server process. Every answer is a final message, so two
-    agents cannot start each other again without a new request."""
+    """One owner in the Server process. An answer is a final message: it can enter
+    an open conversation, but it never starts a harness. The hourly limit also
+    stops two open agents that keep writing to each other."""
 
     def __init__(self, *, factory, repository: AgentConsoleRepository, console: AgentConsoleService,
                  turns: HarnessTurns, messages, inbox, agents, clock: Clock, config) -> None:
@@ -47,11 +54,13 @@ class AgentConsoleAnswers:
 
     # -- called by the message service, inside and after its transaction --
 
-    def enqueue(self, uow, *, message, recipient_id, stateless) -> bool:
+    def enqueue(self, uow, *, message, recipient_id, stateless, final=False) -> bool:
         if message.from_agent_id == recipient_id or is_server_notice(message.message_id, message.body):
             return False
+        if final and recipient_id not in self._console.live():
+            return False
         return self._repository.enqueue_turn(uow, agent_id=recipient_id, message_id=message.message_id,
-                                             stateless=stateless, now=self._clock.now_iso())
+                                             stateless=stateless, final=final, now=self._clock.now_iso())
 
     def wake(self) -> None:
         """Safe from any thread."""
@@ -83,10 +92,18 @@ class AgentConsoleAnswers:
                 await self._start_waiting()
             except Exception:
                 _LOG.exception("Waiting messages could not be started.")
-            try:
-                await asyncio.wait_for(self._changed.wait(), _IDLE_SECONDS)
-            except TimeoutError:
-                pass
+            retry = True
+            while retry:
+                try:
+                    retry = await self._deliver_waiting()
+                except Exception:
+                    retry = False
+                    _LOG.exception("A message could not enter an open terminal.")
+                try:
+                    await asyncio.wait_for(self._changed.wait(), _RETRY_SECONDS if retry else _IDLE_SECONDS)
+                    break
+                except TimeoutError:
+                    pass
 
     def _interrupted(self) -> list[ConsoleTurn]:
         with self._factory.unit_of_work(write=False) as uow:
@@ -106,6 +123,34 @@ class AgentConsoleAnswers:
         with self._factory.unit_of_work() as uow:
             return self._repository.claim_turns(uow, busy=busy, terminals=terminals, limit=limit, now=now,
                 since=iso_plus(now, -TURN_WINDOW_SECONDS), per_agent=MAX_TURNS_PER_WINDOW)
+
+    # -- into an open terminal -------------------------------------------
+
+    async def _deliver_waiting(self) -> bool:
+        """``True`` while a message waits for a harness that cannot take it yet."""
+        agents = self._console.live()
+        if not agents:
+            return False
+
+        def read():
+            with self._factory.unit_of_work(write=False) as uow:
+                return self._repository.live_turns(uow, agents=agents, per_agent=MAX_TURNS_PER_WINDOW,
+                                                   since=iso_plus(self._clock.now_iso(), -TURN_WINDOW_SECONDS))
+
+        return bool(await asyncio.gather(*(self._deliver(turn) for turn in await asyncio.to_thread(read))))
+
+    async def _deliver(self, turn: ConsoleTurn) -> None:
+        sender = await asyncio.to_thread(self._name, turn.sender_id)
+        if await self._console.deliver(turn.agent_id, live_prompt(turn, sender=sender)):
+            await asyncio.to_thread(self._delivered, turn)
+
+    def _delivered(self, turn: ConsoleTurn) -> None:
+        with self._factory.unit_of_work() as uow:
+            self._repository.delivered(uow, turn.turn_id, self._clock.now_iso())
+        try:
+            self._inbox.ack(agent_id=turn.agent_id, message_ids=[turn.message_id])
+        except OktoNexusError as error:
+            _LOG.warning("A delivered message stays unread: %s", error.message)
 
     # -- one answer ------------------------------------------------------
 

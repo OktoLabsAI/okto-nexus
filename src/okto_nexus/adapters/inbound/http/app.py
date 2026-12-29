@@ -941,6 +941,7 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     from ....application.agent_console_keys import ConsoleKeys
     from ...outbound.console.conversations import ReportedConversations
     from ...outbound.console.harnesses import InstalledHarnesses
+    from ...outbound.console.inboxes import PosixConsoleInboxes
     from ...outbound.console.questions import PosixHarnessQuestions
     from ...outbound.console.terminals import PosixTerminals
     from ...outbound.sqlite.agent_console import SqliteAgentConsoleRepository
@@ -948,8 +949,9 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     app.state.agent_console = AgentConsoleService(factory=deps.connection_factory,
         repository=SqliteAgentConsoleRepository(), agents=deps.repos.agents, workspaces=deps.repos.workspaces,
         harnesses=InstalledHarnesses(), terminals=PosixTerminals(),
-        reports=ReportedConversations(deps.config.home_dir / "consoles"), questions=PosixHarnessQuestions(), keys=app.state.console_keys,
-        mcp_url=local_mcp_url(bind_host, bind_port), clock=deps.clock)
+        reports=ReportedConversations(deps.config.home_dir / "consoles"),
+        inboxes=PosixConsoleInboxes(deps.config.home_dir / "consoles"), questions=PosixHarnessQuestions(),
+        keys=app.state.console_keys, mcp_url=local_mcp_url(bind_host, bind_port), clock=deps.clock)
     from ....application.agent_console_answers import AgentConsoleAnswers
     from ...outbound.console.turns import PosixHarnessTurns
     from ..mcp.tools.inbox import build_service as build_inbox

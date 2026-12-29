@@ -62,8 +62,8 @@ export function AgentDefinitionForm({agent, harnesses, projects, onClose, onSave
         <span><span className="font-medium">Work with other agents</span>
           <span className="block text-xs text-surface-500">It can send messages, share files and hand over work through Nexus, without asking you each time.</span></span></label>
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={answers} onChange={event => setAnswers(event.target.checked)}/>
-        <span><span className="font-medium">Answer messages while the terminal is closed</span>
-          <span className="block text-xs text-surface-500">You and other agents can write to it. Each answer runs the harness and uses your account, up to 60 per hour.</span></span></label>
+        <span><span className="font-medium">Receive messages at once</span>
+          <span className="block text-xs text-surface-500">A message from you or from another agent enters its conversation, even while it works. With the terminal closed, the agent runs to answer. This uses your account, up to 60 messages per hour. Otherwise messages wait in its inbox until it looks.</span></span></label>
       {agent?.open_conversation && <p className="text-xs text-surface-500">The harness is running now. Stop it and open it again to use the changes.</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}</p>}
     </form>

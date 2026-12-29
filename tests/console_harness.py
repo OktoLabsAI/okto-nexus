@@ -5,7 +5,7 @@ resume an unknown conversation and answers one request with ``--print``.
 """
 
 HARNESS = r'''#!{python}
-import json, os, pathlib, signal, sys, time
+import json, os, pathlib, signal, subprocess, sys, threading, time
 args = sys.argv[1:]
 if args == ["--version"]:
     print(os.environ.get("DEMO_VERSION", "2.1.358") + " (Claude Code)"); sys.exit(0)
@@ -50,6 +50,14 @@ print("READY " + json.dumps(dict(args=args, tty=os.isatty(0), folder=os.getcwd()
       key=os.environ.get("OKTO_CONSOLE_KEY"), url=os.environ.get("OKTO_CONSOLE_URL"),
       foreground=os.tcgetpgrp(0) == os.getpgrp())), flush=True)
 size()
+def receive():  # Claude Code runs the background hook again after each message.
+    settings = json.loads(args[args.index("--settings") + 1]) if "--settings" in args else {}
+    commands = [hook["command"] for group in settings.get("hooks", {}).get("Stop", []) for hook in group["hooks"]]
+    while commands:
+        done = subprocess.run(["/bin/sh", "-c", commands[0]], capture_output=True, text=True)
+        if done.returncode != 2: break
+        print("WOKEN " + json.dumps(done.stderr), flush=True)
+threading.Thread(target=receive, daemon=True).start()
 for line in sys.stdin:
     history.parent.mkdir(parents=True, exist_ok=True)
     with history.open("a") as stream: stream.write(line)

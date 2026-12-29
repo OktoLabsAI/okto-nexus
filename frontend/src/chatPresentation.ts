@@ -17,8 +17,9 @@ export function chatStatus(contact: Contact, messages: Pick<MessageRow, 'from_ag
   const own = contact.console, last = messages[messages.length - 1];
   if (own) {
     if (own.answering) return `${contact.name} is working…`;
-    if (!own.waiting_messages) return null;
-    if (own.open_conversation) return `The answer starts when you close the terminal of ${contact.name}.`;
+    if (!own.waiting_messages) return own.open_conversation && last?.from_agent_id === 'operator' ? `${contact.name} received this in its terminal.` : null;
+    if (own.open_conversation && !own.answers_paused) return own.nexus_tools ? `Waiting for the terminal of ${contact.name}…`
+      : `The answer starts when you close the terminal of ${contact.name}.`;
     return own.answers_paused ? 'The hourly limit was reached. The answer starts later.' : 'Waiting…';
   }
   if (last?.from_agent_id !== 'operator') return null;

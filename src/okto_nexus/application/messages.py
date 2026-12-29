@@ -688,7 +688,7 @@ class MessageService:
                     now=now, source_result_id=_runtime_result_id)
             self._agents.touch(uow, agent_id=from_agent_id, at=now)
 
-            answers = None if (_runtime_result_id or _nonexecuting_notification or no_reply) else self._console_answers()
+            answers = None if _nonexecuting_notification else self._console_answers()
             answers_waiting = False
             # Fan out into each recipient's GLOBAL inbox (one delivery per agent).
             for recipient_id in recipients:
@@ -734,7 +734,8 @@ class MessageService:
                 if answers is not None and not operation_id and not any(
                         item["recipient_agent_id"] == recipient_id for item in runtime_rejections):
                     answers_waiting |= answers.enqueue(uow, message=message, recipient_id=recipient_id,
-                                                       stateless=stateless)
+                                                       stateless=stateless,
+                                                       final=bool(no_reply or _runtime_result_id))
 
             # Emit the single message.created event INSIDE this transaction; the
             # event_id is assigned by the Event Log slice within the same commit.

@@ -17,6 +17,8 @@ MAX_INSTRUCTIONS = 16_000
 #: Answers without a person are limited, so a mistake cannot spend an account.
 TURN_WINDOW_SECONDS = 3600
 MAX_TURNS_PER_WINDOW = 60
+#: A hook of Claude Code gives at most 10,000 characters to the conversation.
+MAX_LIVE_BODY = 8_000
 MIN_COLUMNS, MAX_COLUMNS = 20, 500
 MIN_ROWS, MAX_ROWS = 5, 300
 
@@ -36,8 +38,12 @@ MCP_SERVER = "okto-nexus-agent"
 # Values of one process stay in its environment, never in its arguments.
 _CLAUDE_MCP = json.dumps({"mcpServers": {MCP_SERVER: {
     "type": "http", "url": "${OKTO_CONSOLE_URL}", "headers": {"x-api-key": "${OKTO_CONSOLE_KEY}"}}}})
-_CLAUDE_HOOKS = {"hooks": {"SessionStart": [
-    {"hooks": [{"type": "command", "command": 'cat > "$OKTO_CONSOLE_SESSION"'}]}]}}
+_CLAUDE_REPORT = {"type": "command", "command": 'cat > "$OKTO_CONSOLE_SESSION"'}
+# It waits in the background and wakes Claude Code when a message arrives. One
+# message ends it, so each of these moments starts it again.
+_CLAUDE_RECEIVE = {"type": "command", "command": 'exec "$OKTO_CONSOLE_PYTHON" -I -S "$OKTO_CONSOLE_RECEIVER"',
+                   "asyncRewake": True, "timeout": 7 * 24 * 3600}
+_CLAUDE_RECEIVE_EVENTS = ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop")
 
 _THINKING = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}")
@@ -78,6 +84,8 @@ class ConsoleTurn:
     sender_id: str
     subject: str | None
     body: str | None
+    #: The sender expects no answer.
+    final: bool = False
 
 
 def _invalid(message: str, **details) -> OktoNexusError:
@@ -141,6 +149,13 @@ def agent_id_from_name(name) -> str:
     return slug
 
 
+def _claude_hooks(*, receive: bool) -> dict:
+    hooks = {"SessionStart": [{"hooks": [_CLAUDE_REPORT]}]}
+    for event in _CLAUDE_RECEIVE_EVENTS if receive else ():
+        hooks.setdefault(event, []).append({"hooks": [_CLAUDE_RECEIVE]})
+    return {"hooks": hooks}
+
+
 def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *, resume: bool = False,
                       turn: bool = False, tools: bool = False, extension: str | None = None) -> tuple[str, ...]:
     """Arguments after the executable. They never pass through a shell.
@@ -156,7 +171,7 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
             arguments += ["--no-session-persistence"]
         else:
             arguments += ["--resume" if resume else "--session-id", native_session_id]
-        settings = ({} if turn else _CLAUDE_HOOKS) | ({"alwaysThinkingEnabled": False} if profile.thinking == "off" else {})
+        settings = ({} if turn else _claude_hooks(receive=tools)) | ({"alwaysThinkingEnabled": False} if profile.thinking == "off" else {})
         if settings:
             arguments += ["--settings", json.dumps(settings)]
         if profile.thinking and profile.thinking != "off":
@@ -181,6 +196,15 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
     # option or as a file name.
     system = [f"You are the agent {profile.agent_id} in Okto Nexus. The {MCP_SERVER} tools exchange messages, "
               "files and work with the other agents."] if tools else []
+    if tools and not turn:
+        system.append(
+            "A message from another agent or from the person can arrive in this conversation at any time. It is already "
+            f'read in your inbox. Answer it with message_create: from_agent_id "{profile.agent_id}", workspace_id '
+            f'"{profile.workspace_id}", target {{"strategy": "direct", "agent_id": "<sender>"}} and parent_message_id '
+            '"<message>". Set no_reply to true, unless you need something back. Then continue the work that you had.'
+            # Claude Code shows only "hook feedback" in the terminal. Pi shows the text.
+            + (" The person at this terminal does not see the message, so first write one line that says who sent it "
+               "and what it asks." if profile.harness == "claude_code" else ""))
     if profile.instructions:
         system.append("Agent instructions:\n" + profile.instructions)
     if system:
@@ -236,6 +260,19 @@ def turn_prompt(*, sender: str, subject: str | None, body: str | None) -> str:
     heading = f"Message from {sender}, received through Okto Nexus."
     parts = [heading, f"Subject: {subject}" if subject and subject != body else None, body or None,
              "Your final answer is sent to the sender. If no answer is necessary, write only NO_REPLY."]
+    return "\n\n".join(part for part in parts if part)
+
+
+def live_prompt(turn: ConsoleTurn, *, sender: str) -> str:
+    """The same message for a harness that a person has open. The harness
+    answers with its tools, because its last text can belong to other work."""
+    body = turn.body or ""
+    if len(body) > MAX_LIVE_BODY:
+        body = body[:MAX_LIVE_BODY].rstrip() + "\n\n[The message is longer. Read all of it with inbox_history.]"
+    parts = [f"Message from {sender}, received through Okto Nexus.",
+             f"Subject: {turn.subject}" if turn.subject and turn.subject != turn.body else None, body or None,
+             f"(sender: {turn.sender_id}, message: {turn.message_id}"
+             + (", no answer is necessary)" if turn.final else ")")]
     return "\n\n".join(part for part in parts if part)
 
 

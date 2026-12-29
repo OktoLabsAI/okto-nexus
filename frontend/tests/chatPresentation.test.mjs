@@ -21,6 +21,9 @@ test('one line says what happens with the last message', () => {
   assert.equal(say({}), null);
   assert.equal(say({answering: true, waiting_messages: 1}), 'Reviewer is working…');
   assert.match(say({waiting_messages: 1, open_conversation: 'x'}), /close the terminal/);
+  assert.match(say({waiting_messages: 1, open_conversation: 'x', nexus_tools: true}), /Waiting for the terminal/);
+  const asked = chat.chatStatus({id: 'reviewer', name: 'Reviewer', console: own({open_conversation: 'x', nexus_tools: true})}, [{from_agent_id: 'operator', deliveries: []}]);
+  assert.equal(asked, 'Reviewer received this in its terminal.');
   assert.match(say({waiting_messages: 1, answers_paused: true}), /hourly limit/);
   assert.equal(say({waiting_messages: 1}), 'Waiting…');
   const outside = (from, status) => chat.chatStatus({id: 'laptop', name: 'Laptop', console: null}, [{from_agent_id: from, deliveries: [{recipient_agent_id: 'laptop', status}]}]);

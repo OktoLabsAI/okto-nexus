@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import fcntl
+import json
 import os
+import re
 import sys
 import time
 
@@ -19,8 +22,10 @@ from okto_nexus.bootstrap.dependencies import bootstrap
 from okto_nexus.domain import agent_console
 from okto_nexus.domain.agent_console import (
     ConsoleProfile,
+    ConsoleTurn,
     fit_answer,
     harness_arguments,
+    live_prompt,
     turn_answer,
 )
 from okto_nexus.errors import OktoNexusError
@@ -37,7 +42,7 @@ class World:
         self.messages = build_service(self.deps, register_approval_executor=False)
 
     def client(self):
-        return TestClient(build_app(self.deps), base_url="http://127.0.0.1:8202", client=("127.0.0.1", 50000))
+        return TestClient(build_app(self.deps, bind_port=8202), base_url="http://127.0.0.1:8202", client=("127.0.0.1", 50000))
 
     def agent(self, client, name, **changes):
         body = {"name": name, "harness": "claude_code", "project_root": str(self.project), "answers_messages": True}
@@ -232,3 +237,155 @@ def test_turn_arguments_and_answers():
     long = fit_answer("ação " * 100, 200)
     assert len(long.encode()) <= 200 and long.endswith("conversation.]")
     assert fit_answer("short", 200) == "short"
+
+
+# -- a message enters the open terminal ---------------------------------
+
+
+def unread(world, agent_id):
+    with world.deps.connection_factory.unit_of_work(write=False) as uow:
+        return uow.connection.execute("SELECT COUNT(*) FROM message_deliveries WHERE recipient_agent_id = ? "
+                                      "AND status = 'unread'", (agent_id,)).fetchone()[0]
+
+
+def opened(world, client, name="Reviewer", **changes):
+    agent = world.agent(client, name, **changes)
+    client.post("/api/v1/agents", json={"agent_id": "asker"})
+    assert client.post(f"/api/v1/consoles/{agent}/open", json={}).status_code == 200
+    return agent
+
+
+def received(client, agent, count):
+    """What the harness got from its hook, as its terminal shows it."""
+    text = ""
+    with client.websocket_connect(f"ws://127.0.0.1:8202/api/v1/consoles/{agent}/stream",
+                                  headers={"origin": "http://127.0.0.1:8202"}) as ws:
+        while len(found := re.findall(r"WOKEN (\".*?\")\r?\n", text)) < count:
+            message = ws.receive()
+            text += (message.get("bytes") or b"").decode(errors="replace")
+    return [json.loads(item) for item in found]
+
+
+def test_a_message_enters_the_open_conversation_at_once(world):
+    with world.client() as client:
+        agent = opened(world, client)
+        first = world.send("asker", agent, "Is the build green?")
+        world.send("asker", agent, "And the tests?", no_reply=True)
+        one, two = received(client, agent, 2)
+        assert one == ("Message from asker, received through Okto Nexus.\n\nIs the build green?\n\n"
+                       f"(sender: asker, message: {first})")
+        assert "And the tests?" in two and two.endswith("no answer is necessary)")
+        world.wait(lambda: world.turns() == ["answered", "answered"] and unread(world, agent) == 0)
+        assert world.answers("asker") == []  # The agent answers with its tools.
+        assert item(client, agent)["open_conversation"] is not None
+
+
+def test_the_answer_of_another_agent_enters_the_open_conversation(world):
+    with world.client() as client:
+        agent = opened(world, client)
+        world.agent(client, "Helper")
+        asked = world.send(agent, "helper", "Which port is free?")
+        assert "Answer 1 to: Which port is free?" in received(client, agent, 1)[0]
+        assert world.answers(agent)[0][1] == asked
+
+
+def test_a_final_message_never_starts_a_harness(world):
+    with world.client() as client:
+        agent = world.agent(client, "Reviewer")
+        client.post("/api/v1/agents", json={"agent_id": "asker"})
+        world.send("asker", agent, "Only for your information.", no_reply=True)
+        assert world.turns() == [] and unread(world, agent) == 1
+        # It was queued for a terminal that ended before the harness took it.
+        assert client.post(f"/api/v1/consoles/{agent}/open", json={}).status_code == 200
+        world.deps.console_answers._console.deliver = lambda *_: _false()
+        world.send("asker", agent, "Too late.", no_reply=True)
+        assert world.turns() == ["waiting"]
+        client.post(f"/api/v1/consoles/{agent}/end")
+        world.wait(lambda: world.turns() == ["skipped"])
+        assert unread(world, agent) == 2 and world.answers("asker") == []
+
+
+async def _false():
+    return False
+
+
+def test_without_the_option_a_message_stays_in_the_inbox(world):
+    with world.client() as client:
+        agent = opened(world, client, answers_messages=False)
+        world.send("asker", agent, "Look at this when you can.")
+        time.sleep(1.5)
+        assert world.turns() == [] and unread(world, agent) == 1
+
+
+def test_without_nexus_tools_the_answer_starts_after_the_terminal(world):
+    with world.client() as client:
+        agent = opened(world, client, nexus_tools=False)
+        world.send("asker", agent, "Hello?")
+        time.sleep(1.5)
+        assert world.turns() == ["waiting"]
+        client.post(f"/api/v1/consoles/{agent}/end")
+        world.wait(lambda: world.turns() == ["answered"])
+        assert "to: Hello?" in world.answers("asker")[0][0]
+
+
+def test_the_hourly_limit_also_covers_open_terminals(world, monkeypatch):
+    monkeypatch.setattr("okto_nexus.application.agent_console_answers.MAX_TURNS_PER_WINDOW", 1)
+    monkeypatch.setattr("okto_nexus.application.agent_console.MAX_TURNS_PER_WINDOW", 1)
+    with world.client() as client:
+        agent = opened(world, client)
+        for number in range(2):
+            world.send("asker", agent, f"Message {number}")
+        received(client, agent, 1)
+        time.sleep(1.5)
+        assert world.turns() == ["answered", "waiting"] and item(client, agent)["answers_paused"] is True
+
+
+def test_nothing_waits_for_messages_after_the_terminal_ends(world):
+    with world.client() as client:
+        agent = opened(world, client)
+        inboxes = world.deps.console_answers._console._inboxes
+        path = inboxes._file(agent)
+        lock = path.with_name(path.name + ".lock")
+        world.wait(lambda: lock.exists() and not _free(lock))
+        assert path.stat().st_mode & 0o777 == 0o600
+        client.post(f"/api/v1/consoles/{agent}/end")
+        world.wait(lambda: _free(lock))
+        assert inboxes.send(agent, "Nobody is here.") is False
+
+
+def _free(path):
+    with path.open("w") as stream:
+        try:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+    return True
+
+
+def test_a_long_message_fits_what_a_harness_accepts():
+    turn = ConsoleTurn(1, "reviewer", False, "msg_1", "w", "asker", "Report", "x" * 50_000)
+    text = live_prompt(turn, sender="Asker (asker)")
+    assert len(text) < 9_000 and "Subject: Report" in text and "inbox_history" in text
+
+
+def test_only_a_terminal_with_nexus_tools_waits_for_messages():
+    def settings(**extra):
+        arguments = harness_arguments(ConsoleProfile("a", "w", "claude_code"), "id", **extra)
+        return json.loads(arguments[arguments.index("--settings") + 1])["hooks"] if "--settings" in arguments else None
+
+    assert settings(turn=True, tools=True) is None
+    assert set(settings()) == {"SessionStart"}
+    live = settings(tools=True)
+    assert set(live) == {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"}
+    assert live["Stop"][0]["hooks"][0]["asyncRewake"] is True
+
+
+def test_the_harness_learns_how_a_message_arrives():
+    def system(harness, **extra):
+        arguments = harness_arguments(ConsoleProfile("reviewer", "work_1", harness), "id", tools=True, **extra)
+        return arguments[arguments.index("--append-system-prompt") + 1]
+
+    for harness in ("claude_code", "pi"):
+        assert 'from_agent_id "reviewer", workspace_id "work_1"' in system(harness)
+        assert "can arrive in this conversation" not in system(harness, turn=True)
+    assert "who sent it" in system("claude_code") and "who sent it" not in system("pi")
