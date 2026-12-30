@@ -813,6 +813,16 @@ class ArtifactService:
             {"artifact_id": artifact_id},
         )
 
+    def stored_file_for_operator(self, *, workspace_id: str, artifact_id: str) -> StoredArtifactPayload | None:
+        """The stored file itself, so that a long video goes to the page in parts
+        and never into memory. ``None`` when only :meth:`payload_for_operator`
+        can answer."""
+        artifact = self._find_operator_artifact(workspace_id=workspace_id, artifact_id=artifact_id)
+        if artifact is None or not artifact.storage_path:
+            return None
+        descriptor = self._artifact_store.describe(artifact.storage_path)
+        return descriptor if descriptor.local_path and os.path.isfile(descriptor.local_path) else None
+
     # ------------------------------------------------------------------ #
     # Helpers
     # ------------------------------------------------------------------ #

@@ -584,7 +584,8 @@ Three pages are enough for everyday use:
 - **Conversations** — one chat with each agent, and **All agents** to write to
   several at once;
 - **Files** — the files that you and your agents shared, with a preview and a
-  download.
+  download. Videos play there when your browser knows their format, usually MP4,
+  WebM and MOV.
 
 With three or more agents, **Home** is the first page. It shows what each agent
 does now and who asked for it, who exchanged messages in the last 24 hours, and

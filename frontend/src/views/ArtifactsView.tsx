@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import {
   AlertTriangle,
   CalendarDays,
@@ -32,7 +32,9 @@ import {
 import { Markdown } from "../components/Markdown";
 import { PageContainer } from "../components/PageContainer";
 import { ResizablePanel } from "../components/ResizablePanel";
+import { VideoPreview } from "../components/VideoPreview";
 import { useWorkspaceName } from "../components/WorkspaceNames";
+import { isVideo } from "../videoFiles";
 
 const inputCls =
   "rounded-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-accent-500/40";
@@ -103,7 +105,7 @@ function ArtifactIcon({
   if (isImageArtifact(item)) {
     return <FileImage {...iconProps} className={`text-violet-500 ${className}`} />;
   }
-  if (mediaType.startsWith("video/")) {
+  if (isVideo(item)) {
     return <FileVideo {...iconProps} className={`text-fuchsia-500 ${className}`} />;
   }
   if (mediaType.startsWith("audio/")) {
@@ -340,10 +342,12 @@ function ProducerFilter({
 function ContentPreview({
   artifact,
   blobUrl,
+  videoPosition,
   expanded = false,
 }: {
   artifact: ArtifactDetail;
   blobUrl: string | null;
+  videoPosition: MutableRefObject<number>;
   expanded?: boolean;
 }) {
   if (!artifact.available) {
@@ -365,6 +369,10 @@ function ContentPreview({
   }
   if (isPdfArtifact(artifact) && blobUrl) {
     return <iframe title={artifact.filename} src={blobUrl} className={`${expanded ? "h-full min-h-[70vh]" : "h-[55vh]"} w-full rounded-lg border border-surface-200 dark:border-surface-700`} />;
+  }
+  if (isVideo(artifact)) {
+    return <VideoPreview key={artifact.artifact_id} address={api.artifactAddress(artifact.workspace_id, artifact.artifact_id)}
+      name={artifact.name || artifact.filename} position={videoPosition} expanded={expanded} />;
   }
   if (artifact.content == null) {
     return (
@@ -754,11 +762,13 @@ function RichPreview({ artifact }: { artifact: ArtifactDetail }) {
 function ExpandedArtifactModal({
   artifact,
   blobUrl,
+  videoPosition,
   onClose,
   onDownload,
 }: {
   artifact: ArtifactDetail;
   blobUrl: string | null;
+  videoPosition: MutableRefObject<number>;
   onClose: () => void;
   onDownload: () => void;
 }) {
@@ -828,7 +838,7 @@ function ExpandedArtifactModal({
         </header>
         <div className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
           {imagePreview ? (
-            <ContentPreview artifact={artifact} blobUrl={blobUrl} expanded />
+            <ContentPreview artifact={artifact} blobUrl={blobUrl} videoPosition={videoPosition} expanded />
           ) : richCapable && mode === "rich" ? (
             <RichPreview artifact={artifact} />
           ) : artifact.content != null ? (
@@ -844,7 +854,7 @@ function ExpandedArtifactModal({
                 : artifact.content}
             </pre>
           ) : (
-            <ContentPreview artifact={artifact} blobUrl={blobUrl} expanded />
+            <ContentPreview artifact={artifact} blobUrl={blobUrl} videoPosition={videoPosition} expanded />
           )}
         </div>
       </div>
@@ -879,6 +889,7 @@ export function ArtifactsView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const videoPosition = useRef(0);
   const [expanded, setExpanded] = useState(false);
   const [viewMode, setViewMode] = useState<ArtifactViewMode>(() =>
     localStorage.getItem(VIEW_STORAGE_KEY) === "grid" ? "grid" : "list",
@@ -966,6 +977,7 @@ export function ArtifactsView({
       api
         .artifactDetail(project, artifactId)
         .then((detail) => {
+          videoPosition.current = 0;
           setSelected(detail);
           setExpanded(false);
           setError(null);
@@ -1233,7 +1245,8 @@ export function ArtifactsView({
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-surface-500">Preview</h4>
                 {selected.available && <button type="button" onClick={download} className="flex items-center gap-1 rounded-lg border border-surface-200 px-2 py-1 text-xs text-surface-700 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-200 dark:hover:bg-surface-800"><Download size={13} /> Download</button>}
               </div>
-              <ContentPreview artifact={selected} blobUrl={blobUrl} />
+              {/* The large view continues the video, so only one of the two plays. */}
+              {!(expanded && isVideo(selected)) && <ContentPreview artifact={selected} blobUrl={blobUrl} videoPosition={videoPosition} />}
             </div>
             <details className="rounded-lg border border-surface-200 px-3 py-2 text-xs dark:border-surface-700">
               <summary className="cursor-pointer text-surface-500">Technical details</summary>
@@ -1260,6 +1273,7 @@ export function ArtifactsView({
           key={selected.artifact_id}
           artifact={selected}
           blobUrl={blobUrl}
+          videoPosition={videoPosition}
           onClose={() => setExpanded(false)}
           onDownload={download}
         />

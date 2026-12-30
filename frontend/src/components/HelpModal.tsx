@@ -579,8 +579,9 @@ okto-nexus-connector proxy show`}</Code>
           Switch between the existing list and an Explorer-style grid whose
           file icons reflect common document, code, image, media, archive and
           spreadsheet types. Open a row or tile to preview text, Markdown,
-          HTML, JSON, images or PDFs and download the original payload. Use the
-          expand action in the right detail panel for a large modal preview.
+          HTML, JSON, images or PDFs, to play a video, and to download the
+          original payload. Use the expand action in the right detail panel for
+          a large modal preview. A video continues there from the same moment.
         </P>
         <H>Raw and Rich modes</H>
         <P>

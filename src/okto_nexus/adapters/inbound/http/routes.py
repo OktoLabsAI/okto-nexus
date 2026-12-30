@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 import anyio.to_thread
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ....application.artifacts import ArtifactService
@@ -2450,13 +2450,16 @@ def build_router() -> APIRouter:
         service = _artifact_service(request.app.state.deps)
 
         def _payload():
-            return service.payload_for_operator(
+            stored = service.stored_file_for_operator(workspace_id=workspace, artifact_id=artifact_id)
+            if stored is not None:
+                return stored.local_path, None, stored.media_type, stored.filename
+            return None, *service.payload_for_operator(
                 workspace_id=workspace, artifact_id=artifact_id
             )
 
         try:
             _require_operator()
-            payload, media_type, filename = await anyio.to_thread.run_sync(_payload)
+            path, payload, media_type, filename = await anyio.to_thread.run_sync(_payload)
         except OktoNexusError as exc:
             return _map_error(exc)
         encoded_filename = quote(filename, safe="")
@@ -2464,16 +2467,15 @@ def build_router() -> APIRouter:
             'text/html', 'application/xhtml+xml', 'image/svg+xml',
         }
         disposition = 'attachment' if active_document else 'inline'
-        return Response(
-            content=payload,
-            media_type=media_type,
-            headers={
-                "Content-Disposition": (f"{disposition}; filename*=UTF-8''{encoded_filename}"),
-                "Content-Security-Policy": "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'",
-                "X-Content-Type-Options": "nosniff",
-                "Cache-Control": "no-store",
-            },
-        )
+        headers = {
+            "Content-Disposition": (f"{disposition}; filename*=UTF-8''{encoded_filename}"),
+            "Content-Security-Policy": "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        }
+        if path is not None:  # It answers Range, which a video needs to start and to seek.
+            return FileResponse(path, media_type=media_type, headers=headers)
+        return Response(content=payload, media_type=media_type, headers=headers)
 
     @router.get("/artifacts/{artifact_id}")
     async def get_artifact_detail(
