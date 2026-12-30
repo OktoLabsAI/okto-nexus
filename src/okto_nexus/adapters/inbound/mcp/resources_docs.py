@@ -170,6 +170,8 @@ write everything that it needs. Several calls run at the same time. The response
 lists the called agents in ``stateless``, and agent_list shows ``stateless_calls``
 for the agents that accept calls. The send fails with CONFLICT when no recipient
 accepts them. Other recipients of the same message receive it in their inbox.
+An answer to a message that the agent sent (``parent_message_id``) never starts a
+new session: it goes to the conversation, or the inbox, of the agent that asked.
 
 # Durable creation and recovery (message_create and handoff_create)
 Optionally persist a unique ``client_request_id`` before transmission, then pass

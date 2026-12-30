@@ -266,7 +266,9 @@ the same time.
 An agent asks for this with `stateless=true` in `message_create`, or in
 `handoff_create` when the work needs a record. In a handoff, the answer becomes
 the result. Without the option, the sender learns at once that it must send a
-normal message.
+normal message. An answer to a message that this agent sent never starts a new
+session: it goes to the conversation that asked, at once with *Receive messages at
+once*, and through the inbox without it.
 You can do the same in **Conversations** with *Ask outside its conversation*.
 
 **Work.** In **Conversations**, *Follow as work* records what you ask as a

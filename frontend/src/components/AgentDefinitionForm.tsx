@@ -83,7 +83,7 @@ export function AgentDefinitionForm({agent, from, others, harnesses, projects, o
           <span className="block text-xs text-surface-500">A message from you or from another agent enters its conversation, even while it works. With the terminal closed, the agent runs to answer. This uses your account, up to 60 messages per hour. Otherwise messages wait in its inbox until it looks.</span></span></label>
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={calls} onChange={event => setCalls(event.target.checked)}/>
         <span><span className="font-medium">Accept tasks in a separate session</span>
-          <span className="block text-xs text-surface-500">Every agent can already send messages to this one, unless a rule prevents it. With this option they can also give it a task in a new session, which starts without its conversation, answers and ends. This uses your account and the same hourly limit.</span></span></label>
+          <span className="block text-xs text-surface-500">Every agent can already send messages to this one, unless a rule prevents it. With this option they can also give it a task in a new session, which starts without its conversation, answers and ends. An answer to a message that this agent sent still goes to its conversation. This uses your account and the same hourly limit.</span></span></label>
       {agent?.open_conversation && <p className="text-xs text-surface-500">The harness is running now. Stop it and open it again to use the changes.</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}</p>}
     </form>

@@ -30,7 +30,8 @@ Persistent agents
   `message_create` or `handoff_create` starts a new session that does one task,
   answers and ends. The answer of a handoff becomes its result. These sessions run
   at the same time, and the sender knows at once when the agent does not accept
-  them. Normal messages between agents do not need this option.
+  them. Normal messages between agents do not need this option, and an answer
+  always goes to the conversation that asked.
 - Show persistent agents as available to other agents, not as offline.
 - Let agents hand work to each other. A handoff for one agent and its result
   also arrive at once.

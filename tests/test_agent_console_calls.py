@@ -98,6 +98,27 @@ def test_the_sender_learns_at_once_that_nobody_will_answer(world, callee):  # no
     world.wait(lambda: world.answers("operator"))
 
 
+@pytest.mark.parametrize("accepts", (True, False))
+def test_an_answer_goes_to_the_conversation_that_asked(world, callee, accepts):  # noqa: F811
+    """Separate sessions are for new tasks. One would not know what it asked."""
+    agent = opened(world, callee, name="Builder", accepts_calls=accepts)
+    asked = world.send(agent, "asker", "Which color?")
+    answer = dict(parent_message_id=asked, stateless=True)
+    sent = world.messages.create_message(project_root=str(world.project), from_agent_id="asker", body="Blue.",
+                                         target=direct(agent), **answer)
+    assert "stateless" not in sent and sent["recipients"] == [agent]
+    assert "Blue." in received(callee, agent, 1)[0]
+    # Without "Receive messages at once" the answer waits in the inbox of the agent.
+    asked = world.send("reviewer", "asker", "Which size?")
+    world.send("asker", "reviewer", "Large.", parent_message_id=asked, stateless=True)
+    assert unread(world, "reviewer") == 1 and world.turns() == ["answered"]
+    # A new task below an answer is a task, so it starts a session.
+    asked = world.send("asker", "reviewer", "Is it ready?")
+    told = world.send("reviewer", "asker", "Yes.", parent_message_id=asked)
+    world.send("asker", "reviewer", "Then check it.", parent_message_id=told, stateless=True)
+    world.wait(lambda: "Answer 0 to: Then check it." in [text for text, _ in world.answers("asker")])
+
+
 def test_a_group_receives_calls_only_where_they_are_accepted(world, callee):  # noqa: F811
     sent = world.messages.create_message(project_root=str(world.project), from_agent_id="asker", body="Status?",
         stateless=True, target={"strategy": "mixed", "rules": [direct("reviewer"), direct("operator")]})

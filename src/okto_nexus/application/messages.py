@@ -298,7 +298,8 @@ class MessageService:
 
         ``stateless=True`` starts a separate session of a persistent agent for
         this message: it answers and ends, and the saved conversation of the
-        agent does not change. It fails when no recipient accepts it.
+        agent does not change. It fails when no recipient accepts it. An answer
+        to a message of the recipient always goes to its conversation instead.
 
         ``_console_answer`` is INTERNAL: this process ran the agent itself, so
         no session credential exists to check. Every other gate stays active.
@@ -574,7 +575,11 @@ class MessageService:
             if stateless:
                 if answers is None:
                     raise OktoNexusError(ErrorCode.CONFLICT, "This Nexus cannot start sessions of agents.", {"stateless": True})
-                called = answers.callable(uow, sender_id=str(from_agent_id), recipient_ids=recipients)
+                # A new session would not know what its agent asked, so an answer goes to the conversation.
+                asker = self._asker(uow, parent_row, sender_id=str(from_agent_id))
+                others = [recipient for recipient in recipients if recipient != asker]
+                if others or asker is None:
+                    called = answers.callable(uow, sender_id=str(from_agent_id), recipient_ids=others)
 
             # Quantitative permission gates over the RESOLVED fan-out.
             max_recipients = perms.limit("max_recipients")
@@ -1089,6 +1094,14 @@ class MessageService:
                 "channel_id does not reference a channel in this workspace.",
                 {"channel_id": channel_id},
             )
+
+    def _asker(self, uow: UnitOfWork, parent: Message | None, *, sender_id: str) -> str | None:
+        """Who waits for this reply. A reply below an answer to the sender is a new request."""
+        if parent is None:
+            return None
+        before = parent.parent_message_id and self._messages.get(
+            uow, workspace_id=parent.workspace_id, message_id=parent.parent_message_id)
+        return None if before and before.from_agent_id == sender_id else parent.from_agent_id
 
     def _require_parent(
         self,
