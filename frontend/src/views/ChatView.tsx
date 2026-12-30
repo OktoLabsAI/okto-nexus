@@ -1,10 +1,10 @@
 import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode} from 'react';
-import {ArrowRight, ClipboardList, MessagesSquare, SendHorizontal, SquareTerminal, Users} from 'lucide-react';
+import {ArrowRight, ClipboardList, LoaderCircle, MessageCircleDashed, MessagesSquare, SendHorizontal, SquareTerminal, Users} from 'lucide-react';
 import {api, type AgentRow, type ConversationPeer, type MessageRow, type RuntimeFailure} from '../api';
 import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
 import {agentActivity, conversationLabel, isWorking} from '../agentConsolePresentation';
 import {identities, type AgentIdentity} from '../agentIdentity';
-import {askOptions, chatStatus, contactList, continues, messageContent, otherRecipients, workingLine, type Contact} from '../chatPresentation';
+import {askOptions, asksNow, chatStatus, contactList, continues, messageContent, otherRecipients, separateLine, separateSessions, workingLine, type Contact} from '../chatPresentation';
 import {AgentAvatar, HarnessTag} from '../components/AgentAvatar';
 import {CopyMessageButton} from '../components/CopyMessageButton';
 import {DeliveryFailure} from '../components/DeliveryFailure';
@@ -70,7 +70,7 @@ export function ChatView({selected, onSelect, liveTick, onOpenTerminal, onAgents
             <span className="block truncate text-xs text-surface-500">{item.lastAt ? conversationLabel(item.lastAt) : state.text}</span></span></button>;
       })}</nav>
     {everyone ? <Everyone contacts={contacts} who={who} liveTick={liveTick} onChanged={load} onFiles={onFiles}/>
-      : <Thread key={current.id} contact={current} who={who} allowed={!!consoles?.allowed} liveTick={liveTick} onChanged={load} onOpenTerminal={onOpenTerminal} onFiles={onFiles}/>}
+      : <Thread key={current.id} contact={current} contacts={contacts} who={who} allowed={!!consoles?.allowed} liveTick={liveTick} onChanged={load} onOpenTerminal={onOpenTerminal} onFiles={onFiles}/>}
   </div>;
 }
 
@@ -93,17 +93,24 @@ function useMessages(agentId: string, liveTick: number, onError: (message: strin
     const timer = window.setTimeout(() => void read(controller.signal), messages ? 200 : 0);
     return () => {window.clearTimeout(timer); controller.abort();};
   }, [read, liveTick]);
+  // A session outside the conversation starts and ends without a new message.
+  const asks = !!messages && asksNow(messages);
+  useEffect(() => {
+    if (!asks) return;
+    const controller = new AbortController(), timer = window.setInterval(() => void read(controller.signal), 2000);
+    return () => {window.clearInterval(timer); controller.abort();};
+  }, [asks, read]);
   return {messages, read, more: messages && total > messages.length ? () => setSize(value => value + PAGE * 2) : null};
 }
 
-function Log({messages, more, empty, children, contact, who, onFiles, onChanged}: {
-  messages: MessageRow[] | null; more: (() => void) | null; empty: string; children?: ReactNode; contact: Contact | null; who: Who; onFiles: (artifactId: string) => void; onChanged: () => void;
+function Log({messages, more, empty, children, contact, contacts, who, onFiles, onChanged}: {
+  messages: MessageRow[] | null; more: (() => void) | null; empty: string; children?: ReactNode; contact: Contact | null; contacts: Contact[]; who: Who; onFiles: (artifactId: string) => void; onChanged: () => void;
 }) {
   const {box, content, scrolled} = useFollowEnd(messages?.[messages.length - 1]?.message_id);
   return <div ref={box} onScroll={scrolled} className="min-h-0 flex-1 overflow-y-auto px-4 py-4" role="log" aria-label="Messages"><div ref={content} className="space-y-3">
     {more && <p className="text-center"><button className="btn btn-secondary" onClick={more}>Show earlier messages</button></p>}
     {messages?.length === 0 && <p className="pt-10 text-center text-sm text-surface-500">{empty}</p>}
-    {messages?.map((message, index) => <Message key={message.message_id} message={message} contact={contact} who={who} follows={continues(messages[index - 1], message)} onFiles={onFiles} onChanged={onChanged}/>)}
+    {messages?.map((message, index) => <Message key={message.message_id} message={message} messages={messages} contact={contact} contacts={contacts} who={who} follows={continues(messages[index - 1], message)} onFiles={onFiles} onChanged={onChanged}/>)}
     {children}
   </div></div>;
 }
@@ -150,8 +157,8 @@ function useSending() {
   return {busy, send, setError, lines};
 }
 
-function Thread({contact, who, allowed, liveTick, onChanged, onOpenTerminal, onFiles}: {
-  contact: Contact; who: Who; allowed: boolean; liveTick: number; onChanged: () => Promise<unknown>; onOpenTerminal: (agentId: string) => void; onFiles: (artifactId: string) => void;
+function Thread({contact, contacts, who, allowed, liveTick, onChanged, onOpenTerminal, onFiles}: {
+  contact: Contact; contacts: Contact[]; who: Who; allowed: boolean; liveTick: number; onChanged: () => Promise<unknown>; onOpenTerminal: (agentId: string) => void; onFiles: (artifactId: string) => void;
 }) {
   const [separate, setSeparate] = useState(false);
   const [work, setWork] = useState(false);
@@ -184,7 +191,7 @@ function Thread({contact, who, allowed, liveTick, onChanged, onOpenTerminal, onF
         <p className="flex min-w-0"><HarnessTag identity={contact.identity} always><span className="truncate">{contact.identity.harness.label ? '· ' : ''}{state.text}</span></HarnessTag></p></div>
       {own && <button className="btn btn-secondary" disabled={!allowed || !own.active} onClick={() => onOpenTerminal(contact.id)}><SquareTerminal size={15}/>Open terminal</button>}
     </header>
-    <Log messages={messages} more={more} empty={`Write the first message to ${contact.name}.`} contact={contact} who={who} onFiles={onFiles} onChanged={refresh}>
+    <Log messages={messages} more={more} empty={`Write the first message to ${contact.name}.`} contact={contact} contacts={contacts} who={who} onFiles={onFiles} onChanged={refresh}>
       {!own && <NativeQuestions workspace="all" agent={contact.id}/>}
       {waiting && <p role="status" className="flex items-center gap-3 text-sm text-surface-500">{isWorking(own) && <AgentAvatar agent={contact.identity} size={32} working/>}{waiting}</p>}
     </Log>
@@ -194,7 +201,7 @@ function Thread({contact, who, allowed, liveTick, onChanged, onOpenTerminal, onF
         <label className="inline-flex items-center gap-2" title="Nexus records it as a handoff, with a state and a result.">
           <input type="checkbox" checked={work} onChange={event => setWork(event.target.checked)}/>Follow as work</label>
         {option && <label className="inline-flex items-center gap-2" title={because ?? 'A new session does only this, answers and ends. Nothing is added to the conversation of the agent.'}>
-          <input type="checkbox" checked={option === 'always' || separate} disabled={option === 'always'} onChange={event => setSeparate(event.target.checked)}/>Ask outside its conversation</label>}
+          <input type="checkbox" checked={option === 'always' || separate} disabled={option === 'always'} onChange={event => setSeparate(event.target.checked)}/>Ask outside its conversation (btw)</label>}
         {own && !own.answers_messages && <Allow agent={own} allowed={allowed} onChanged={onChanged}/>}
         {!own && projects.length > 1 && <label className="inline-flex items-center gap-2">Project
           <select value={project} onChange={event => setProject(event.target.value)} className="rounded border border-surface-300 bg-white px-1 py-0.5 dark:border-surface-600 dark:bg-surface-800">
@@ -225,7 +232,7 @@ function Everyone({contacts, who, liveTick, onChanged, onFiles}: {
     {attachments.over && <DropHere/>}
     <header className="border-b border-surface-200 px-4 py-3 dark:border-surface-700"><h1 className="font-semibold">All agents</h1>
       <p className="text-xs text-surface-500">Your messages and every answer to you.</p></header>
-    <Log messages={messages} more={more} empty="Write the first message to your agents." contact={null} who={who} onFiles={onFiles} onChanged={refresh}>
+    <Log messages={messages} more={more} empty="Write the first message to your agents." contact={null} contacts={contacts} who={who} onFiles={onFiles} onChanged={refresh}>
       {working && <p role="status" className="text-sm text-surface-500">{working}</p>}</Log>
     <div className="border-t border-surface-200 p-3 dark:border-surface-700">
       {lines}
@@ -244,12 +251,23 @@ function Everyone({contacts, who, liveTick, onChanged, onFiles}: {
 
 const DropHere = () => <div className="pointer-events-none absolute inset-2 z-10 grid place-items-center rounded-xl border-2 border-dashed border-accent-400 bg-white/85 text-sm font-medium dark:bg-surface-900/85">Drop the files to attach them</div>;
 
+/** A question outside the conversation, and its answer. */
+const ASIDE = 'border border-dashed border-violet-300 bg-violet-50 dark:border-violet-700 dark:bg-violet-950/50';
+
 /** The person is on the right. Every agent is on the left with its own face and harness. */
-function Message({message, contact, who, follows, onFiles, onChanged}: {
-  message: MessageRow; contact: Contact | null; who: Who; follows: boolean; onFiles: (artifactId: string) => void; onChanged: () => void;
+function Message({message, messages, contact, contacts, who, follows, onFiles, onChanged}: {
+  message: MessageRow; messages: MessageRow[]; contact: Contact | null; contacts: Contact[]; who: Who; follows: boolean; onFiles: (artifactId: string) => void; onChanged: () => void;
 }) {
   const {text, state} = messageContent(message);
   const recipients = message.deliveries.map(item => item.recipient_agent_id);
+  const question = message.separate?.answers && messages.find(item => item.message_id === message.separate?.answers);
+  const aside = message.separate && <p className="mb-1 flex min-w-0 items-center gap-1.5 text-xs font-medium text-violet-700 dark:text-violet-300">
+    <MessageCircleDashed size={13} className="shrink-0" aria-hidden="true"/>{message.separate.answers
+      ? <span className="min-w-0 truncate">btw · answer{question ? ` to “${messageContent(question).text.replace(/\s+/g, ' ').trim().slice(0, 80)}”` : ''}</span> : 'btw · outside its conversation'}</p>;
+  const sessions = separateSessions(message, messages).map(({agentId, state}) => <p key={agentId} role="status" data-testid="separate-session"
+    className="mt-1.5 flex w-fit items-center gap-2 rounded-full border border-dashed border-violet-300 px-3 py-1 text-xs text-violet-700 dark:border-violet-700 dark:text-violet-300">
+    {state !== 'silent' && <><AgentAvatar agent={who(agentId)} size={20} working/><LoaderCircle size={13} className="shrink-0 motion-safe:animate-spin" aria-hidden="true"/></>}
+    {separateLine(who(agentId).name, state, contacts.find(item => item.id === agentId)?.console ?? null)}</p>);
   const extra = <>{state && <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-surface-900/5 px-2 py-0.5 text-xs font-medium dark:bg-white/10"><ClipboardList size={12} aria-hidden="true"/>Work · {state}</p>}
     {message.runtime_result?.partial && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">This answer is not complete.</p>}
     <MessageFiles message={message} onOpen={onFiles}/>
@@ -257,7 +275,8 @@ function Message({message, contact, who, follows, onFiles, onChanged}: {
       {message.from_agent_id !== 'operator' && text && <CopyMessageButton text={text}/>}</div></>;
   if (message.from_agent_id === 'operator') return <article className="flex flex-col items-end">
     {(!contact || recipients.length > 1) && <p className="mb-1 flex flex-wrap items-center justify-end gap-1.5 text-xs"><ArrowRight size={12} className="text-surface-400" aria-label="to"/><Recipients ids={recipients} who={who}/></p>}
-    <div className="max-w-[85%] rounded-2xl bg-accent-50 px-4 py-2 text-sm dark:bg-accent-900/40 md:max-w-[70%]"><p className="whitespace-pre-wrap break-words">{text}</p>{extra}</div>
+    <div className={`max-w-[85%] rounded-2xl px-4 py-2 text-sm md:max-w-[70%] ${aside ? ASIDE : 'bg-accent-50 dark:bg-accent-900/40'}`}>{aside}<p className="whitespace-pre-wrap break-words">{text}</p>{extra}</div>
+    {sessions}
     {message.deliveries.map(item => item.runtime_failure && <div key={item.delivery_id} className="max-w-[85%] md:max-w-[70%]">
       <Failure message={message} agentId={item.recipient_agent_id} name={who(item.recipient_agent_id).name} failure={item.runtime_failure} onChanged={onChanged}/></div>)}</article>;
   const sender = who(message.from_agent_id), visitor = !!contact && sender.id !== contact.id, to = contact && otherRecipients(contact, message);
@@ -266,8 +285,8 @@ function Message({message, contact, who, follows, onFiles, onChanged}: {
     <div className="min-w-0 max-w-[85%] md:max-w-[70%]">
       {!follows && <p className="mb-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs"><span className="font-semibold">{sender.name}</span><HarnessTag identity={sender}/>
         {to && <><ArrowRight size={12} className="text-surface-400" aria-label="to"/><Recipients ids={to} who={who}/></>}</p>}
-      <div className={`w-fit max-w-full rounded-2xl rounded-tl-md px-4 py-2 text-sm ${visitor ? 'agent-visit' : to ? 'border border-surface-200 dark:border-surface-700' : 'bg-surface-100 dark:bg-surface-800'}`}
-        style={visitor ? {'--agent': agentColor(sender.id, sender.color)} as CSSProperties : undefined}><Markdown text={text}/>{extra}</div></div></article>;
+      <div className={`w-fit max-w-full rounded-2xl rounded-tl-md px-4 py-2 text-sm ${aside ? ASIDE : visitor ? 'agent-visit' : to ? 'border border-surface-200 dark:border-surface-700' : 'bg-surface-100 dark:bg-surface-800'}`}
+        style={visitor ? {'--agent': agentColor(sender.id, sender.color)} as CSSProperties : undefined}>{aside}<Markdown text={text}/>{extra}</div>{sessions}</div></article>;
 }
 
 /** A connection that Nexus manages did not deliver the message. */

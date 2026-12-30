@@ -17,7 +17,7 @@ export function contactList(consoles: ConsoleAgent[], agents: AgentRow[], peers:
   })).sort((a, b) => (b.lastAt ?? '').localeCompare(a.lastAt ?? '') || a.name.localeCompare(b.name));
 }
 
-type Exchanged = Pick<MessageRow, 'from_agent_id' | 'deliveries'>;
+type Exchanged = Pick<MessageRow, 'from_agent_id' | 'deliveries' | 'separate'>;
 const withPerson = (message: Exchanged) => message.from_agent_id === 'operator' || message.deliveries.some(item => item.recipient_agent_id === 'operator');
 
 /** Who receives a message that is not with the person. The agent of this conversation is not repeated. */
@@ -32,14 +32,37 @@ export function continues(previous: Exchanged | undefined, message: Exchanged): 
   return !!previous && route(previous) === route(message);
 }
 
+export type SeparateState = 'waiting' | 'running' | 'silent';
+type Question = Pick<MessageRow, 'message_id' | 'from_agent_id' | 'separate' | 'handoff'>;
+/** What each agent does with a question outside its conversation. An answer can arrive before the state changes. */
+export function separateSessions(message: Question, messages: Question[]): {agentId: string; state: SeparateState}[] {
+  return (message.separate?.asked ?? []).flatMap<{agentId: string; state: SeparateState}>(({agent_id: agentId, state}) => {
+    if (messages.some(row => row.from_agent_id === agentId && row.separate?.answers === message.message_id)) return [];
+    if (state === 'waiting' || state === 'running') return [{agentId, state}];
+    // The state of the work already says how it ended.
+    return state === 'skipped' || message.handoff ? [] : [{agentId, state: 'silent'}];
+  });
+}
+export const asksNow = (messages: Question[]): boolean => messages.some(message => separateSessions(message, messages).some(item => item.state !== 'silent'));
+
+export function separateLine(name: string, state: SeparateState, own: Pick<ConsoleAgent, 'machine' | 'answers_paused'> | null): string {
+  if (state === 'silent') return `${name} ended without an answer.`;
+  const away = machineProblem(own?.machine);
+  if (away) return `${away}. The question waits for it.`;
+  if (state === 'running') return `${name} is answering this…`;
+  return own?.answers_paused ? 'The hourly limit was reached. The answer starts later.' : `Starting a new session of ${name}…`;
+}
+
 export function chatStatus(contact: Contact, messages: Exchanged[]): string | null {
   const own = contact.console, last = messages.filter(withPerson).pop();
   if (own) {
     const away = machineProblem(own.machine);
-    if (away) return own.waiting_messages ? `${away}. The message waits for it.` : null;
+    // A question outside the conversation has its own line.
+    const waiting = own.waiting_messages - messages.filter(item => item.separate?.asked?.some(row => row.agent_id === contact.id && row.state === 'waiting')).length;
+    if (away) return waiting > 0 ? `${away}. The message waits for it.` : null;
     if (isWorking(own)) return `${contact.name} is working…`;
     if (own.activity?.state === 'asks') return `${contact.name} waits for you in its terminal.`;
-    if (!own.waiting_messages) return own.open_conversation && last?.from_agent_id === 'operator' ? `${contact.name} received this in its terminal.` : null;
+    if (waiting <= 0) return own.open_conversation && last?.from_agent_id === 'operator' && !last.separate ? `${contact.name} received this in its terminal.` : null;
     if (own.open_conversation && !own.answers_paused) return own.nexus_tools ? `Waiting for the terminal of ${contact.name}…`
       : `The answer starts when you close the terminal of ${contact.name}.`;
     return own.answers_paused ? 'The hourly limit was reached. The answer starts later.' : 'Waiting…';

@@ -76,8 +76,9 @@ const SECTIONS: Section[] = [
           harness of the sender.
         </P>
         <P>
-          Select <b>Ask outside its conversation</b> for an answer that does not
-          change it: a new session does only that, answers and ends. Select{" "}
+          Select <b>Ask outside its conversation (btw)</b> for an answer that
+          does not change it: a new session does only that, answers and ends. The
+          question and its answer have their own color. Select{" "}
           <b>Follow as work</b> to see the state and the result of a task.{" "}
           <b>All agents</b> sends one message to the agents that you choose.
         </P>

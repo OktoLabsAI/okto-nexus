@@ -129,6 +129,27 @@ def _message_files(conn, named: dict[str, list[str]]) -> dict[tuple[str, str], d
     return found
 
 
+def _separate_sessions(conn, message_ids: tuple[str, ...]) -> dict[str, dict[str, Any]]:
+    """Questions that a new session answers outside the conversation of the agent
+    (``asked``: each agent and its state), and their answers (``answers``: the question)."""
+    found: dict[str, dict[str, Any]] = {}
+    if not message_ids:
+        return found
+    marks = ",".join("?" * len(message_ids))
+    for message_id, agent_id, state in conn.execute(
+            "SELECT message_id, agent_id, state FROM agent_console_turns WHERE stateless = 1 "
+            f"AND message_id IN ({marks}) ORDER BY turn_id", message_ids):
+        found.setdefault(message_id, {}).setdefault("asked", []).append({"agent_id": agent_id, "state": state})
+    # The answer to a handoff is its result, which names the work and not the message.
+    for message_id, question in conn.execute(
+            "SELECT m.message_id, t.message_id FROM messages m JOIN agent_console_turns t ON t.agent_id = m.from_agent_id "
+            "AND t.stateless = 1 AND (t.message_id = m.parent_message_id OR t.handoff_id = CASE WHEN json_valid(m.body) "
+            "AND json_extract(m.body, '$.kind') LIKE 'handoff.%' THEN json_extract(m.body, '$.handoff_id') END) "
+            f"WHERE m.message_id IN ({marks})", message_ids):
+        found.setdefault(message_id, {})["answers"] = question
+    return found
+
+
 def _delivery_row(conn, delivery) -> dict[str, Any]:
     """One inbox delivery, with its runtime failure when it has one (#105)."""
     row = {k: v for k, v in dict(delivery).items() if k != "runtime_recovery" or v is not None}
@@ -675,6 +696,7 @@ class SqliteObservabilityQueries:
             named = {row["message_id"]: _references(_loads(row["artifacts"])) or (
                 work_files(handoffs[row["message_id"]][3]) if row["message_id"] in handoffs else []) for row in rows}
             files = _message_files(uow.connection, named)
+            separate = _separate_sessions(uow.connection, tuple(row["message_id"] for row in rows))
             items: list[dict[str, Any]] = []
             for row in rows:
                 deliveries = uow.connection.execute(
@@ -708,6 +730,8 @@ class SqliteObservabilityQueries:
                     if work is not None:
                         item["handoff"] = {"handoff_id": work[1], "status": work[2],
                                            "text": work_text(work[3], HANDOFF_TEXT_CHARS)}
+                if row["message_id"] in separate:
+                    item["separate"] = separate[row["message_id"]]
                 result = runtime_results.get(row['message_id'])
                 if result is not None:
                     item['runtime_result'] = {

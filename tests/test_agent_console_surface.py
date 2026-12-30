@@ -126,6 +126,42 @@ def test_the_person_asks_for_recorded_work(world):  # noqa: F811
         assert refused.status_code == 409 and "outside its conversation" in refused.json()["error"]["message"]
 
 
+def test_the_person_sees_what_a_new_session_answers(world):  # noqa: F811
+    with world.client() as client:
+        agent, asker = world.agent(client, "Reviewer", accepts_calls=True), client.post("/api/v1/agents", json={"agent_id": "asker"})
+        assert asker.status_code == 200
+        ask = f"/api/v1/consoles/{agent}/ask"
+
+        def rows(who="operator"):
+            found = client.get(f"/api/v1/messages?agent={who}&include_body=true").json()["data"]["items"]
+            return {row["message_id"]: row for row in found}
+
+        asked = client.post(ask, json={"text": "take long", "stateless": True}).json()["data"]["message_id"]
+        world.wait(lambda: rows()[asked]["separate"] == {"asked": [{"agent_id": agent, "state": "running"}]})
+        plain = client.post(ask, json={"text": "Hello"}).json()["data"]["message_id"]
+        world.wait(lambda: len(world.answers("operator")) == 1)
+        assert not any("separate" in row for row in rows().values() if row["message_id"] != asked)
+        assert client.post(f"/api/v1/consoles/{agent}/end").status_code == 200
+        world.wait(lambda: rows()[asked]["separate"]["asked"][0]["state"] == "failed")
+        assert [row["separate"] for row in rows().values() if row["from_agent_id"] == agent and "separate" in row] == [
+            {"answers": asked}]
+        assert "separate" not in rows()[plain]
+        # The result of recorded work names the work, and not the message.
+        client.post(ask, json={"text": "Check the cart.", "work": True, "stateless": True})
+        world.wait(lambda: any(row.get("handoff", {}).get("status") == "COMPLETED" and row["from_agent_id"] == agent
+                               for row in rows().values()))
+        work = [row for row in rows().values() if "handoff" in row]
+        question = next(row for row in work if row["from_agent_id"] == "operator")
+        assert question["separate"]["asked"][0]["agent_id"] == agent
+        assert next(row for row in work if row["from_agent_id"] == agent)["separate"] == {"answers": question["message_id"]}
+        # A session that one agent asks of another is marked too.
+        between = world.send("asker", agent, "Is this safe?", stateless=True)
+        world.wait(lambda: world.answers("asker"))
+        seen = rows(agent)
+        assert "asked" in seen[between]["separate"]
+        assert any(row.get("separate") == {"answers": between} for row in seen.values())
+
+
 def test_the_work_of_a_handoff_in_words():
     assert work_text("  Check the cart. ", 100) == "Check the cart."
     assert work_text('{"subject": "Cart", "body": "Check it.", "kind": "x", "title": "Cart"}', 100) == "Cart\n\nCheck it."

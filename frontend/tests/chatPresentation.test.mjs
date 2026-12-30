@@ -36,6 +36,32 @@ test('one line says what happens with the last message', () => {
   assert.equal(outside('laptop', 'unread'), null);
 });
 
+test('a question outside the conversation has its own line until its answer arrives', () => {
+  const asked = (state, extra = {}) => ({message_id: 'q', from_agent_id: 'operator', deliveries: [], separate: {asked: [{agent_id: 'reviewer', state}]}, ...extra});
+  const answer = {message_id: 'a', from_agent_id: 'reviewer', deliveries: [{recipient_agent_id: 'operator'}], separate: {answers: 'q'}};
+  const states = (...rows) => chat.separateSessions(rows[0], rows).map(item => item.state);
+  assert.deepEqual([states(asked('waiting')), states(asked('running'))], [['waiting'], ['running']]);
+  // The answer arrives before the session ends, and only the agent that has it is done.
+  assert.deepEqual(states(asked('running'), answer), []);
+  assert.deepEqual(states(asked('running'), {...answer, from_agent_id: 'other'}), ['running']);
+  assert.deepEqual(states(asked('running'), {...answer, separate: {answers: 'another'}}), ['running']);
+  assert.deepEqual([states(asked('answered')), states(asked('failed')), states(asked('skipped'))], [['silent'], ['silent'], []]);
+  assert.deepEqual(states(asked('answered', {handoff: {status: 'COMPLETED'}})), []);
+  assert.deepEqual(states({message_id: 'q', from_agent_id: 'operator', deliveries: []}), []);
+  assert.deepEqual([chat.asksNow([asked('running')]), chat.asksNow([asked('running'), answer]), chat.asksNow([asked('answered')])], [true, false, false]);
+  const line = (state, extra) => chat.separateLine('Reviewer', state, own(extra));
+  assert.match(line('waiting'), /^Starting a new session of Reviewer/);
+  assert.match(line('running'), /^Reviewer is answering this/);
+  assert.match(line('waiting', {answers_paused: true}), /hourly limit/);
+  assert.equal(line('running', {machine: {id: 'm', name: 'windows', online: false}}), 'windows is not connected. The question waits for it.');
+  assert.match(chat.separateLine('Reviewer', 'silent', null), /without an answer/);
+  // The conversation itself did not receive this question.
+  const say = (extra, ...rows) => chat.chatStatus({id: 'reviewer', name: 'Reviewer', console: own(extra)}, rows);
+  assert.equal(say({open_conversation: 'x', nexus_tools: true}, asked('running')), null);
+  assert.equal(say({open_conversation: 'x', nexus_tools: true, waiting_messages: 1}, asked('waiting')), null);
+  assert.match(say({open_conversation: 'x', nexus_tools: true, waiting_messages: 2}, asked('waiting')), /Waiting for the terminal/);
+});
+
 test('the history says who receives a message between agents and shows a sender once', () => {
   const row = (from, ...to) => ({from_agent_id: from, deliveries: to.map(recipient_agent_id => ({recipient_agent_id, status: 'unread'}))});
   const to = message => chat.otherRecipients({id: 'claude'}, message);

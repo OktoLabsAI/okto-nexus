@@ -687,6 +687,8 @@ export interface MessageRow {
   // The work that a handoff notice is about, and its present state.
   handoff?: {handoff_id: string; status: string; text: string};
   artifacts?: string[];
+  // A question that a new session answers outside the conversation of each agent in `asked`, or the answer to that question.
+  separate?: {asked?: {agent_id: string; state: 'waiting' | 'running' | 'answered' | 'failed' | 'skipped'}[]; answers?: string};
   // The attached files, also those of handed over work. A file that is gone has only its id.
   files?: {artifact_id: string; name?: string; media_type?: string | null; size_bytes?: number}[];
   // Trajectory correlation (R-I1): non-null only when the feature stamped one.

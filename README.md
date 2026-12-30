@@ -277,7 +277,9 @@ the result. Without the option, the sender learns at once that it must send a
 normal message. An answer to a message that this agent sent never starts a new
 session: it goes to the conversation that asked, at once with *Receive messages at
 once*, and through the inbox without it.
-You can do the same in **Conversations** with *Ask outside its conversation*.
+You can do the same in **Conversations** with *Ask outside its conversation (btw)*. The
+question and its answer have their own color, and the question shows when the new
+session works on it.
 
 **Work.** In **Conversations**, *Follow as work* records what you ask as a
 handoff, with a state and a result. **All agents** sends one message to several
