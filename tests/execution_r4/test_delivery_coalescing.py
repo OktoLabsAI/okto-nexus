@@ -60,7 +60,8 @@ def held_turn(relay_pair, monkeypatch):
             texts.append(json.dumps(payload))
         return await original(self, verb, payload, operation_id, **kwargs)
     monkeypatch.setattr(_Native, 'send', record)
-    yield setup, gate, texts
+    # Both agents also answer, and those turns come at any moment between the others.
+    yield setup, gate, lambda: [text for text in texts if 'body ' in text]
     gate.set()
 
 
@@ -87,7 +88,7 @@ def test_busy_recipient_coalesces_only_when_enabled(held_turn, monkeypatch, mode
     setup, gate, texts = held_turn
     setup[0].config.delivery_coalesce = mode
     post(setup, monkeypatch, 'first', 'body one')
-    eventually(lambda: len(texts) == 1)
+    eventually(lambda: len(texts()) == 1)
     post(setup, monkeypatch, 'second', 'body two')
     post(setup, monkeypatch, 'third', 'body three')
     ops = operations(setup)
@@ -101,16 +102,18 @@ def test_busy_recipient_coalesces_only_when_enabled(held_turn, monkeypatch, mode
     if mode == 'off':
         assert [o['status'] for o in ops].count('CANCELLED') == 0
         gate.set()
-        eventually(lambda: len(texts) == 3, seconds=20)
-        assert not any('SUPERSEDES' in t for t in texts)
+        eventually(lambda: len(texts()) == 3, seconds=20)
+        assert [body in text for body, text in zip(('body one', 'body two', 'body three'), texts(), strict=True)] == [True] * 3
+        assert not any('SUPERSEDES' in t for t in texts())
         return
     assert ops[0]['status'] != 'CANCELLED'
     assert ops[1]['status'] == 'CANCELLED' and ops[1]['reason'] == 'superseded_by:' + ops[2]['message_id']
     assert ops[2]['status'] != 'CANCELLED'
     gate.set()
-    eventually(lambda: len(texts) == 2, seconds=20)
-    assert 'SUPERSEDES' in texts[1] and 'body two' in texts[1] and 'body three' in texts[1] and 'body one' not in texts[1]
-    assert 'SUPERSEDES' not in texts[0]
+    eventually(lambda: len(texts()) == 2, seconds=20)
+    first, second = texts()
+    assert 'SUPERSEDES' in second and 'body two' in second and 'body three' in second and 'body one' not in second
+    assert 'SUPERSEDES' not in first
     with setup[0].connection_factory.unit_of_work(write=False) as uow:
         code = uow.connection.execute(
             "SELECT json_extract(last_error,'$.code') FROM execution_dispatch_outbox WHERE json_extract(last_error,'$.code')='SUPERSEDED_BY_NEWER'").fetchall()
@@ -136,10 +139,10 @@ def test_operation_with_a_receipt_is_never_cancelled(held_turn, monkeypatch):
     setup, gate, texts = held_turn
     setup[0].config.delivery_coalesce = 'same_sender'
     post(setup, monkeypatch, 'first', 'body one')
-    eventually(lambda: len(texts) == 1)
+    eventually(lambda: len(texts()) == 1)
     post(setup, monkeypatch, 'second', 'body two')
     ops = operations(setup)
     assert ops[0]['status'] != 'CANCELLED' and ops[0]['reason'] is None
     gate.set()
-    eventually(lambda: len(texts) == 2, seconds=20)
-    assert 'SUPERSEDES' not in texts[1]
+    eventually(lambda: len(texts()) == 2, seconds=20)
+    assert 'SUPERSEDES' not in texts()[1]
