@@ -151,7 +151,7 @@ def test_a_computer_that_is_away_does_not_stop_the_others(lan):  # noqa: F811
         lan.send("asker", here, "Hello")
         computer.cut()
         lan.wait(lambda: any(text.endswith("to: Hello") for text, _ in lan.answers("asker")))
-        assert lan.turns() == ["running"] * 4 + ["answered"]
+        lan.wait(lambda: lan.turns() == ["running"] * 4 + ["answered"])
         # The person stops one of them while its computer is away.
         assert client.post(f"/api/v1/consoles/{there[0]}/end", json={}).status_code == 200
         lan.wait(lambda: lan.turns()[0] == "failed")
