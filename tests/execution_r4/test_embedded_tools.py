@@ -219,8 +219,10 @@ def test_committed_native_handoff_claim_remains_single_during_owner_replacement(
     try:
         assert entered.wait(10)
         fail_owner(client, owner)
-        wait_until(lambda: owner._shutdown_recovery_task is not None)
-        assert app.state.embedded_dispatch_owner is owner
+        # The claim is committed and its answer is still held. This call does not go
+        # through the socket service, so the replacement does not wait for it.
+        wait_until(lambda: app.state.embedded_dispatch_owner is not owner)
+        assert not future.done()
         with deps.connection_factory.unit_of_work(write=False) as uow:
             assert tuple(uow.connection.execute(
                 "SELECT status,claim_epoch FROM handoffs WHERE handoff_id='work'").fetchone()) == ('CLAIMED', 1)
@@ -231,7 +233,6 @@ def test_committed_native_handoff_claim_remains_single_during_owner_replacement(
 
     result = future.result(timeout=30)
     assert result['claim_epoch'] == 1
-    wait_until(lambda: app.state.embedded_dispatch_owner is not owner)
     assert owner.shutdown_status()['state'] == 'DRAINED'
     assert native.native.stopped
     assert not vault.values
