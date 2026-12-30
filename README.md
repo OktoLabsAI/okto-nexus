@@ -257,13 +257,16 @@ agent, so two agents do not answer each other without end. A final message to a
 group never starts a harness. **Conversations** shows the messages that an agent
 exchanges with you and with other agents.
 
-**Calls.** With *Other agents can call this agent*, another agent can start a new
-session of this agent for one task. The session does the task, answers and ends.
-It does not read the conversation of this agent and does not change it, and it
-also runs while the terminal is open. Up to four sessions run at the same time.
-An agent makes the call with `stateless=true` in `message_create`, or in
+**Tasks in a separate session.** Every agent can send messages to this one, unless
+a rule prevents it. With *Accept tasks in a separate session*, another agent can
+also start a new session of this agent for one task. The session does the task,
+answers and ends. It does not read the conversation of this agent and does not
+change it, and it also runs while the terminal is open. Up to four sessions run at
+the same time.
+An agent asks for this with `stateless=true` in `message_create`, or in
 `handoff_create` when the work needs a record. In a handoff, the answer becomes
-the result. When the agent does not accept calls, the sender knows it at once.
+the result. Without the option, the sender learns at once that it must send a
+normal message.
 You can do the same in **Conversations** with *Ask outside its conversation*.
 
 **Work.** In **Conversations**, *Follow as work* records what you ask as a
