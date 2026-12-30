@@ -23,7 +23,7 @@ export interface ConsoleAgent {
   machine: AgentMachine | null;
   model: string | null; instructions: string | null; permission_mode: string | null; thinking: string | null; answers_messages: boolean; accepts_calls: boolean; nexus_tools: boolean;
   /** The agent that created this one. */
-  creates_agents: boolean; created_by: string | null;
+  creates_agents: boolean; creates_elsewhere: boolean; created_by: string | null;
   // `calls` are separate sessions that run now. They leave the conversation alone.
   answering: boolean; calls: number; waiting_messages: number; answers_paused: boolean;
   conversations: ConsoleConversation[]; open_conversation: string | null; activity: ConsoleActivity;
@@ -41,7 +41,7 @@ export interface FolderList {path: string; home: string; parents: Folder[]; fold
 export interface ConsoleList {allowed: boolean; harnesses: ConsoleHarness[]; items: ConsoleAgent[]}
 export interface ConsoleDefinition {
   harness: string; project_root: string; model: string | null; instructions: string | null; permission_mode: string | null;
-  thinking: string | null; answers_messages: boolean; accepts_calls: boolean; nexus_tools: boolean; creates_agents: boolean; machine_id: string | null;
+  thinking: string | null; answers_messages: boolean; accepts_calls: boolean; nexus_tools: boolean; creates_agents: boolean; creates_elsewhere: boolean; machine_id: string | null;
   // A field that is not sent does not change.
   name?: string; color?: string | null; avatar?: string | null;
 }

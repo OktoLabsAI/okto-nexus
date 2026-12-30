@@ -6,8 +6,8 @@ All notable changes to Okto Nexus are documented in this file.
 
 ### 0.6.0
 
-Migration 199 adds the Administrator, and migration 200 examines waiting work again after a
-policy changes. Core is 0.0.19 and Connector is 0.0.18.
+Migration 199 adds the Administrator, migration 200 examines waiting work again after a policy
+changes, and migration 201 adds the places where an agent creates agents. Core is 0.0.19 and Connector is 0.0.18.
 
 - Say what you want in **Administrator**, and it sets up Nexus: agents, permissions, tags,
   capabilities, policies, guardrails, communication styles, settings and computers. You
@@ -18,7 +18,13 @@ policy changes. Core is 0.0.19 and Connector is 0.0.18.
   agent can see or call them. It has no terminal and no files, and it does not exchange
   messages with agents.
 - Let an agent create other agents with **Create other agents** in its form. The option is
-  off. The new agents work in the same folder with the same access, up to 10 for each agent.
+  off. It can create up to 10 agents with its own access and change them later. They work in
+  its folder or inside it. With **Also in other projects**, they can also work in the folders
+  of the agents that it reaches, on all your computers.
+- The Administrator and these agents read what an agent can have now, in one answer: the
+  computers, their installed harnesses with models and thinking levels, and the project
+  folders. A model or a harness that is not there is refused at once, with the list of the
+  ones that are.
 - Play a video in **Files**, also in the large view, when your browser knows its format. The
   page loads only the part that it shows, so a long video starts at once.
 - Fix: the audience of a policy now holds for messages, group messages, replies, read

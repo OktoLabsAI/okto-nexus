@@ -45,6 +45,8 @@ class ConsoleProfile:
     folder: str | None = None
     #: The person lets it create other agents, which get its own access.
     creates_agents: bool = False
+    #: And also in the folders of the other agents, not only in its own one.
+    creates_elsewhere: bool = False
     #: The agent that created this one.
     created_by: str | None = None
 
@@ -141,9 +143,11 @@ def system_text(profile: ConsoleProfile, *, stateless: bool, turn: bool, tools: 
             "several at the same time. agent_list shows stateless in you_can for the agents that accept this.")
     if tools and profile.creates_agents:
         system.append(
-            "The person lets you create other agents with agent_create. A new agent keeps its own conversation and stays "
-            "until the person deletes it, so create one only for a lasting role, or when the person asks for it. For one "
-            "task, use a separate session of an agent that exists. Write in its instructions what it is for and how it works.")
+            "The person lets you create other agents with agent_create, and change those with agent_update. Call agent_options "
+            "first: it shows the harnesses, models, thinking levels and folders that you can choose now. A new agent keeps its "
+            "own conversation and stays until the person deletes it, so create one only for a lasting role, or when the person "
+            "asks for it. For one task, use a separate session of an agent that exists. Write in its instructions what it is "
+            "for and how it works.")
     if tools and not turn:
         system.append(
             "A message from another agent or from the person can arrive in this conversation at any time. It is already "

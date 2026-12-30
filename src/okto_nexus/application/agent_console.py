@@ -52,6 +52,7 @@ from ..domain.ids import resolve_workspace_id
 from ..domain.machines import project_name
 from ..errors import ErrorCode, OktoNexusError
 from .agent_console_keys import ConsoleKeys
+from .agent_options import agent_options, refuse_unknown
 from .console_errors import console_errors, is_offline
 from .ports import AgentConsoleRepository, Clock, ConsoleMachine, ConsoleMachines
 
@@ -189,6 +190,37 @@ class AgentConsoleService:
     async def folders(self, path: str | None, *, hidden: bool = False, machine_id: str | None = None) -> dict[str, Any]:
         return await self._machines.get(machine_id).folders(path, hidden=hidden)
 
+    def places(self, uow) -> list[tuple[Any, str | None, str]]:
+        """``(agent, computer, project folder)`` of every agent that can work."""
+        return [(agent, profile.machine_id, folder) for profile, folder in self._repository.profiles(uow)
+                if folder and (agent := self._agents.get(uow, profile.agent_id)) is not None and agent.is_active]
+
+    async def options(self, places=None, **which) -> list[dict[str, Any]]:
+        """What an agent can have now. Without ``places``: the folders of all agents."""
+        def read():
+            with self._factory.unit_of_work(write=False) as uow:
+                return self.places(uow)
+
+        folders: dict[str | None, dict[str, list[str]]] = {}
+        for agent, machine_id, folder in await asyncio.to_thread(read) if places is None else places:
+            folders.setdefault(machine_id, {}).setdefault(folder, []).append(agent.agent_id)
+        return await agent_options(self._machines, {machine_id: [{"project_root": folder, "agents": agents} for folder, agents in found.items()]
+                                                    for machine_id, found in folders.items()}, **which)
+
+    async def check_choice(self, harness: str, machine_id: str | None, *, model: str | None, thinking: str | None,
+                           chosen: bool = True) -> None:
+        """For a choice that nobody made in the form. The harness must be there and have the model."""
+        machine = self._machines.get(machine_id)
+        if not (await machine.harnesses()).get(harness, {}).get("available"):
+            raise OktoNexusError(ErrorCode.VALIDATION_ERROR, f"{HARNESS_LABELS.get(harness, harness)} is not installed on {machine.name}, "
+                                 "or that computer is not connected now. agent_options shows what is there.", {})
+        if (model and chosen) or thinking:
+            try:
+                offered = await machine.models(harness)
+            except OktoNexusError:
+                return  # A harness that does not list its models can still have this one.
+            refuse_unknown(harness, offered, model=model, thinking=thinking, chosen=chosen)
+
     # -- the list of agents ------------------------------------------------
 
     async def describe(self) -> list[dict[str, Any]]:
@@ -318,7 +350,7 @@ class AgentConsoleService:
 
     def save(self, uow, *, agent_id, harness, project_root, model=None, instructions=None,
              permission_mode=None, answers_messages=False, nexus_tools=True, thinking=None,
-             accepts_calls=False, machine_id=None, creates_agents=False, created_by=None) -> ConsoleProfile:
+             accepts_calls=False, machine_id=None, creates_agents=False, creates_elsewhere=False, created_by=None) -> ConsoleProfile:
         """Store the definition. The caller owns authorization and the transaction,
         and it got ``project_root`` from ``project``."""
         with console_errors():
@@ -334,7 +366,8 @@ class AgentConsoleService:
                                  instructions=validate_instructions(instructions), answers_messages=bool(answers_messages),
                                  nexus_tools=bool(nexus_tools), accepts_calls=bool(accepts_calls), machine_id=machine_id,
                                  folder=None if machine_id is None else project_root,
-                                 creates_agents=bool(creates_agents), created_by=created_by)
+                                 creates_agents=bool(creates_agents), created_by=created_by,
+                                 creates_elsewhere=bool(creates_agents and creates_elsewhere))
         self._repository.save_profile(uow, profile, now)
         uow.after_commit(lambda: self._places.update({agent_id: machine_id}))
         if not profile.answers_messages:

@@ -39,6 +39,7 @@ export function AgentDefinitionForm({agent, from, machine: startOn = null, machi
   const [calls, setCalls] = useState(agent?.accepts_calls ?? true);
   const [tools, setTools] = useState(agent?.nexus_tools ?? true);
   const [creates, setCreates] = useState(agent?.creates_agents ?? false);
+  const [elsewhere, setElsewhere] = useState(agent?.creates_elsewhere ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const selected = harnesses.find(item => item.id === harness);
@@ -56,7 +57,7 @@ export function AgentDefinitionForm({agent, from, machine: startOn = null, machi
     setBusy(true); setError(null);
     const definition = {name: name.trim(), ...look, harness, project_root: project, model: model.trim() || null,
       instructions: instructions.trim() || null, permission_mode: modes.includes(mode) ? mode : null, thinking: thinking || null,
-      answers_messages: answers, accepts_calls: calls, nexus_tools: tools, creates_agents: creates && tools, machine_id: machine};
+      answers_messages: answers, accepts_calls: calls, nexus_tools: tools, creates_agents: creates && tools, creates_elsewhere: creates && tools && elsewhere, machine_id: machine};
     (agent ? agentConsoleApi.save(agent.agent_id, definition) : agentConsoleApi.create({...definition, ...(session ? {session: {id: session.id, copy}} : {})}))
       .then(result => onSaved(result.agent_id))
       .catch(reason => {setError((reason as Error).message); setBusy(false);});
@@ -107,7 +108,10 @@ export function AgentDefinitionForm({agent, from, machine: startOn = null, machi
           <span className="block text-xs text-surface-500">Every agent can already send messages to this one, unless a rule prevents it. With this option they can also give it a task in a new session, which starts without its conversation, answers and ends. An answer to a message that this agent sent still goes to its conversation. This uses your account and the same hourly limit.</span></span></label>
       <label className={`flex items-start gap-2 ${tools ? '' : 'opacity-60'}`}><input type="checkbox" className="mt-1" checked={creates && tools} disabled={!tools} onChange={event => setCreates(event.target.checked)}/>
         <span><span className="font-medium">Create other agents</span>
-          <span className="block text-xs text-surface-500">It can add up to 10 agents that work in the same folder with the same access. They stay until you delete them, and they cannot create more.</span></span></label>
+          <span className="block text-xs text-surface-500">It can add up to 10 agents with its own access, and change them later. They stay until you delete them, and they cannot create more.</span></span></label>
+      {creates && tools && <label className="ml-6 flex items-start gap-2"><input type="checkbox" className="mt-1" checked={elsewhere} onChange={event => setElsewhere(event.target.checked)}/>
+        <span><span className="font-medium">Also in other projects</span>
+          <span className="block text-xs text-surface-500">Without this option, the new agents work in the folder of this agent or inside it. With it, they can also work in the folder of every agent that this one reaches, on all your computers.</span></span></label>}
       {agent?.open_conversation && <p className="text-xs text-surface-500">The harness is running now. Stop it and open it again to use the changes.</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}</p>}
     </form>

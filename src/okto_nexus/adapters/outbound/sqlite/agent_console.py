@@ -6,7 +6,7 @@ import json
 
 from ....domain.agent_console import ConsoleProfile, ConsoleTurn, NativeSession
 
-_PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages, nexus_tools, thinking, accepts_calls, machine_id, folder, creates_agents, created_by"
+_PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages, nexus_tools, thinking, accepts_calls, machine_id, folder, creates_agents, created_by, creates_elsewhere"
 _SESSION = "native_session_id, agent_id, workspace_id, harness, created_at, last_opened_at, copied_from"
 _SESSION_LIMIT = 50
 _TURN = ("t.turn_id, t.agent_id, t.stateless, m.message_id, m.workspace_id, m.from_agent_id, m.subject, m.body, t.final, "
@@ -18,10 +18,10 @@ _UNREAD = ("EXISTS (SELECT 1 FROM message_deliveries d WHERE d.message_id = t.me
 
 
 def _profile(row) -> ConsoleProfile:
-    *fields, answers, tools, thinking, calls, machine_id, folder, creates_agents, created_by = row
+    *fields, answers, tools, thinking, calls, machine_id, folder, creates_agents, created_by, elsewhere = row
     return ConsoleProfile(*fields, answers_messages=bool(answers), nexus_tools=bool(tools), thinking=thinking,
                           accepts_calls=bool(calls), machine_id=machine_id, folder=folder,
-                          creates_agents=bool(creates_agents), created_by=created_by)
+                          creates_agents=bool(creates_agents), created_by=created_by, creates_elsewhere=bool(elsewhere))
 
 
 def _turn(row) -> ConsoleTurn:
@@ -44,17 +44,18 @@ class SqliteAgentConsoleRepository:
 
     def save_profile(self, uow, profile, now):
         uow.connection.execute(
-            f"INSERT INTO agent_console_profiles ({_PROFILE}, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            f"INSERT INTO agent_console_profiles ({_PROFILE}, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(agent_id) DO UPDATE SET workspace_id=excluded.workspace_id, harness=excluded.harness, "
             "model=excluded.model, instructions=excluded.instructions, "
             "permission_mode=excluded.permission_mode, answers_messages=excluded.answers_messages, "
             "nexus_tools=excluded.nexus_tools, thinking=excluded.thinking, accepts_calls=excluded.accepts_calls, "
             "machine_id=excluded.machine_id, folder=excluded.folder, creates_agents=excluded.creates_agents, "
+            "creates_elsewhere=excluded.creates_elsewhere, "
             "updated_at=excluded.updated_at",
             (profile.agent_id, profile.workspace_id, profile.harness, profile.model, profile.instructions,
              profile.permission_mode, int(profile.answers_messages), int(profile.nexus_tools), profile.thinking,
              int(profile.accepts_calls), profile.machine_id, profile.folder, int(profile.creates_agents),
-             profile.created_by, now, now))
+             profile.created_by, int(profile.creates_elsewhere), now, now))
 
     def created_by(self, uow, agent_id):
         return uow.connection.execute("SELECT COUNT(*) FROM agent_console_profiles WHERE created_by = ?", (agent_id,)).fetchone()[0]

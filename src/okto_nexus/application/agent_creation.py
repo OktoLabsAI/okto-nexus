@@ -1,10 +1,17 @@
 """Canonical operator agent creation, reusable inside an existing transaction."""
+import asyncio
+from dataclasses import dataclass
+from typing import Any
+
 from nexus_connector_core.console.harness import HARNESS_LABELS, PERMISSION_MODES
 
+from .agent_guard_carry import agent_edit
 from .capabilities import CapabilityCatalogService
+from ..domain.agent_console import agent_id_from_name
 from ..domain.approvals import OPERATOR_AGENT_ID, is_reserved_agent_id
 from ..domain.permissions import validate_permission_flags
 from ..domain.routing import normalize_capabilities
+from ..domain.tag_selector import reachable
 from ..errors import ErrorCode, OktoNexusError
 
 
@@ -52,43 +59,226 @@ def create_agent_in_uow(deps, uow, auth, *, agent_id, role=None, capabilities=No
 
 #: So a mistake of an agent cannot fill Nexus.
 MAX_CREATED = 10
+#: The computer of Nexus, for an agent that can live on another one.
+NEXUS_COMPUTER = "nexus"
+#: From the least freedom to the most. ``None`` is what the person chose in the harness itself.
+_LADDER = ("plan", "manual", None, "acceptEdits", "auto")
 
 
-def create_by_agent(deps, uow, auth, console, repository, *, creator_id, name, instructions, harness=None, model=None, thinking=None):
-    """An agent creates another one, when the person let it.
+def freedom(harness: str, mode: str | None) -> int:
+    """What the harness may do on the computer without a question. One without modes, such as Pi, never asks."""
+    return _LADDER.index(mode) if PERMISSION_MODES[harness] else len(_LADDER)
 
-    The new agent works in the same folder of the same computer and gets the same access
-    as its creator: permissions, policies, tags, capabilities and groups. It never gets
-    more freedom, and it cannot create agents itself.
+
+def _denied(message: str, **details) -> OktoNexusError:
+    return OktoNexusError(ErrorCode.PERMISSION_DENIED, message, details)
+
+
+def _inside(folder: str, root: str) -> bool:
+    ends = "/" if root.startswith("/") else "/\\"
+    root, folder = root.rstrip(ends), folder.rstrip(ends)
+    return folder == root or (folder.startswith(root) and folder[len(root)] in ends)
+
+
+@dataclass(frozen=True)
+class _Creator:
+    agent: Any
+    profile: Any
+    #: ``(agent, computer, folder)``: where it may create, also in the folders inside.
+    places: list[tuple[Any, str | None, str]]
+
+    @property
+    def folder(self) -> str:
+        return self.places[0][2]
+
+    def freer(self, harness: str, mode: str | None) -> bool:
+        most = len(_LADDER) - 1
+        return min(freedom(harness, mode), most) > min(freedom(self.profile.harness, self.profile.permission_mode), most)
+
+    def require_place(self, machine_id: str | None, folder: str | None = None) -> None:
+        if not any(machine_id == item and (folder is None or _inside(folder, root)) for _, item, root in self.places):
+            raise _denied("The person did not let you work there. Choose a folder that agent_options shows, or a folder inside it.",
+                          folders=sorted({root for _, item, root in self.places if item == machine_id}))
+
+
+class AgentCreation:
+    """What an agent can do when the person let it create other agents.
+
+    A new agent gets the same access as its creator: permissions, policies, tags,
+    capabilities and groups. It never gets more freedom, and it cannot create agents
+    itself. The creator can change the agents that it created, and no other one.
     """
-    repos = deps.repos
-    creator, profile = repos.agents.get(uow, creator_id), repository.profile(uow, creator_id)
-    if creator is None or not creator.is_active or profile is None or not profile.creates_agents:
-        raise OktoNexusError(ErrorCode.PERMISSION_DENIED, "The person did not let this agent create other agents.", {})
-    if repository.created_by(uow, creator_id) >= MAX_CREATED:
-        raise OktoNexusError(ErrorCode.CONFLICT, f"You already created {MAX_CREATED} agents. Use one of them, or ask the "
-                             "person to delete one.", {"limit": MAX_CREATED})
-    harness = harness or profile.harness
-    if harness not in HARNESS_LABELS:
-        raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "That harness is not supported.", {"supported": sorted(HARNESS_LABELS)})
-    if PERMISSION_MODES[profile.harness] and not PERMISSION_MODES[harness] and profile.permission_mode != "auto":
-        raise OktoNexusError(ErrorCode.PERMISSION_DENIED, f"{HARNESS_LABELS[harness]} never asks before it changes something, "
-                             "and you must ask. Choose another harness.", {})
-    mode = profile.permission_mode if profile.permission_mode in PERMISSION_MODES[harness] else None
-    agent_id = console.available_id(uow, name)
-    create_agent_in_uow(deps, uow, auth, agent_id=agent_id, role=creator.role, capabilities=creator.capabilities,
-                        metadata={"display_name": str(name).strip()}, permissions=creator.permissions, preset_id=creator.preset_id)
-    if creator.tags:
-        repos.agents.set_tags(uow, agent_id=agent_id, tags=creator.tags)
-    if creator.comm_scope:
-        repos.agents.set_comm_scope(uow, agent_id=agent_id, comm_scope=creator.comm_scope)
-    repos.policy_bindings.replace(uow, agent_id=agent_id, bindings=repos.policy_bindings.list_for_agent(uow, agent_id=creator_id))
-    for group in repos.agent_groups.list(uow):
-        if repos.agent_groups.get_member(uow, group_id=group.group_id, agent_id=creator_id) is not None:
-            repos.agent_groups.add_member(uow, group_id=group.group_id, agent_id=agent_id)
-    folder = profile.folder or repos.workspaces.get(uow, profile.workspace_id).root_realpath
-    same = harness == profile.harness
-    console.save(uow, agent_id=agent_id, harness=harness, project_root=folder, machine_id=profile.machine_id,
-                 model=model or (profile.model if same else None), thinking=thinking or (profile.thinking if same else None),
-                 instructions=instructions, permission_mode=mode, answers_messages=True, accepts_calls=True, created_by=creator_id)
-    return agent_id
+
+    def __init__(self, deps, *, auth, console, repository) -> None:
+        self._deps, self._auth, self._console, self._repository = deps, auth, console, repository
+
+    def _creator(self, uow, agent_id: str | None) -> _Creator:
+        agent = self._deps.repos.agents.get(uow, agent_id) if agent_id else None
+        profile = self._repository.profile(uow, agent_id) if agent_id else None
+        if agent is None or not agent.is_active or profile is None or not profile.creates_agents:
+            raise _denied("The person did not let this agent create other agents.")
+        own = profile.folder or self._deps.repos.workspaces.get(uow, profile.workspace_id).root_realpath
+        others = [place for place in self._console.places(uow) if place[0].agent_id != agent_id and reachable(agent, place[0])
+                  ] if profile.creates_elsewhere else []
+        return _Creator(agent, profile, [(agent, profile.machine_id, own), *others])
+
+    def _read(self, read):
+        with self._deps.connection_factory.unit_of_work(write=False) as uow:
+            return read(uow)
+
+    def allowed(self, agent_id: str | None) -> bool:
+        try:
+            self._read(lambda uow: self._creator(uow, agent_id))
+        except OktoNexusError as error:
+            if error.code != ErrorCode.PERMISSION_DENIED:
+                raise
+            return False
+        return True
+
+    # -- what it can choose ------------------------------------------------
+
+    async def options(self, creator_id: str | None, *, harness: str | None = None) -> dict[str, Any]:
+        def read(uow):
+            creator = self._creator(uow, creator_id)
+            created = [(profile, folder, self._deps.repos.agents.get(uow, profile.agent_id))
+                       for profile, folder in self._repository.profiles(uow) if profile.created_by == creator_id]
+            return creator, created
+
+        creator, created = await asyncio.to_thread(self._read, read)
+        used = frozenset(machine_id for _, machine_id, _ in creator.places)
+        computers, never = [], {}
+        for item in await self._console.options(creator.places, harness=harness, only=used):
+            offered = []
+            for found in item["harnesses"]:
+                if creator.freer(found["harness"], self._mode(creator.profile.permission_mode, found["harness"])):
+                    never[found["harness"]] = f"{found['label']} is installed, but it never asks before it changes something, and you must ask."
+                else:
+                    offered.append({name: value for name, value in found.items() if name != "permission_modes"})
+            computers.append(item | {"computer_id": item["computer_id"] or NEXUS_COMPUTER, "harnesses": offered})
+        return {"you": self._said(creator.profile, creator.folder), "computers": computers,
+                "you_created": [self._said(profile, folder) | {"name": (agent.metadata or {}).get("display_name") or agent.agent_id}
+                                for profile, folder, agent in created if agent is not None],
+                "you_can_create": max(0, MAX_CREATED - len(created)),
+                "note": "In each computer you can use its folders and every folder inside them."} | ({"not_for_you": never} if never else {})
+
+    @staticmethod
+    def _mode(mode: str | None, harness: str) -> str | None:
+        return mode if mode in PERMISSION_MODES[harness] else None
+
+    @staticmethod
+    def _said(profile, folder: str) -> dict[str, Any]:
+        return {"agent_id": profile.agent_id, "harness": profile.harness, "model": profile.model, "thinking": profile.thinking,
+                "computer_id": profile.machine_id or NEXUS_COMPUTER, "project_root": folder}
+
+    async def _place(self, creator: _Creator, project_root: str | None, computer_id: str | None, *, now: tuple[str | None, str]):
+        """``(computer, folder)``. ``now`` is where the agent is without a choice."""
+        machine_id = now[0] if not computer_id else None if computer_id == NEXUS_COMPUTER else computer_id
+        creator.require_place(machine_id)
+        if not project_root:
+            if machine_id != now[0]:
+                raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "Say in project_root which folder of that computer it works in.", {})
+            return now
+        folder = await self._console.project(project_root, machine_id)
+        creator.require_place(machine_id, folder)
+        return machine_id, folder
+
+    def _check_harness(self, creator: _Creator, harness: str, mode: str | None) -> None:
+        if harness not in HARNESS_LABELS:
+            raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "That harness is not supported.", {"supported": sorted(HARNESS_LABELS)})
+        if creator.freer(harness, mode):
+            raise _denied(f"{HARNESS_LABELS[harness]} would then do more without a question than you may. Choose another harness."
+                          if PERMISSION_MODES[harness] else
+                          f"{HARNESS_LABELS[harness]} never asks before it changes something, and you must ask. Choose another harness.")
+
+    # -- creation ----------------------------------------------------------
+
+    async def create(self, creator_id: str | None, *, name: str, instructions: str, harness: str | None = None, model: str | None = None,
+                     thinking: str | None = None, project_root: str | None = None, computer_id: str | None = None) -> dict[str, Any]:
+        creator = await asyncio.to_thread(self._read, lambda uow: self._creator(uow, creator_id))
+        profile = creator.profile
+        harness = harness or profile.harness
+        self._check_harness(creator, harness, self._mode(profile.permission_mode, harness) if harness in HARNESS_LABELS else None)
+        machine_id, folder = await self._place(creator, project_root, computer_id, now=(profile.machine_id, creator.folder))
+        like = (harness, machine_id) == (profile.harness, profile.machine_id) and not model
+        await self._console.check_choice(harness, machine_id, model=profile.model if like else model, thinking=thinking, chosen=not like)
+        if like:
+            model, thinking = profile.model, thinking or profile.thinking
+        return await asyncio.to_thread(self._create, creator_id, name, folder, dict(
+            harness=harness, machine_id=machine_id, model=model or None, thinking=thinking or None, instructions=instructions))
+
+    def _create(self, creator_id: str, name: str, folder: str, definition: dict[str, Any]) -> dict[str, Any]:
+        deps, repos = self._deps, self._deps.repos
+        with deps.connection_factory.unit_of_work() as uow:
+            creator = self._creator(uow, creator_id)  # The person can have changed it in the meantime.
+            creator.require_place(definition["machine_id"], folder)
+            if self._repository.created_by(uow, creator_id) >= MAX_CREATED:
+                raise OktoNexusError(ErrorCode.CONFLICT, f"You already created {MAX_CREATED} agents. Use one of them, or ask the "
+                                     "person to delete one.", {"limit": MAX_CREATED})
+            mode = self._mode(creator.profile.permission_mode, definition["harness"])
+            self._check_harness(creator, definition["harness"], mode)
+            agent, agent_id = creator.agent, self._console.available_id(uow, name)
+            create_agent_in_uow(deps, uow, self._auth, agent_id=agent_id, role=agent.role, capabilities=agent.capabilities,
+                                metadata={"display_name": str(name).strip()}, permissions=agent.permissions, preset_id=agent.preset_id)
+            if agent.tags:
+                repos.agents.set_tags(uow, agent_id=agent_id, tags=agent.tags)
+            if agent.comm_scope:
+                repos.agents.set_comm_scope(uow, agent_id=agent_id, comm_scope=agent.comm_scope)
+            repos.policy_bindings.replace(uow, agent_id=agent_id, bindings=repos.policy_bindings.list_for_agent(uow, agent_id=creator_id))
+            for group in repos.agent_groups.list(uow):
+                if repos.agent_groups.get_member(uow, group_id=group.group_id, agent_id=creator_id) is not None:
+                    repos.agent_groups.add_member(uow, group_id=group.group_id, agent_id=agent_id)
+            profile = self._console.save(uow, agent_id=agent_id, project_root=folder, permission_mode=mode, answers_messages=True,
+                                         accepts_calls=True, created_by=creator_id, **definition)
+        return self._said(profile, folder)
+
+    # -- changes -----------------------------------------------------------
+
+    def _created(self, uow, creator_id: str | None, agent_id: str):
+        creator, agent = self._creator(uow, creator_id), self._deps.repos.agents.get(uow, agent_id)
+        profile = self._repository.profile(uow, agent_id)
+        if agent is None or profile is None or profile.created_by != creator_id:
+            raise _denied("You can change only the agents that you created. agent_options shows them in you_created.")
+        folder = profile.folder or self._deps.repos.workspaces.get(uow, profile.workspace_id).root_realpath
+        if creator.freer(profile.harness, profile.permission_mode):
+            raise _denied("The person gave this agent more freedom than you have, so only the person can change it.")
+        creator.require_place(profile.machine_id, folder)
+        return creator, agent, profile, folder
+
+    async def change(self, creator_id: str | None, agent_id: str, *, name: str | None = None, instructions: str | None = None,
+                     harness: str | None = None, model: str | None = None, thinking: str | None = None,
+                     project_root: str | None = None, computer_id: str | None = None) -> dict[str, Any]:
+        """``None`` keeps a value, and an empty model or thinking level is the default of the harness."""
+        if all(item is None for item in (name, instructions, harness, model, thinking, project_root, computer_id)):
+            raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "Send at least one value that changes.", {})
+        creator, _, profile, folder = await asyncio.to_thread(self._read, lambda uow: self._created(uow, creator_id, agent_id))
+        harness = harness or profile.harness
+        self._check_harness(creator, harness, self._mode(profile.permission_mode, harness) if harness in HARNESS_LABELS else None)
+        machine_id, folder = await self._place(creator, project_root, computer_id, now=(profile.machine_id, folder))
+        moves = machine_id != profile.machine_id
+        same = model is None and not moves and harness == profile.harness  # The model stays.
+        model = profile.model if same else model
+        if not same or thinking:
+            await self._console.check_choice(harness, machine_id, model=model, thinking=thinking, chosen=not same)
+        if same and thinking is None:
+            thinking = profile.thinking
+        if moves:
+            await self._console.retire(agent_id)  # Its terminal is on the computer that it leaves.
+        return await asyncio.to_thread(self._change, creator_id, agent_id, name, instructions, folder, dict(
+            harness=harness, machine_id=machine_id, model=model or None, thinking=thinking or None))
+
+    def _change(self, creator_id: str, agent_id: str, name, instructions, folder: str, definition: dict[str, Any]) -> dict[str, Any]:
+        with self._deps.connection_factory.unit_of_work() as uow:
+            creator, agent, profile, _ = self._created(uow, creator_id, agent_id)
+            creator.require_place(definition["machine_id"], folder)
+            mode = self._mode(profile.permission_mode, definition["harness"])
+            self._check_harness(creator, definition["harness"], mode)
+            if name is not None:
+                agent_id_from_name(name)
+                with agent_edit(uow, agent_id):
+                    self._deps.repos.agents.upsert(uow, agent_id=agent_id, metadata={**(agent.metadata or {}), "display_name": name.strip()})
+            saved = self._console.save(
+                uow, agent_id=agent_id, project_root=folder, permission_mode=mode, answers_messages=profile.answers_messages,
+                accepts_calls=profile.accepts_calls, nexus_tools=profile.nexus_tools, creates_agents=profile.creates_agents,
+                creates_elsewhere=profile.creates_elsewhere, created_by=profile.created_by,
+                instructions=profile.instructions if instructions is None else instructions, **definition)
+        return self._said(saved, folder)

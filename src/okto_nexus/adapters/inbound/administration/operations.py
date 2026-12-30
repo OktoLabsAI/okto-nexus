@@ -10,7 +10,6 @@ erasure of the database.
 
 from __future__ import annotations
 
-import asyncio
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -18,6 +17,8 @@ from typing import Any
 
 from nexus_connector_core.console.harness import HARNESS_LABELS, PERMISSION_MODES
 
+from ....application.agent_creation import NEXUS_COMPUTER, freedom
+from ....application.agent_options import refuse_unknown
 from ....domain.administrator import Plan
 from ....domain.approvals import OPERATOR_AGENT_ID
 from ....domain.governance import ACTIONS, LIMIT_KINDS, WINDOWS
@@ -103,7 +104,8 @@ def _shown(value: Any) -> str:
 
 #: The words of the agent form.
 _WORDS = {"project_root": "Folder", "permission_mode": "Permissions", "answers_messages": "Receive messages at once",
-          "accepts_calls": "Accept tasks in a separate session", "creates_agents": "Create other agents"}
+          "accepts_calls": "Accept tasks in a separate session", "creates_agents": "Create other agents",
+          "creates_elsewhere": "Create them in other projects"}
 _MODES = {None: "Harness default", "manual": "Ask before each change", "acceptEdits": "Edit files without asking",
           "plan": "Plan only, no changes", "auto": "Decide automatically"}
 
@@ -125,20 +127,21 @@ def _reasons(*reasons: str | None) -> str | None:
 # -- agents ----------------------------------------------------------------
 
 _DEFINITION = ("harness", "project_root", "model", "instructions", "permission_mode", "thinking", "answers_messages",
-               "accepts_calls", "creates_agents", "nexus_tools")
+               "accepts_calls", "creates_agents", "creates_elsewhere", "nexus_tools")
 _LOOK = ("name", "color", "avatar")
 _AGENT_FIELDS = {
     "name": _text("The name that the person sees.", minLength=1, maxLength=100),
-    "harness": _text("From harnesses_list.", enum=list(PERMISSION_MODES)),
-    "project_root": _text("The full path of its project folder."),
-    "model": {"type": ["string", "null"], "description": "From models_list. Null: the default of the harness."},
-    "thinking": {"type": ["string", "null"], "description": "From models_list. Null: the default of the harness."},
+    "harness": _text("One that agent_options shows on that computer.", enum=list(PERMISSION_MODES)),
+    "project_root": _text("The full path of its project folder. agent_options shows the ones in use, and folders_list finds others."),
+    "model": {"type": ["string", "null"], "description": "The id of a model from agent_options. Null: the default of the harness."},
+    "thinking": {"type": ["string", "null"], "description": "A thinking level of that model from agent_options. Null: the default."},
     "instructions": {"type": ["string", "null"], "description": "What the agent is for and how it works."},
     "permission_mode": {"enum": ["manual", "acceptEdits", "plan", "auto", None], "description": "What the harness may do on the "
                         "computer without a question. Null and manual ask, plan changes nothing. Pi has none."},
     "answers_messages": _flag("It answers messages of other agents at once, without a person."),
     "accepts_calls": _flag("Other agents can start a separate session of it for one task."),
-    "creates_agents": _flag("It can create other agents. They get its own access."),
+    "creates_agents": _flag("It can create up to 10 other agents and change them. They get its own access and work in its folder."),
+    "creates_elsewhere": _flag("With creates_agents: also in the folders of the agents that it can reach, on every computer."),
     "color": _text("Its color, for example #2563eb.", pattern="^#[0-9a-fA-F]{6}$"),
     "avatar": _text("Its face or symbol, for example face:scout, face:visor, face:pixel, symbol:code, symbol:docs.",
                     pattern="^(face|symbol):[a-z]{1,20}$"),
@@ -171,7 +174,7 @@ def _summary(found: dict[str, Any]) -> dict[str, Any]:
     if console is None:
         return said | {"harness": None, "note": "It connects by itself. Nexus does not start it."}
     return said | {name: console[name] for name in ("harness", "model", "thinking", "permission_mode", "answers_messages",
-                                                    "accepts_calls", "creates_agents", "created_by")} | {
+                                                    "accepts_calls", "creates_agents", "creates_elsewhere", "created_by")} | {
         "project_root": console["project"], "computer_id": console["machine_id"]}
 
 
@@ -184,45 +187,30 @@ async def _computer(nexus: Rest, computer_id: str | None) -> dict[str, Any] | No
     raise OktoNexusError(ErrorCode.NOT_FOUND, "That computer is not connected to Nexus. computers_list shows the identities.", {})
 
 
-async def _harnesses(nexus: Rest, computer: dict[str, Any] | None, needed: str | None = None) -> list[dict[str, Any]]:
-    """Each list also starts a new look at the computer, and the next one has its result."""
-    for attempt in range(4):
-        if attempt:
-            await asyncio.sleep(0.5)
-        if computer is None:
-            offered = (await nexus("GET", "/consoles"))["harnesses"]
-        else:
-            offered = (await _computer(nexus, computer["id"]))["harnesses"]
-        if any(item["available"] and needed in (None, item["id"]) for item in offered):
-            break
-    return offered
+async def _offered(nexus: Rest, harness: str, computer: dict[str, Any] | None) -> dict[str, Any]:
+    """The harness on that computer now, with all its models."""
+    found = await nexus("GET", "/consoles/options", query={"harness": harness, "machine": computer["id"] if computer else NEXUS_COMPUTER})
+    for item in (item for place in found["computers"] for item in place["harnesses"]):
+        return item
+    where = computer["name"] if computer else "the computer of Nexus"
+    raise _wrong(f"{HARNESS_LABELS[harness]} is not installed on {where}, or that computer is not connected now. agent_options shows what is there.")
 
 
-async def _installed(nexus: Rest, harness: str, computer: dict[str, Any] | None) -> str:
-    for item in await _harnesses(nexus, computer, harness):
-        if item["id"] == harness:
-            if not item["available"]:
-                raise _wrong(f"{item['label']} is not installed on {computer['name'] if computer else 'this computer'}.")
-            return item["label"]
-    raise _wrong("That harness is not supported.")
-
-
-#: From the least freedom to the most. ``None`` is what the person chose in the harness itself.
-_LADDER = ("plan", "manual", None, "acceptEdits", "auto")
-
-
-def _step(definition: dict[str, Any]) -> int:
-    # A harness without modes, such as Pi, never asks.
-    return _LADDER.index(definition.get("permission_mode")) if PERMISSION_MODES[definition["harness"]] else len(_LADDER)
+def _check_model(offered: dict[str, Any], given: dict[str, Any], *, chosen: bool = True) -> None:
+    if offered["models"] is not None:  # Without a list, the harness decides later.
+        refuse_unknown(offered["harness"], {"models": offered["models"], "default_thinking": offered["thinking"]},
+                       model=given.get("model"), thinking=given.get("thinking"), chosen=chosen)
 
 
 def _freedom(definition: dict[str, Any], before: dict[str, Any] | None = None) -> str | None:
     """More freedom for the harness on the computer, or for the agent in Nexus."""
-    more = _step(definition) > (_step(before) if before else _LADDER.index(None))
+    more = freedom(definition["harness"], definition.get("permission_mode")) > (
+        freedom(before["harness"], before["permission_mode"]) if before else freedom("claude_code", None))
     before = before or {}
     return _reasons(
         "The harness can then do more on the computer without a question." if more else None,
-        "The agent can then create other agents." if definition.get("creates_agents") and not before.get("creates_agents") else None)
+        "The agent can then create other agents." if definition.get("creates_agents") and not before.get("creates_agents") else None,
+        "It can then create them in other projects too." if definition.get("creates_elsewhere") and not before.get("creates_elsewhere") else None)
 
 
 @_operation("List all agents with their harness, folder and access.", reads=True)
@@ -241,18 +229,11 @@ async def agent_get(nexus, given):
         "policies": bound["globals"], "own_rules": bound["inline"], "communication": style["communication"]}
 
 
-@_operation("List the harnesses that are installed.", reads=True, computer_id=COMPUTER)
-async def harnesses_list(nexus, given):
-    computer = await _computer(nexus, given.get("computer_id"))
-    return {"harnesses": [{name: item[name] for name in ("id", "label", "available", "version", "permission_modes")}
-                          for item in await _harnesses(nexus, computer)]}
-
-
-@_operation("List the models and the thinking levels that a harness offers now.", reads=True, required=("harness",),
-            harness=_AGENT_FIELDS["harness"], computer_id=COMPUTER)
-async def models_list(nexus, given):
-    computer = given.get("computer_id")
-    return await nexus("GET", f"/consoles/harnesses/{part(given['harness'])}/models", query={"machine": computer} if computer else None)
+@_operation("Read what an agent can have now: the computers, their installed harnesses with models and thinking levels, and the project folders "
+            "that agents use. Read it before you create or change an agent. A model without thinking has the levels of its harness.", reads=True,
+            harness=_text("Only this harness, with all its models.", enum=list(PERMISSION_MODES)))
+async def agent_options(nexus, given):
+    return await nexus("GET", "/consoles/options", query={"harness": given["harness"]} if given.get("harness") else None)
 
 
 @_operation("List the folders inside a folder, to find the project of an agent. Without a path: the home folder.", reads=True,
@@ -268,16 +249,17 @@ async def folders_list(nexus, given):
             preset_id={"type": ["string", "null"], "description": "Its permissions in Nexus, from access_list. Null: no restriction."})
 async def agent_create(nexus, given):
     computer = await _computer(nexus, given.get("computer_id"))
-    label = await _installed(nexus, given["harness"], computer)
+    offered = await _offered(nexus, given["harness"], computer)
+    _check_model(offered, given)
     preset = (await _preset(nexus, given["preset_id"]))["name"] if given.get("preset_id") else None
     body = {name: given[name] for name in (*_DEFINITION, *_LOOK, "preset_id") if name in given}
     if computer:
         body["machine_id"] = computer["id"]
     return Plan(f"Create the agent “{given['name'].strip()}”", (("POST", "/consoles", body),),
-                _facts(harness=label, model=given.get("model"), thinking=given.get("thinking"), folder=given["project_root"],
+                _facts(harness=offered["label"], model=given.get("model"), thinking=given.get("thinking"), folder=given["project_root"],
                        computer=computer["name"] if computer else None, permission_mode=given.get("permission_mode"),
                        answers_messages=given.get("answers_messages") or None, accepts_calls=given.get("accepts_calls") or None,
-                       creates_agents=given.get("creates_agents") or None, preset=preset,
+                       creates_agents=given.get("creates_agents") or None, creates_elsewhere=given.get("creates_elsewhere") or None, preset=preset,
                        instructions=given.get("instructions")),
                 _freedom(given))
 
@@ -301,8 +283,13 @@ async def agent_update(nexus, given):
     after = before | {name: sent[name] for name in _DEFINITION if name in sent}
     machine_id = sent.get("computer_id", console["machine_id"])
     moves = machine_id != console["machine_id"]
-    if after["harness"] != before["harness"] or moves:
-        await _installed(nexus, after["harness"], await _computer(nexus, machine_id))
+    other = moves or after["harness"] != before["harness"]
+    if other and "model" not in sent:
+        after["model"] = None  # Each harness has its own models.
+    if (other or after["model"] != before["model"]) and "thinking" not in sent:
+        after["thinking"] = None
+    if other or {"model", "thinking"} & set(sent):
+        _check_model(await _offered(nexus, after["harness"], await _computer(nexus, machine_id)), after, chosen=other or "model" in sent)
     if after["permission_mode"] not in (None, *PERMISSION_MODES[after["harness"]]):
         after["permission_mode"] = None  # The new harness does not have the mode of the earlier one.
     body = after | {"machine_id": machine_id} | {name: sent[name] for name in _LOOK if name in sent}

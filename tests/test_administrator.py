@@ -192,6 +192,28 @@ def test_it_creates_an_agent_at_once(world):
     assert "Person: Create a seller" in world.harness.seen[1][1] and "Create the agent “Shop” - done" in world.harness.seen[1][1]
 
 
+def test_it_knows_what_an_agent_can_have_and_uses_only_that(world, monkeypatch):
+    async def listed(harness):
+        names = {"claude_code": ["opus", "haiku"], "codex": ["gpt-6"]}[harness]
+        return {"default_thinking": ["high"], "models": [{"id": name, "name": name.title(), "description": None, "group": None,
+                                                          "thinking": ["high"]} for name in names]}
+
+    monkeypatch.setattr(world.app.state.console_machines.get(None), "models", listed)
+    world.ask(shop(world, model="opus", thinking="high"), ("agent_options", {}), ("agent_options", {"harness": "codex"}),
+              shop(world, name="Two", model="gpt-6"), shop(world, name="Two", harness="pi"), shop(world, name="Two", thinking="low"))
+    _, every, codex, model, harness, thinking = world.harness.results
+    [computer] = every["computers"]
+    assert computer["computer_id"] is None and computer["folders"] == [{"project_root": world.agents()["shop"]["project"], "agents": ["shop"]}]
+    assert [item["harness"] for item in computer["harnesses"]] == ["claude_code", "codex"]
+    assert computer["harnesses"][0]["models"][0] == {"id": "opus", "name": "Opus"} and "plan" in computer["harnesses"][0]["permission_modes"]
+    assert [item["harness"] for item in codex["computers"][0]["harnesses"]] == ["codex"]
+    assert "opus" in model["error"]["details"]["models"] and "not installed" in harness["error"]["message"] and "low" in thinking["error"]["message"]
+    assert set(world.agents()) == {"shop"} and "agent_options" in world.harness.seen[0][0].system
+    # Another harness has other models, so the earlier one does not stay.
+    world.ask(("agent_update", {"agent_id": "shop", "harness": "codex"}))
+    assert (world.agents()["shop"]["harness"], world.agents()["shop"]["model"], world.agents()["shop"]["thinking"]) == ("codex", None, None)
+
+
 def test_a_deletion_waits_for_the_person(world):
     world.ask(shop(world))
     message = world.ask(("agent_delete", {"agent_id": "shop"}), ("agent_delete", {"agent_id": "shop"}))
@@ -227,7 +249,8 @@ def test_an_allowed_change_must_still_mean_the_same(world):
 
 @pytest.mark.parametrize("changes, reason", [
     ({"permission_mode": "auto"}, "without a question"), ({"permission_mode": "acceptEdits"}, "without a question"),
-    ({"creates_agents": True}, "create other agents"), ({"permission_mode": "plan"}, None), ({"permission_mode": "manual"}, None)])
+    ({"creates_agents": True}, "create other agents"), ({"creates_agents": True, "creates_elsewhere": True}, "in other projects"),
+    ({"permission_mode": "plan"}, None), ({"permission_mode": "manual"}, None)])
 def test_more_freedom_for_a_new_agent_waits(world, changes, reason):
     [action] = world.ask(shop(world, **changes))["actions"]
     assert (action["state"], "shop" in world.agents()) == (("done", True) if reason is None else ("waiting", False))

@@ -50,6 +50,8 @@ class ProfileBody(BaseModel):
     accepts_calls: bool = False
     nexus_tools: bool = True
     creates_agents: bool = False
+    #: Also in the folders of the other agents, not only in its own one.
+    creates_elsewhere: bool = False
     thinking: str | None = Field(default=None, max_length=32)
     # Who the agent is on the screen. A field that is not sent does not change.
     name: str | None = Field(default=None, min_length=1, max_length=100)
@@ -183,6 +185,18 @@ def build_router() -> APIRouter:
                 item["instructions"] = None
                 item["activity"]["tasks"] = [task | {"text": None} for task in item["activity"]["tasks"]]
         return _ok({"allowed": allowed, "harnesses": harnesses, "items": items})
+
+    @router.get("/consoles/options")
+    async def list_options(request: Request, harness: str | None = None, machine: str | None = None):
+        """Everything that an agent can have now, in one answer. ``machine=nexus`` is the computer of Nexus."""
+        from ....application.agent_creation import NEXUS_COMPUTER
+        try:
+            await _authorize(request)
+            only = None if machine is None else frozenset({None if machine == NEXUS_COMPUTER else machine})
+            result = await request.app.state.agent_console.options(harness=harness, only=only)
+        except OktoNexusError as error:
+            return _map_error(error)
+        return _ok({"computers": result})
 
     @router.get("/consoles/folders")
     async def choose_folder(request: Request, path: str | None = Query(default=None, max_length=4096),

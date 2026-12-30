@@ -328,8 +328,9 @@ Details that can matter:
 - its harness starts without a terminal, files, your instructions, skills or other MCP
   servers. Antigravity cannot start this way, so it is not in the list. With Codex, the
   `AGENTS.md` of your Codex folder still applies;
-- to find the project of an agent it can list the names of folders, but it cannot open a
-  file;
+- it reads which computers, harnesses, models, thinking levels and project folders you have
+  now, and it can choose only from them. To find another project it can list the names of
+  folders, but it cannot open a file;
 - it cannot read conversations, see or create keys, answer approvals, connect a new
   computer or erase the database. You do this in the dashboard;
 - its chat opens only where terminals open. Everything that it did is in the chat and in
@@ -337,11 +338,17 @@ Details that can matter:
 - it uses your account of the harness. Each request, and each answer to its questions,
   is one run.
 
-An ordinary agent can get one single tool, to create other agents: select **Create other
-agents** in its form. A new agent works in the same folder of the same computer and gets
-the permissions, policies, tags, capabilities and groups of its creator. It cannot
-create agents, and it cannot ask you less often than its creator. One agent can have up
-to 10.
+An ordinary agent can also create other agents, when you select **Create other agents** in
+its form. It then gets three tools: `agent_options` shows the computers, installed
+harnesses, models, thinking levels and folders that it can choose now, `agent_create`
+creates an agent and `agent_update` changes one that it created. A new agent gets the
+permissions, policies, tags, capabilities and groups of its creator. It cannot create
+agents, and it cannot ask you less often than its creator. One agent can have up to 10.
+
+The new agents work in the folder of their creator or inside it. Select **Also in other
+projects** to allow the folder of every agent that the creator can reach too, also on your
+other computers. An agent that you give more freedom, or move to another place, can then be
+changed only by you.
 
 ## Use the harnesses of another computer
 
