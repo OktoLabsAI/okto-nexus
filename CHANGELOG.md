@@ -92,6 +92,16 @@ Dashboard
   that shows when it connected.
 - Remove the automatic welcome window and the automatic metrics question.
 
+Sessions that Nexus manages
+
+- Let a very long session continue. Its journal kept every event that Nexus already
+  had, and after about 40,000 events each new turn was refused with `JOURNAL_FULL`.
+  Nexus now removes them from the journal and keeps the complete history itself. A
+  session on a remote Connector still has this limit.
+- Connect a project whose name has `/`, `\` or `:`.
+- Show the terminal and the input of a reused session. The page waited for steps that
+  belong only to a new one.
+
 ### 0.3.10
 
 No database migration. Core stays at 0.0.17 and Connector at 0.0.16.
