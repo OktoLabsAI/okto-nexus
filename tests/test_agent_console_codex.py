@@ -70,7 +70,7 @@ def until(check, seconds=8):
 
 def processes(root):
     """The programs of this test, without the ones of a parallel test."""
-    lines = subprocess.run(["/bin/ps", "-axo", "command"], capture_output=True, text=True).stdout.splitlines()
+    lines = subprocess.run(["/bin/ps", "-axwwo", "command"], capture_output=True, text=True).stdout.splitlines()
     return [line for line in lines if str(root / "bin" / "codex") in line]
 
 
@@ -152,7 +152,7 @@ def test_the_terminal_ends_when_the_server_of_codex_stops(codex):
     client.post("/api/v1/consoles/code-reviewer/open", json={})
     with stream(client) as ws:
         read_until(ws, "READY")
-        lines = subprocess.run(["/bin/ps", "-axo", "pid,command"], capture_output=True, text=True).stdout.splitlines()
+        lines = subprocess.run(["/bin/ps", "-axwwo", "pid,command"], capture_output=True, text=True).stdout.splitlines()
         [server] = [int(line.split()[0]) for line in lines if str(root / "bin" / "codex") + " app-server --listen" in line]
         os.kill(server, signal.SIGKILL)
         read_until(ws, "The server of Codex stopped.")
