@@ -111,6 +111,9 @@ def test_partial_install_resumes_without_new_setup_or_model_test(login, capsys, 
     review = plan(r, capsys, '--start-at-login')
     if failure == 'drain_timeout':
         r.process['drain'] = False
+        # Only the drain gets a short limit. The setup before it can be slow.
+        stop = r.service.stop
+        monkeypatch.setattr(r.service, 'stop', lambda **options: stop(**options | dict(timeout=.3)))
     else:
         write = connect.atomic_json
         injected = False
@@ -121,12 +124,12 @@ def test_partial_install_resumes_without_new_setup_or_model_test(login, capsys, 
                 raise OSError('Injected checkpoint response loss after native registration')
             return write(path, value)
         monkeypatch.setattr(connect, 'atomic_json', fail_once)
-    code, result = apply(r, capsys, review, '--timeout', '.3')
+    code, result = apply(r, capsys, review)
     assert code == 3, result
     if failure == 'checkpoint_loss':
         assert result['possible_effect'] is True
     else:
-        assert result['state'] == 'login_start_pending' and result['setup_state'] == 'configured'
+        assert result['state'] == 'login_start_pending' and result['setup_state'] == 'configured', result
     saved = read_json(r.path)
     assert saved['state'] == 'done' and saved['login_start_operation']['state'] == 'pending'
     run_id = saved['request']['client_intent_id']
