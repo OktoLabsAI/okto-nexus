@@ -35,6 +35,9 @@ from .ports import Clock, ConsoleMachine, ConsoleMachineRepository
 #: How long Nexus expects a new computer after the person asked for one.
 WINDOW_SECONDS = 600.0
 _MAX_PENDING = 8
+#: Each start of the pairing shows the code to the other side, but not yet to the person. Somebody
+#: between the two computers could repeat it until two codes are equal: once in 2^30.
+_MAX_TRIES = 30
 
 
 @dataclass(eq=False)
@@ -71,6 +74,7 @@ class ConsoleMachineService:
         self._known: dict[str, Machine] = {}
         self._pending: dict[str, Pending] = {}
         self._window = 0.0
+        self._tries = 0
         self._callback: Callable[[str | None], None] = lambda machine_id: None
         local.on_change(lambda: self._callback(None))
         self._read()
@@ -145,11 +149,13 @@ class ConsoleMachineService:
             "pending": [{"id": item.pending_id, "name": item.machine.name, "host_name": item.machine.host_name,
                          "platform": item.machine.platform, "code": item.code, "address": item.address}
                         for item in self._pending.values()],
-            "expects_seconds": max(0, round(self._window - now)), "port": self.port, "problem": self.problem}
+            "expects_seconds": max(0, round(self._window - now)), "port": self.port,
+            "problem": self.problem or (None if self._tries < _MAX_TRIES else
+                                        "Something in the network tried to connect many times, so Nexus stopped waiting.")}
 
     def expect(self) -> None:
         """The person wants to connect a computer now."""
-        self._window = time.monotonic() + WINDOW_SECONDS
+        self._window, self._tries = time.monotonic() + WINDOW_SECONDS, 0
         self.changed.set()
 
     def wants_port(self) -> bool:
@@ -209,8 +215,7 @@ class ConsoleMachineService:
                 self._name_projects(uow, machine)
                 return machine
 
-        machine = await asyncio.to_thread(write)
-        self._known[machine_id] = machine
+        self._remember(await asyncio.to_thread(write))
         if machine_id in self._hosts:
             self._hosts[machine_id].peer.name = name
 
@@ -287,8 +292,12 @@ class ConsoleMachineService:
                 return machine
 
         machine = await asyncio.to_thread(write)
-        self._known[machine.machine_id] = machine
+        self._remember(machine)
         return machine
+
+    def _remember(self, machine: Machine) -> None:
+        if machine.machine_id in self._hosts:  # The person can remove it at the same moment.
+            self._known[machine.machine_id] = machine
 
     def _name_projects(self, uow, machine: Machine) -> None:
         for workspace_id, folder in self._repository.projects(uow, machine.machine_id):
@@ -321,6 +330,9 @@ class ConsoleMachineService:
         machine = await asyncio.to_thread(read)
         if any(item.machine.name.lower() == machine.name.lower() and item.key_hash != key_hash for item in self._pending.values()):
             raise Refused(NAME_TAKEN, f"Another computer that waits now already has the name {machine.name}. Choose another one.")
+        self._tries += 1
+        if self._tries >= _MAX_TRIES:
+            self._window = 0.0
         mine = new_secret()
         theirs = await number(mine)
         if digest(theirs) != hello.get("promise"):
@@ -356,7 +368,7 @@ class ConsoleMachineService:
             if machine is not None:
                 machine = replace(machine, last_seen_at=self._clock.now_iso())
                 self._repository.seen(uow, machine)
-                self._known[machine_id] = machine
+                self._remember(machine)
 
     async def shutdown(self) -> None:
         """Terminals and answers of the other computers continue there."""

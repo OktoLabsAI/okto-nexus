@@ -8,6 +8,7 @@ never holds a database transaction while it waits for a computer.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import uuid
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
@@ -68,6 +69,11 @@ def _iso(epoch: float | None) -> str | None:
     return None if not epoch else datetime.fromtimestamp(epoch, UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+def _identity(turn: ConsoleTurn) -> str:
+    """What another computer remembers of a turn. SQLite gives the number of a deleted turn again."""
+    return f"{turn.turn_id}-{hashlib.sha256(turn.message_id.encode()).hexdigest()[:32]}"
+
+
 def _identities(sessions) -> list[str]:
     return [item for session in sessions for item in (session.native_session_id, session.copied_from) if item]
 
@@ -97,6 +103,9 @@ class AgentConsoleService:
         self._states: dict[str, dict[str, Any]] = {}
         self._lookups: dict[str | None, asyncio.Task] = {}
         self._tasks: set[asyncio.Task] = set()
+        # The computer of each agent. A computer does not speak for the agents of another one.
+        with factory.unit_of_work(write=False) as uow:
+            self._places = {profile.agent_id: profile.machine_id for profile, _ in repository.profiles(uow)}
         machines.on_change(self._machine_changed)
 
     def _start(self, work, name: str) -> None:
@@ -252,7 +261,7 @@ class AgentConsoleService:
             state, since, tasks = WORKING, work.since, [task(work.turn, work.since)]
         elif found is not None and found["state"] != OFF:
             state, since, typed, entered = found["state"], found["since"], found["typed"], found["entered"]
-            turn = self._repository.turn(uow, entered[0]) if entered else None
+            turn = self._entered(uow, agent_id, entered[0]) if entered else None
             if state in (IDLE, OPEN):
                 pass
             elif turn is not None and (typed is None or entered[1] >= typed[1]):
@@ -263,6 +272,12 @@ class AgentConsoleService:
         tasks += [task(item.turn, item.since, separate=True) for item in list(self._calls.values())
                   if item.turn.agent_id == agent_id]
         return {"state": state, "since": _iso(since), "tasks": tasks}
+
+    def _entered(self, uow, agent_id: str, identity: Any) -> ConsoleTurn | None:
+        """The message that this agent works on, as its computer told."""
+        number = str(identity).partition("-")[0]
+        turn = self._repository.turn(uow, int(number)) if number.isdecimal() and len(number) < 19 else None
+        return turn if turn is not None and turn.agent_id == agent_id and _identity(turn) == identity else None
 
     def harness_names(self, uow) -> dict[str, str]:
         """The harness of every persistent agent, for the lists that show all agents."""
@@ -320,6 +335,7 @@ class AgentConsoleService:
                                  nexus_tools=bool(nexus_tools), accepts_calls=bool(accepts_calls), machine_id=machine_id,
                                  folder=None if machine_id is None else project_root)
         self._repository.save_profile(uow, profile, now)
+        uow.after_commit(lambda: self._places.update({agent_id: machine_id}))
         if not profile.answers_messages:
             self._repository.drop_waiting_turns(uow, agent_id)
         return profile
@@ -523,7 +539,7 @@ class AgentConsoleService:
 
     def live(self) -> frozenset[str]:
         """Agents whose open terminal can receive a message. Safe from any thread."""
-        return frozenset().union(*(machine.live() for machine in self._machines.all().values()))
+        return self._at_their_place("live")
 
     def reachable(self) -> frozenset[str]:
         """The other computers that are connected now."""
@@ -533,7 +549,7 @@ class AgentConsoleService:
         """``False`` when the harness cannot receive now, for example while it starts."""
         async with self._opening.setdefault(turn.agent_id, asyncio.Lock()):
             machine = await asyncio.to_thread(self._machine_of, turn.agent_id)
-            return turn.agent_id in machine.live() and await machine.deliver(turn.agent_id, text, turn.turn_id)
+            return turn.agent_id in machine.live() and await machine.deliver(turn.agent_id, text, _identity(turn))
 
     async def place(self, agent_id: str, workspace_id: str, files) -> list:
         """The same files, with the paths that the harness can read."""
@@ -545,7 +561,11 @@ class AgentConsoleService:
 
     def terminals(self) -> frozenset[str]:
         """Agents with an open terminal."""
-        return frozenset().union(*(machine.running() for machine in self._machines.all().values()))
+        return self._at_their_place("running")
+
+    def _at_their_place(self, which: str) -> frozenset[str]:
+        return frozenset(agent_id for machine_id, machine in self._machines.all().items()
+                         for agent_id in getattr(machine, which)() if self._places.get(agent_id) == machine_id)
 
     def on_free(self, callback) -> None:
         self._free = callback
@@ -560,7 +580,7 @@ class AgentConsoleService:
         agent_id = turn.agent_id
         work = _Work(turn, asyncio.current_task(), self._clock.now_epoch())
         profile, folder, sessions = await asyncio.to_thread(self._read_agent, agent_id)
-        machine, key = self._machines.get(profile.machine_id), self._key(profile, turn)
+        machine, key = self._machines.get(profile.machine_id), _identity(turn)
         place, name = (self._calls, turn.turn_id) if turn.stateless else (self._turns, agent_id)
         result = None
         try:
@@ -588,10 +608,6 @@ class AgentConsoleService:
             await self.confirm(profile.harness, profile.machine_id)
         return result
 
-    @staticmethod
-    def _key(profile: ConsoleProfile, turn: ConsoleTurn) -> str:
-        return f"{profile.machine_id or 'here'}-{turn.turn_id}"
-
     async def end_turn(self, turn: ConsoleTurn, *, stop: bool = False) -> None:
         """Nexus recorded the end of this turn. Its computer does not have to keep the answer."""
         async def tell(machine, key):
@@ -605,7 +621,7 @@ class AgentConsoleService:
         with self._factory.unit_of_work(write=False) as uow:
             profile = self._repository.profile(uow, turn.agent_id)
         if profile is not None and profile.machine_id is not None and profile.machine_id in self._machines.all():
-            self._start(tell(self._machines.get(profile.machine_id), self._key(profile, turn)), "agent-console-taken")
+            self._start(tell(self._machines.get(profile.machine_id), _identity(turn)), "agent-console-taken")
 
     async def returned(self, turn: ConsoleTurn) -> None:
         """Wait until the computer of this agent is connected."""

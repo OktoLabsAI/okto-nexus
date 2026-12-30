@@ -35,13 +35,16 @@ class McpToolCalls:
         profile = await anyio.to_thread.run_sync(read)
         if profile is None or profile.machine_id != machine_id or not profile.nexus_tools:
             return {"status": 403, "type": "application/json", "body": '{"error": "This agent does not run on this computer."}'}
+        here = self._here(body, self._machines().project(machine_id, profile.folder))
+        if here is None:
+            return {"status": 400, "type": "application/json", "body": '{"error": "This call is not valid."}'}
         if self._client is None:
             self._client = httpx.AsyncClient(transport=httpx.ASGITransport(app=self._app, raise_app_exceptions=False),
                                              base_url="http://127.0.0.1", timeout=None)
         address, key = self._keys.issue(agent_id)
         try:
             answer = await self._client.post(
-                address or "/mcp/", content=self._here(body, self._machines().project(machine_id, profile.folder)).encode(),
+                address or "/mcp/", content=here.encode(),
                 headers={"x-api-key": key, "content-type": "application/json", "accept": "application/json, text/event-stream"}
                 | ({_MCP_VERSION: version} if version else {}))
         finally:
@@ -49,14 +52,19 @@ class McpToolCalls:
         return {"status": answer.status_code, "type": answer.headers.get("content-type", ""), "body": answer.text}
 
     @staticmethod
-    def _here(body: str, project: str) -> str:
-        """A folder of the other computer means nothing here. The project has its own one."""
+    def _here(body: str, project: str) -> str | None:
+        """A folder of the other computer means nothing here. The project has its own one.
+
+        The tools read only what this function understood and wrote again. With the text that
+        came, another reader could find a folder of this computer in it. ``None`` refuses it."""
         try:
             call = json.loads(body)
-            given = call["params"]["arguments"]
-            if "project_root" not in given:
-                return body
+        except (ValueError, RecursionError):
+            return None
+        if not isinstance(call, dict):
+            return None
+        given = call.get("params")
+        given = given.get("arguments") if isinstance(given, dict) else None
+        if isinstance(given, dict) and "project_root" in given:
             given["project_root"] = project
-        except (ValueError, KeyError, TypeError):
-            return body
         return json.dumps(call)

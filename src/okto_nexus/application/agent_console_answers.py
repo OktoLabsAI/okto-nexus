@@ -59,8 +59,8 @@ class AgentConsoleAnswers:
         self._changed = asyncio.Event()
         self._owner: asyncio.Task | None = None
         self._running: dict[int, tuple[ConsoleTurn, asyncio.Task]] = {}
-        # Those that wait for a computer that is away. They take no place from the others.
-        self._away: set[int] = set()
+        # The computer of each one that runs. One that is away takes no place from the others.
+        self._places: dict[int, str | None] = {}
 
     # -- called by the message service, inside and after its transaction --
 
@@ -126,7 +126,7 @@ class AgentConsoleAnswers:
     async def _run(self) -> None:
         for turn in await asyncio.to_thread(self._interrupted):
             if await asyncio.to_thread(self._console.on_another_machine, turn.agent_id) is not None:
-                self._begin(turn, again=True)  # It may still run there, or its answer waits there.
+                await self._begin(turn, again=True)  # It may still run there, or its answer waits there.
             else:
                 await self._finish(turn, "failed", "Nexus stopped before I finished this message. "
                                    "Send it again if you still need an answer.")
@@ -154,14 +154,16 @@ class AgentConsoleAnswers:
             return self._repository.interrupted_turns(uow)
 
     async def _start_waiting(self) -> None:
-        free = MAX_PARALLEL - len(self._running.keys() - self._away)
+        online = self._console.reachable()
+        free = MAX_PARALLEL - sum(place is None or place in online for place in self._places.values())
         if free <= 0:
             return
         busy = frozenset(turn.agent_id for turn, _ in self._running.values() if not turn.stateless)
         for turn in await asyncio.to_thread(self._claim, busy, self._console.terminals(), free):
-            self._begin(turn)
+            await self._begin(turn)
 
-    def _begin(self, turn: ConsoleTurn, *, again: bool = False) -> None:
+    async def _begin(self, turn: ConsoleTurn, *, again: bool = False) -> None:
+        self._places[turn.turn_id] = await asyncio.to_thread(self._console.on_another_machine, turn.agent_id)
         task = asyncio.create_task(self._answer(turn, again=again), name="agent-console-answer")
         self._running[turn.turn_id] = (turn, task)
 
@@ -232,6 +234,7 @@ class AgentConsoleAnswers:
             await self._finish(turn, "failed", "I could not answer this message because of an internal error.")
         finally:
             self._running.pop(turn.turn_id, None)
+            self._places.pop(turn.turn_id, None)
             self._changed.set()
 
     async def _result(self, turn: ConsoleTurn, again: bool) -> dict | None:
@@ -256,12 +259,8 @@ class AgentConsoleAnswers:
                 if not is_offline(error):
                     raise
                 again = True
-                self._away.add(turn.turn_id)
                 self._changed.set()
-                try:
-                    await self._console.returned(turn)
-                finally:
-                    self._away.discard(turn.turn_id)
+                await self._console.returned(turn)
 
     def _name(self, agent_id: str) -> str:
         with self._factory.unit_of_work(write=False) as uow:
