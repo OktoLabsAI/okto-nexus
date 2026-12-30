@@ -142,6 +142,17 @@ def test_restart_isolates_fault_and_accepts_new_local_and_remote_agents(tmp_path
             owner.native_factory = healthy_native
             eventually(lambda: binding_ready(healthy_binding))
             wait_receipt(restored, admit(restored, healthy_binding, 'healthy-after', 'runtime.start', new_session=True))
+            # The first inventory after a restart can still lack the versions of the
+            # programs. The new agent selects from the complete one.
+            def inventory_complete():
+                from nexus_connector_core import calculate_inventory_revision
+                batch = app.state.embedded_inventory_owner.published_batch
+                with deps.connection_factory.unit_of_work(write=False) as uow:
+                    published = uow.connection.execute('SELECT inventory_revision FROM execution_inventory_current '
+                        'WHERE executor_id=?', (healthy_binding['executor_id'],)).fetchone()[0]
+                return published == setup[4]['inventory_revision'] == calculate_inventory_revision(
+                    batch.candidates, observations=batch.coverage())
+            eventually(inventory_complete)
             newcomer = create_agent(current, 'new-local')
             newcomer, new_binding, new_native = connect_local(newcomer, agent_id='new-local')
             eventually(lambda: binding_ready(new_binding))
