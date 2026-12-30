@@ -3,7 +3,7 @@ Harness marks in the Okto Nexus dashboard
 The marks name the program that runs an agent. They are trademarks of their
 owners, who do not sponsor or endorse Okto Nexus.
 
-Claude Code and Codex marks: Lobe Icons, https://github.com/lobehub/lobe-icons
+Claude Code, Codex and Antigravity marks: Lobe Icons, https://github.com/lobehub/lobe-icons
 Copyright (c) 2023 LobeHub
 
 Pi mark: https://pi.dev, https://github.com/earendil-works/pi

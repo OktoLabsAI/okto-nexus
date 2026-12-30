@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import sqlite3
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from ....domain.harness_sessions import SESSION_ID, HarnessSession, harness_session
 from ..process_liveness import process_exited
-from .harnesses import claude_home, codex_home, pi_sessions
+from .harnesses import antigravity_home, claude_home, codex_home, pi_sessions
 
 MAX_SESSIONS = 200
 #: A session file can have more than one gigabyte, so only its ends are read.
@@ -69,11 +72,14 @@ class StoredSessions:
             paths = (claude_home() / "projects").glob("*/*.jsonl")
         elif harness == "codex":
             paths = (codex_home() / "sessions").glob("*/*/*/rollout-*.jsonl")
+        elif harness == "antigravity":  # The text of a conversation stays after its removal.
+            paths = (antigravity_home() / "brain" / path.stem / ".system_generated" / "logs" / "transcript.jsonl"
+                     for path in (antigravity_home() / "conversations").glob("*.db"))
         else:
             paths = (path for pattern in ("*/*.jsonl", "*.jsonl") for path in pi_sessions().glob(pattern))
         for path in paths:
             identity = (path.stem if harness == "claude_code" else path.stem[-_CODEX_ID:] if harness == "codex"
-                        else path.stem.rpartition("_")[2])
+                        else path.parents[2].name if harness == "antigravity" else path.stem.rpartition("_")[2])
             if not SESSION_ID.fullmatch(identity):
                 continue
             try:
@@ -95,14 +101,34 @@ class StoredSessions:
             return {}
         return self._names[1]
 
-    def _read(self, harness: str, path: Path, identity: str, state: os.stat_result) -> HarnessSession | None:
+    @staticmethod
+    def _antigravity_summary(identity: str) -> dict | None:
+        """The title and the folder are in one database for all conversations."""
+        path = antigravity_home() / "conversation_summaries.db"
+        try:
+            with contextlib.closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=1)) as database:
+                row = database.execute("SELECT title, preview, workspace_uris FROM conversation_summaries "
+                                       "WHERE conversation_id = ? AND non_top_level = 0", (identity,)).fetchone()
+            folders = [unquote(urlsplit(uri).path) for uri in json.loads(row[2]) if uri.startswith("file://")] if row else []
+        except (sqlite3.Error, ValueError, TypeError, AttributeError):
+            return None
+        return {"type": "summary", "title": row[0], "preview": row[1], "folder": folders[0]} if folders else None
+
+    def _beside(self, harness: str, identity: str) -> dict | None:
+        """What the harness keeps about a session outside its own file."""
+        if harness == "antigravity":
+            return self._antigravity_summary(identity)
         name = self._codex_names().get(identity) if harness == "codex" else None
-        version = (state.st_mtime_ns, state.st_size, name)
+        return {"type": "thread_name", "name": name} if name else None
+
+    def _read(self, harness: str, path: Path, identity: str, state: os.stat_result) -> HarnessSession | None:
+        beside = self._beside(harness, identity)
+        version = (state.st_mtime_ns, state.st_size, beside)
         known = self._known.get(harness, {}).get(path)
         if known is not None and known[0] == version:
             return known[1]
         try:
-            rows = _rows(path) + ([{"type": "thread_name", "name": name}] if name else [])
+            rows = _rows(path) + ([beside] if beside else [])
             found = harness_session(harness, rows, session_id=identity, kept_in=path.parent.name)
         except OSError:
             return None
@@ -135,6 +161,9 @@ class StoredSessions:
         """The sessions that a terminal has open. ``None``: this harness does not tell."""
         if harness == "codex":
             return frozenset(path.stem for path in (codex_home() / "thread-writer-locks").glob("*.lock")
+                             if SESSION_ID.fullmatch(path.stem) and _held(path))
+        if harness == "antigravity":
+            return frozenset(path.stem for path in (antigravity_home() / "presence").glob("*.lock")
                              if SESSION_ID.fullmatch(path.stem) and _held(path))
         if harness != "claude_code":
             return None

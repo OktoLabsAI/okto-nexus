@@ -34,6 +34,12 @@ class ReportedConversations:
         self.forget(agent_id)
         return str(self._file(agent_id))
 
+    def folder(self, agent_id: str) -> str:
+        """What a companion gives to the harness of this agent. The path never changes."""
+        path = self._file(agent_id).with_suffix(".files")
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return str(path)
+
     def forget(self, agent_id: str) -> None:
         with contextlib.suppress(OSError):
             self._file(agent_id).unlink()

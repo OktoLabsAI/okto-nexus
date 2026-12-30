@@ -407,6 +407,8 @@ class AgentConsoleService:
         arguments = harness_arguments(profile, native, resume=resume, copied_from=copied_from, turn=turn, tools=tools,
                                       extension=self._harnesses.extension(profile.harness))
         environment = {} if turn else {"OKTO_CONSOLE_SESSION": self._reports.prepare(profile.agent_id)}
+        if profile.harness in WITH_COMPANION and native is not None:
+            environment["OKTO_CONSOLE_FOLDER"] = self._reports.folder(profile.agent_id)
         key = self._keys.issue(profile.agent_id) if tools else None
         if key is not None:
             environment |= {"OKTO_CONSOLE_URL": self._mcp_url, "OKTO_CONSOLE_KEY": key}

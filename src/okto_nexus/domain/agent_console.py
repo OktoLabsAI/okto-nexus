@@ -24,16 +24,16 @@ MAX_LIVE_BODY = 8_000
 MIN_COLUMNS, MAX_COLUMNS = 20, 500
 MIN_ROWS, MAX_ROWS = 5, 300
 
-HARNESS_LABELS = {"claude_code": "Claude Code", "codex": "Codex", "pi": "Pi"}
+HARNESS_LABELS = {"claude_code": "Claude Code", "codex": "Codex", "antigravity": "Antigravity", "pi": "Pi"}
 #: They give an identity to each session themselves. A small program of Nexus runs
 #: beside them, because they cannot do all of the work with arguments alone.
-WITH_COMPANION = frozenset({"codex"})
+WITH_COMPANION = frozenset({"codex", "antigravity"})
 #: Versions that were used with this Nexus version. Another version also works
 #: when it connects once on this machine. Until then the page shows a note.
 TESTED_VERSIONS = {"claude_code": frozenset({"2.1.358"}), "codex": frozenset({"0.180.0"}),
-                   "pi": frozenset({"1.12.0"})}
+                   "antigravity": frozenset({"1.6.5"}), "pi": frozenset({"1.12.0"})}
 _MODES = ("manual", "acceptEdits", "plan", "auto")
-PERMISSION_MODES = {"claude_code": _MODES, "codex": _MODES, "pi": ()}
+PERMISSION_MODES = {"claude_code": _MODES, "codex": _MODES, "antigravity": _MODES, "pi": ()}
 
 #: The harness connects to this Server under its own name, because the person may
 #: have another ``okto-nexus`` entry that belongs to another agent.
@@ -236,11 +236,24 @@ def _codex_settings(profile: ConsoleProfile) -> dict[str, str]:
     return settings
 
 
+def _antigravity_options(profile: ConsoleProfile) -> list[str]:
+    modes = {"acceptEdits": "accept-edits", "plan": "plan", "auto": "auto"}
+    return [*(["--model", profile.model] if profile.model else []),
+            *(["--effort", profile.thinking] if profile.thinking else []),
+            *(["--mode", modes[profile.permission_mode]] if profile.permission_mode in modes else [])]
+
+
 def _companion_request(profile: ConsoleProfile, native_session_id: str | None, *, resume: bool, copied_from: str | None,
                        turn: bool, tools: bool, system: str) -> dict:
     """What the companion program does with the harness. It never has a key."""
+    if profile.harness == "codex":
+        options, settings = [], _codex_settings(profile)
+    else:
+        options = _antigravity_options(profile)
+        # Antigravity has no argument for the mode that asks before each change.
+        settings = {"agentMode": "", "toolPermission": "request-review"} if profile.permission_mode == "manual" else {}
     return {"turn": turn, "keep": native_session_id is not None, "session": native_session_id if resume else None,
-            "copy": copied_from, "tools": tools, "instructions": system, "settings": _codex_settings(profile)}
+            "copy": copied_from, "tools": tools, "instructions": system, "options": options, "settings": settings}
 
 
 def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *, resume: bool = False,
@@ -307,12 +320,13 @@ _MODEL_QUESTIONS = {
               ({"id": "start", "method": "initialize",
                 "params": {"clientInfo": {"name": "okto_nexus", "title": "Okto Nexus", "version": "1"}}},
                {"method": "initialized"}, {"id": "models", "method": "model/list", "params": {}})),
+    "antigravity": (("models",), ()),
 }
 _PI_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
 
 
 def model_questions(harness: str) -> tuple[tuple[str, ...], tuple[dict, ...]]:
-    """Arguments and requests that make a harness list its models."""
+    """Arguments and requests that make a harness list its models. Without a request it only prints them."""
     return _MODEL_QUESTIONS[harness]
 
 
@@ -323,6 +337,37 @@ def _pi_levels(model: dict) -> list[str]:
     # Pi offers the two highest levels only when the model names them.
     return [level for level in _PI_LEVELS
             if (named.get(level) if level in ("xhigh", "max") else named.get(level, level)) is not None]
+
+
+#: Antigravity lists each level of a model as a model of its own: "gemini-4-neon-high<TAB>Gemini Neon (High)".
+_WITH_LEVEL = re.compile(r"(.+)-(none|low|medium|high|xhigh|max)")
+_LEVEL_NAME = re.compile(r"\s*\([A-Za-z]+\)$")
+
+
+def antigravity_model(identity: str) -> tuple[str, str | None]:
+    """``(model, thinking level)`` from the name that Antigravity uses."""
+    found = _WITH_LEVEL.fullmatch(identity)
+    return (found[1], found[2]) if found else (identity, None)
+
+
+def _antigravity_models(text: str) -> tuple[list, list[str]]:
+    models: dict[str, tuple[dict, list[str]]] = {}
+    for line in text.splitlines():
+        identity, tab, label = line.partition("\t")
+        if not tab:
+            continue
+        model, level = antigravity_model(identity.strip()) if _LEVEL_NAME.search(label) else (identity.strip(), None)
+        name = _LEVEL_NAME.sub("", label).strip() if level else label.strip()
+        levels = models.setdefault(model, ({"id": model, "name": name or model, "description": None, "group": None}, []))[1]
+        if level:
+            levels.append(level)
+    if not models:
+        raise KeyError("models")
+    order = ("none", "low", "medium", "high", "xhigh", "max")
+    rows = [(model, sorted(levels, key=order.index)) for model, levels in models.values()]
+    with_levels = [set(levels) for _, levels in rows if levels]
+    # It does not say which model is the default, so only what all of them accept is certain.
+    return rows, [level for level in order if with_levels and all(level in levels for levels in with_levels)]
 
 
 def harness_models(harness: str, answers: dict[str, dict]) -> dict:
@@ -340,6 +385,8 @@ def harness_models(harness: str, answers: dict[str, dict]) -> dict:
                   "description": row.get("description") or None, "group": None},
                  [level["reasoningEffort"] for level in row.get("supportedReasoningEfforts") or []]) for row in offered]
         default = next((levels for row, (_, levels) in zip(offered, rows, strict=True) if row.get("isDefault")), [])
+    elif harness == "antigravity":
+        rows, default = _antigravity_models(answers["output"]["text"])
     else:
         rows = [({"id": f"{row['provider']}/{row['id']}", "name": row.get("name") or row["id"],
                   "description": None, "group": row["provider"]}, _pi_levels(row))

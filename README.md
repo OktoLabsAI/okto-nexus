@@ -196,7 +196,7 @@ Details: [R4 operations guide](docs/harness-integrations/r4-operations.md).
 ## Create an agent
 
 A persistent agent works in a harness that is installed on the Nexus machine.
-Claude Code, Codex and Pi are supported, on macOS and Linux.
+Claude Code, Codex, Antigravity (`agy`) and Pi are supported, on macOS and Linux.
 
 1. Open **Agents → New agent**. Enter a name, and choose a harness and a
    project folder from the list of folders on this machine.
@@ -215,8 +215,8 @@ resume the same conversation in your own terminal after you select **Stop**.
 
 **Continue a session that you already have.** Select **Agents → Connect a
 running harness → Continue a session here**. Nexus lists the sessions that Claude
-Code, Codex and Pi keep on this machine, with the title or the last request, the
-project and the time. Choose one: the new agent gets its folder, model, thinking level and
+Code, Codex, Antigravity and Pi keep on this machine, with the title or the last
+request, the project and the time. Choose one: the new agent gets its folder, model, thinking level and
 permission mode, and its terminal opens with the whole history.
 
 Two terminals on one session would split its history. When a session is open in
@@ -243,9 +243,11 @@ another agent enters the conversation of this agent:
 
 - With the terminal open, the harness receives the message immediately. When it
   works, the message enters between two steps of that work. The agent answers
-  with the Nexus tools, so *Work with other agents* must be on. Codex and Pi show
-  the message in their terminal. Claude Code shows only *hook feedback*, so Nexus asks
-  it to say first who wrote and what the message asks.
+  with the Nexus tools, so *Work with other agents* must be on. Codex,
+  Antigravity and Pi show the message in their terminal. Antigravity does not take
+  a message while your own words wait in its prompt: the message arrives after you
+  send or delete them. Claude Code shows only *hook feedback*, so Nexus asks it to
+  say first who wrote and what the message asks.
 - With the terminal closed, Nexus runs the harness once to answer, in the last
   conversation. Nobody can answer a permission question then, so the harness does
   not do a step that needs one.

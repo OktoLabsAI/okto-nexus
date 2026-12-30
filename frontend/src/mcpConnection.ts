@@ -1,8 +1,8 @@
 // How a harness that already runs in the person's own terminal joins Nexus.
-export type McpClient = 'claude' | 'codex' | 'pi' | 'other';
-export const MCP_CLIENTS: readonly {id: McpClient; label: string; harness: 'claude_code' | 'codex' | 'pi' | null}[] = [
-  {id: 'claude', label: 'Claude Code', harness: 'claude_code'}, {id: 'codex', label: 'Codex', harness: 'codex'}, {id: 'pi', label: 'Pi', harness: 'pi'},
-  {id: 'other', label: 'Another client', harness: null},
+export type McpClient = 'claude' | 'codex' | 'antigravity' | 'pi' | 'other';
+export const MCP_CLIENTS: readonly {id: McpClient; label: string; harness: 'claude_code' | 'codex' | 'antigravity' | 'pi' | null}[] = [
+  {id: 'claude', label: 'Claude Code', harness: 'claude_code'}, {id: 'codex', label: 'Codex', harness: 'codex'},
+  {id: 'antigravity', label: 'Antigravity', harness: 'antigravity'}, {id: 'pi', label: 'Pi', harness: 'pi'}, {id: 'other', label: 'Another client', harness: null},
 ];
 
 /** The key and the address come from this Server, so they need no other quoting. */
@@ -10,6 +10,7 @@ export function mcpCommand(client: McpClient, origin: string, key: string): stri
   const url = `${origin}/mcp`;
   if (client === 'claude') return `claude mcp add --transport http okto-nexus "${url}" --header "x-api-key: ${key}"`;
   if (client === 'pi') return `pi mcp add okto-nexus --url "${url}" --header "x-api-key=${key}"`;
+  if (client === 'antigravity') return `agy mcp add --header "x-api-key: ${key}" okto-nexus "${url}"`;
   // The command of Codex accepts no header.
   if (client === 'codex') return `[mcp_servers.okto-nexus]\nurl = "${url}"\nhttp_headers = { "x-api-key" = "${key}" }`;
   return JSON.stringify({mcpServers: {'okto-nexus': {type: 'http', url, headers: {'x-api-key': key}}}}, null, 2);

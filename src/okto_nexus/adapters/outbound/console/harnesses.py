@@ -9,9 +9,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-_COMMANDS = {"claude_code": "claude", "codex": "codex", "pi": "pi"}
+_COMMANDS = {"claude_code": "claude", "codex": "codex", "antigravity": "agy", "pi": "pi"}
 #: The program of Nexus that starts the harness and works beside it.
-_COMPANIONS = {"codex": "codex.py"}
+_COMPANIONS = {"codex": "codex.py", "antigravity": "antigravity.py"}
 #: Usual install folders. A Server started by the desktop or by a service often
 #: has a shorter PATH than the person's shell.
 _FOLDERS = ("~/.local/bin", "~/.claude/local", "~/.pi/agent/bin", "/opt/homebrew/bin",
@@ -29,6 +29,9 @@ _INHERITED = frozenset({
     "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
     "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "CLAUDE_CODE_SSE_PORT",
     "CODEX_THREAD_ID", "CODEX_CI", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
+    "ANTIGRAVITY_AGENT", "ANTIGRAVITY_AGENTAPI_EXE", "ANTIGRAVITY_APP_DATA_DIR", "ANTIGRAVITY_CONVERSATION_ID",
+    "ANTIGRAVITY_CSRF_TOKEN", "ANTIGRAVITY_LS_ADDRESS", "ANTIGRAVITY_LS_VERSION", "ANTIGRAVITY_PROJECT_ID",
+    "ANTIGRAVITY_ROOT_CONVERSATION_ID", "ANTIGRAVITY_SOURCE_METADATA", "ANTIGRAVITY_TRAJECTORY_ID",
 })
 
 
@@ -56,6 +59,10 @@ def claude_home() -> Path:
 
 def codex_home() -> Path:
     return Path(os.environ.get("CODEX_HOME") or "~/.codex").expanduser()
+
+
+def antigravity_home() -> Path:
+    return Path("~/.gemini/antigravity-cli").expanduser()
 
 
 def pi_sessions() -> Path:
@@ -125,6 +132,8 @@ class InstalledHarnesses:
             return any(self._has_messages(path) for path in self._claude_files(native_session_id))
         if harness == "codex":
             return any((codex_home() / "sessions").glob(f"*/*/*/rollout-*-{native_session_id}.jsonl"))
+        if harness == "antigravity":
+            return (antigravity_home() / "conversations" / f"{native_session_id}.db").is_file()
         if harness == "pi":
             root, name = pi_sessions(), f"*_{native_session_id}.jsonl"
             return any(root.glob("*/" + name)) or any(root.glob(name))

@@ -12,11 +12,18 @@ from dataclasses import dataclass
 
 from ..errors import OktoNexusError
 from .agent_activity import first_line, typed_request
-from .agent_console import PERMISSION_MODES, validate_model, validate_thinking
+from .agent_console import (
+    PERMISSION_MODES,
+    antigravity_model,
+    validate_model,
+    validate_thinking,
+)
 
 SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{7,127}")
 #: Claude Code writes the name that this mode had before.
 _MODES = {"default": "manual"}
+#: Antigravity adds the time and the changed settings after the words of the person.
+_ANTIGRAVITY_REQUEST = re.compile(r"<USER_REQUEST>\n(.*?)\n</USER_REQUEST>", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -121,6 +128,22 @@ def _codex_mode(context: dict) -> str | None:
     return {("read-only", "on-request"): "manual", ("read-only", "never"): "plan"}.get(chosen)
 
 
+def _antigravity(rows: Iterable[dict], session_id: str) -> HarnessSession | None:
+    folder, name, request, model, thinking = None, None, None, None, None
+    for row in rows:
+        if row.get("type") == "USER_INPUT" and row.get("source") == "USER_EXPLICIT":
+            found = _ANTIGRAVITY_REQUEST.search(str(row.get("content") or ""))
+            request = typed_request(found[1] if found else None) or request
+        elif row.get("type") == "PLANNER_RESPONSE" and _accepted(validate_model, row.get("model")):
+            model, thinking = antigravity_model(row["model"])
+        elif row.get("type") == "summary":  # One conversation can use several folders. The project is the first one.
+            folder, name = row.get("folder"), first_line(row.get("title"))
+            request = request or typed_request(row.get("preview"))
+    if request is None or not isinstance(folder, str):
+        return None
+    return HarnessSession(session_id, "antigravity", folder, name, request, model, thinking, None)
+
+
 def _pi(rows: Iterable[dict], session_id: str) -> HarnessSession | None:
     folder, name, request, model, thinking, asked = None, None, None, None, None, False
     for row in rows:
@@ -145,4 +168,4 @@ def harness_session(harness: str, rows: Iterable[dict], *, session_id: str, kept
     """The session, or ``None`` when no person used it. ``kept_in`` is the name of its folder on the disk."""
     if harness == "claude_code":
         return _claude(rows, session_id, kept_in)
-    return (_codex if harness == "codex" else _pi)(rows, session_id)
+    return {"codex": _codex, "antigravity": _antigravity}.get(harness, _pi)(rows, session_id)

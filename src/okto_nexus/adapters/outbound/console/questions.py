@@ -16,7 +16,8 @@ _LINE_BYTES = 4 * 1024 * 1024
 
 class PosixHarnessQuestions:
     async def ask(self, *, command, requests):
-        """One answer for each request, by the identity of the request."""
+        """One answer for each request, by the identity of the request. Without a
+        request, ``output`` has the text that the harness printed."""
         if os.name != "posix":
             raise OktoNexusError(ErrorCode.CONFLICT, "Models are not listed on Windows yet.", {})
         try:
@@ -32,6 +33,9 @@ class PosixHarnessQuestions:
             async with asyncio.timeout(_SECONDS):
                 process.stdin.writelines(json.dumps(request).encode() + b"\n" for request in requests)
                 await process.stdin.drain()
+                if not requests:
+                    process.stdin.close()
+                    answers["output"] = {"text": (await process.stdout.read(_LINE_BYTES)).decode("utf-8", "replace")}
                 while not expected <= answers.keys() and (line := await process.stdout.readline()):
                     try:
                         message = json.loads(line)

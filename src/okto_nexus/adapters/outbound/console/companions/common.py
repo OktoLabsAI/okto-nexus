@@ -5,10 +5,18 @@ from __future__ import annotations
 import json
 import os
 import signal
+import sys
 
 #: How often a companion looks for a message, in seconds.
 TICK = 0.2
 FROM_NEXUS = "received through Okto Nexus"
+#: ``-I -S`` keeps the packages and the settings of the person out of the helpers.
+PYTHON = (sys.executable, "-I", "-S")
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def helper(name: str) -> tuple[str, ...]:
+    return (*PYTHON, os.path.join(HERE, name))
 
 
 def stop_on_signals() -> None:

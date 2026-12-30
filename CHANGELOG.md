@@ -12,12 +12,12 @@ at 0.0.16.
 Persistent agents
 
 - Create an agent with a name, a harness and a project folder, and use its real
-  terminal in the browser. Claude Code, Codex and Pi are supported on macOS and
-  Linux.
+  terminal in the browser. Claude Code, Codex, Antigravity and Pi are supported
+  on macOS and Linux.
 - Keep each conversation in the harness and continue it after a restart. Nexus
   follows a conversation that you start or choose inside the harness.
 - Choose the project folder from a list of the folders on the Nexus machine.
-- Continue a session of Claude Code, Codex or Pi that you started in your own terminal:
+- Continue a session of an installed harness that you started in your own terminal:
   choose it from a list, and the new agent has its history, folder, model, thinking
   level and permission mode. A session that is open in another terminal continues in
   a copy, and the original does not change.
