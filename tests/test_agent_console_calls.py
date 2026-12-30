@@ -192,10 +192,11 @@ def test_other_agents_see_who_they_can_call(world, callee):  # noqa: F811
     world.agent(callee, "Builder", answers_messages=True)
     seen = {row["agent_id"]: (row["presence"], row["connection"])
             for row in build_identity(world.deps).agent_list(caller_agent_id="reviewer")}
-    assert seen["reviewer"] == ("present", {"location": "local", "status": "Available", "stateless_calls": True})
-    assert seen["builder"] == ("present", {"location": "local", "status": "Available", "stateless_calls": False})
-    assert seen["inbox"][1] == {"location": "local", "status": "Inbox only", "stateless_calls": False}
-    assert seen["asker"][1] == {"location": "local", "status": "Inbox only"}
+    assert seen["reviewer"] == seen["builder"] == ("present", {"location": "local", "status": "Available"})
+    assert seen["inbox"][1] == seen["asker"][1] == {"location": "local", "status": "Inbox only"}
+    you_can = {row["agent_id"]: row.get("you_can") for row in build_identity(world.deps).agent_list(caller_agent_id="asker")}
+    assert you_can["reviewer"] == ["message_create", "handoff_create", "stateless"]
+    assert you_can["builder"] == you_can["inbox"] == ["message_create", "handoff_create"] and you_can["asker"] is None
     rows = {row["agent_id"]: row for row in callee.get("/api/v1/agents").json()["data"]["items"]}
     assert rows["reviewer"]["connection"]["hosts"] == [] and rows["reviewer"]["presence"] == "present"
 

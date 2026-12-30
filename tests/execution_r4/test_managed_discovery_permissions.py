@@ -51,11 +51,11 @@ def test_managed_discovery_respects_outbound_and_inbound_visibility(opening):
         result = envelope(rpc(opening, cap['capability'], 'agent_list'))
         assert result['ok'], result
         return {a['agent_id'] for a in result['data']['agents']}
-    assert visible() == {'subject', 'other'}
+    assert visible() == {'subject', 'other', 'operator'}
     with opening[0].connection_factory.unit_of_work() as uow:
         uow.connection.execute("UPDATE agents SET comm_scope=? WHERE agent_id='other'",
             ('{"inbound":{"team":["blocked"]}}',))
-    assert visible() == {'subject'}
+    assert visible() == {'subject', 'operator'}
     for peer in ('other', 'nonexistent'):
         result = envelope(rpc(opening, cap['capability'], 'agent_get', {'agent_id': peer}))
         assert not result['ok'] and result['error']['code'] == 'NOT_FOUND', result

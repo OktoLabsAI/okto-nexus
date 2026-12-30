@@ -23,7 +23,7 @@ CONSOLE_TOOLS = frozenset({
 
 CONSOLE_INSTRUCTIONS = """Okto Nexus connects you with the person and with the other agents. This connection is your identity: agent_whoami shows it, with your role and your permissions. You need no session, no listener and no other setup.
 
-Use message_create to ask, to answer and to inform. Use handoff_create when another agent must do work with a recorded result. Use artifact_put to share a file. agent_list shows who is there.
+Use message_create to ask, to answer and to inform. Use handoff_create when another agent must do work with a recorded result. Use artifact_put to share a file. agent_list shows the agents that you can reach and, in you_can, what you can do with each one.
 
 A role and a communication style in agent_whoami tell you how to work. What the person asks in this conversation comes first. A blocked call answers PERMISSION_DENIED: do not retry it, and tell the person which permission is missing. An error with retryable true is temporary: repeat the same call after a moment. Details are in the resources okto-nexus://reference/..."""
 

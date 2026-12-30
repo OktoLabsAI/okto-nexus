@@ -386,7 +386,8 @@ ERRORS & RETRIES. Every tool answers {ok:true,data} or {ok:false,error:{code,mes
 # 67 adds passive canonical observation with logical workspace selectors.
 # 68 adds passive, provenance-qualified direct replies to message_status.
 # 69 adds stateless to message_create and handoff_create: one task in a new session of the recipient.
-SURFACE_REVISION = 69
+# 70 adds you_can to agent_list and agent_get, in place of connection.stateless_calls, and the audiences of policies.
+SURFACE_REVISION = 70
 
 
 # Tool modules whose publication is controlled by a config flag. These gates

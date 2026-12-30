@@ -211,6 +211,63 @@ def test_an_agent_always_reaches_itself(world):
     assert world.reaches("gemini", "gemini") and "gemini" in world.sees("gemini") and not world.reaches("gemini", "crypto")
 
 
+def allow(world, name, **groups):
+    with world.deps.connection_factory.unit_of_work() as uow:
+        world.deps.repos.agents.set_permissions(uow, agent_id=name, permissions=groups, preset_id=None)
+
+
+def with_each(world, viewer):
+    fields = ("you_can", "needs_approval", "can_answer_you")
+    listed = {item["agent_id"]: {key: item[key] for key in fields if key in item}
+              for item in world.identity.agent_list(caller_agent_id=viewer)}
+    for name, found in listed.items():  # One agent alone says the same.
+        one = world.identity.agent_get(agent_id=name, caller_agent_id=viewer)
+        assert {key: one[key] for key in fields if key in one} == found
+    return listed
+
+
+BOTH = {"you_can": ["message_create", "handoff_create"]}
+
+
+def test_the_list_says_what_the_caller_can_do_with_each_agent(world):
+    assert with_each(world, "gemini") == {name: BOTH for name in (*GROUP, "crypto", "operator")} | {"gemini": {}}
+    allow(world, "crypto", handoffs={"work": False})
+    allow(world, "pi", messages={"send_direct": False})
+    seen = with_each(world, "gemini")
+    assert seen["crypto"] == {"you_can": ["message_create"]} and seen["pi"] == BOTH | {"can_answer_you": False}
+    allow(world, "gemini", messages={"send_direct": False}, handoffs={"create": False})
+    assert {tuple(item["you_can"]) for name, item in with_each(world, "gemini").items() if name != "gemini"} == {()}
+    with world.deps.connection_factory.unit_of_work() as uow:
+        uow.connection.execute("UPDATE agents SET is_active = 0 WHERE agent_id = 'crypto'")
+    assert with_each(world, "claude")["crypto"]["you_can"] == []
+
+
+def test_the_list_follows_the_rules_of_the_caller(world):
+    def rules(*kinds):
+        return {"audience": None, "governance": [
+            {"action": action, "limit_kind": kind, "limit_value": None, "window": None} for action, kind in kinds]}
+
+    world.bind("gemini", policies=[], inline=rules(("message_create", "deny"), ("handoff_create", "require_approval")))
+    world.deps.config.feature_hitl = False
+    assert with_each(world, "gemini")["crypto"] == {"you_can": ["handoff_create"]}
+    world.deps.config.feature_hitl = True
+    assert with_each(world, "gemini")["crypto"] == {"you_can": ["handoff_create"], "needs_approval": ["handoff_create"]}
+    assert with_each(world, "crypto")["gemini"] == BOTH
+    world.bind("gemini", policies=[], inline=rules(("broadcast", "deny")))
+    assert with_each(world, "gemini")["crypto"] == BOTH
+
+
+def test_the_list_says_when_the_other_agent_cannot_answer(world):
+    world.bind("claude", policies=[world.closed[0]])  # Others cannot write to it, and it can write to them.
+    assert "claude" not in with_each(world, "gemini")
+    assert with_each(world, "claude")["gemini"] == BOTH | {"can_answer_you": False}
+    assert with_each(world, "claude")["pi"] == BOTH
+
+
+def test_a_caller_without_identity_gets_no_context(world):
+    assert not any("you_can" in item for item in world.identity.agent_list())
+
+
 def test_no_agent_reads_the_audience_of_another(world):
     world.bind(*GROUP)
     assert "claude-privado" not in json.dumps([

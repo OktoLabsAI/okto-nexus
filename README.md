@@ -642,8 +642,9 @@ or demonstrations.
   `agent_register`, subject to `identity.update_profile` and
   `identity.update_capabilities`. Operators create identities.
 - Authenticated discovery is reachability-scoped. `agent_list` and
-  `agent_get` hide unreachable peers; `capability_list` returns the complete
-  catalog but filters owner identities.
+  `agent_get` hide unreachable peers and say in `you_can` what the caller can do
+  with each visible one; `capability_list` returns the complete catalog but
+  filters owner identities.
 - `workspace_list` is permission-gated; absolute paths require a separate
   permission.
 - Cross-workspace errors are intentionally operation-specific:

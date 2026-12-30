@@ -125,7 +125,7 @@ add_resource(
     slug="tool-docs/messages",
     name="Tool docs - messages & channels",
     description="Full reference for message_create / channel_create / channel_list and the migrated message_get/list/wait shims.",
-    version="8",
+    version="9",
     body="""\
 # message_create
 Select either ``project_root`` or ``workspace_id``. An explicit ``workspace_id``
@@ -167,8 +167,8 @@ Set ``stateless=true`` to call an agent that was created in Nexus. Nexus starts 
 new session of that agent for this message alone. The session answers and ends.
 It does not read the saved conversation of the agent and adds nothing to it, so
 write everything that it needs. Several calls run at the same time. The response
-lists the called agents in ``stateless``, and agent_list shows ``stateless_calls``
-for the agents that accept calls. The send fails with CONFLICT when no recipient
+lists the called agents in ``stateless``, and agent_list shows ``stateless`` in
+``you_can`` for the agents that accept calls. The send fails with CONFLICT when no recipient
 accepts them. Other recipients of the same message receive it in their inbox.
 An answer to a message that the agent sent (``parent_message_id``) never starts a
 new session: it goes to the conversation, or the inbox, of the agent that asked.
@@ -562,7 +562,7 @@ add_resource(
     slug="tool-docs/identity",
     name="Tool docs - identity & sessions",
     description="Full reference for workspace/agent/session tools (resolve, whoami, register, list, get, capability_list, session open/heartbeat/close, workspace_list).",
-    version="32",
+    version="33",
     body="""\
 # Current R4 execution
 An Agent is the authenticated identity. An executor owns provider installations
@@ -677,9 +677,21 @@ vocabulary with capability_list; agents never define new names themselves.
 # agent_list / agent_get
 List registered agents (global), each with role/capabilities and last_seen_at;
 or read one agent's details. Discovery surface for addressing. Discovery is
-scoped by REACHABILITY: an authenticated caller sees only the agents its comm
-scope can reach (plus itself); agent_get of an unreachable agent reads as
-NOT_FOUND, indistinguishable from nonexistent. Anonymous callers see all.
+scoped by REACHABILITY: an authenticated caller sees only the agents that its
+scope and its policies let it reach (plus itself); agent_get of an unreachable
+agent reads as NOT_FOUND, indistinguishable from nonexistent. Anonymous callers
+see all.
+
+Each other agent also says what YOU can do with it now, by the permissions and
+the policies of both sides. Choose from it instead of trying a call that fails:
+
+* ``you_can`` - ``message_create`` (a direct message), ``handoff_create`` (work
+  for it) and ``stateless`` (it accepts ``stateless=true``, in the calls above).
+  An empty list means that you can only see it.
+* ``needs_approval`` - the calls that wait for a person. Absent when none does.
+* ``can_answer_you: false`` - it cannot send you a message. Absent otherwise.
+
+Quotas are not part of it: agent_whoami lists yours.
 
 # capability_list
 List the central capability catalog merged with ownership: EVERY registered
@@ -889,7 +901,7 @@ add_resource(
     slug="governance",
     name="Governance policies",
     description="Operator-attached policies (bindings): actions, limit kinds, deny-overrides semantics, windows, and the POLICY_DENIED / QUOTA_EXCEEDED error format.",
-    version="3",
+    version="4",
     body="""\
 # GOVERNANCE POLICIES (always-on, binding-driven)
 

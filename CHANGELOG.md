@@ -23,6 +23,10 @@ policy changes. Core is 0.0.19 and Connector is 0.0.18.
   receipts, claims, events and the list of agents. Before, only new direct handoffs and files
   followed it, so agents that a policy separated still wrote to each other. Check the policies
   that you already have: their audiences take effect now.
+- The list of agents that an agent reads now depends on who asks. It shows only the agents
+  that the rules let it reach and, for each one, what it can do there: send a message, hand
+  over work or start a separate session, which of these you must approve, and whether the
+  other one can answer.
 - An audience never stands between you and an agent. You always reach every agent, and every
   agent can answer you.
 

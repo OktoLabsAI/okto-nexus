@@ -54,6 +54,7 @@ from ..config import (
 from ..domain.approvals import OPERATOR_AGENT_ID, is_reserved_agent_id
 from ..domain.base import check_inline_size, iso_to_epoch, new_id
 from ..domain.ids import resolve_realpath, resolve_workspace_id
+from ..domain.permissions import PermissionSet
 from ..domain.routing import normalize_capabilities
 from ..domain.tag_selector import reachable
 from ..errors import ErrorCode, OktoNexusError
@@ -320,6 +321,7 @@ class IdentityService:
         event_emitter: Optional[EventEmitter] = None,
         stale_ttl_seconds: int = DEFAULT_SESSION_STALE_TTL_SECONDS,
         capability_catalog: Optional[CapabilityCatalogRepo] = None,
+        governance: Any = None,
     ) -> None:
         self._cf = connection_factory
         self._workspaces = workspaces
@@ -329,6 +331,7 @@ class IdentityService:
         self._config = config
         self._emitter = event_emitter
         self._capability_catalog = capability_catalog
+        self._governance = governance
         self._stale_ttl = int(stale_ttl_seconds)
         self._presence_ttl = int(
             getattr(config, "presence_ttl_seconds", DEFAULT_PRESENCE_TTL_SECONDS)
@@ -573,12 +576,13 @@ class IdentityService:
         AUTHENTICATED caller sees only the agents its comm scope can reach
         (its own outbound AND each peer's inbound), plus always itself. An
         anonymous caller (``caller_agent_id=None`` - the cooperative stdio
-        mode or the operator REST surface) sees everything.
+        mode or the operator REST surface) sees everything. An authenticated
+        caller also learns what it can do with each one (:meth:`_context`).
         """
         with self._cf.unit_of_work() as uow:
             rows = self._agents.list(uow)
             rows = self._filter_reachable(uow, caller_agent_id, rows)
-            return self._discovery_data(uow, rows)
+            return self._discovery_data(uow, rows, caller_agent_id)
 
     def agent_get(
         self, *, agent_id: Any, caller_agent_id: Any = None
@@ -605,7 +609,7 @@ class IdentityService:
             ):
                 agent = None
             if agent is not None:
-                return self._discovery_data(uow, [agent])[0]
+                return self._discovery_data(uow, [agent], caller_agent_id)[0]
         if agent is None:
             raise OktoNexusError(
                 ErrorCode.NOT_FOUND,
@@ -613,12 +617,43 @@ class IdentityService:
                 {"agent_id": agent_id},
             )
 
-    def _discovery_data(self, uow, agents):
+    def _context(self, uow, caller_agent_id):
+        """What this caller can do with another agent now, by the permissions and
+        the policies of both. ``None`` for a caller without an identity."""
+        caller = self._agents.get(uow, str(caller_agent_id)) if _is_nonempty_str(caller_agent_id) else None
+        if caller is None:
+            return None
+        may = PermissionSet(caller.permissions)
+        allowed = {action for action, flag in (("message_create", ("messages", "send_direct")),
+                                               ("handoff_create", ("handoffs", "create"))) if may.allows(*flag)}
+        approved: set[str] = set()
+        if self._governance is not None:
+            forbidden, approved = self._governance.forbidden_and_approved(uow, agent_id=caller.agent_id, actions=sorted(allowed))
+            allowed -= forbidden
+
+        def context(agent, accepts_calls):
+            if agent.agent_id == caller.agent_id:
+                return {}
+            its = PermissionSet(agent.permissions)
+            actions = [action for action in ("message_create", "handoff_create") if action in allowed and agent.is_active
+                       and (action != "handoff_create" or its.allows("handoffs", "work"))]
+            waits = [action for action in actions if action in approved]
+            data = {"you_can": actions + (["stateless"] if actions and accepts_calls else [])}
+            if waits:
+                data["needs_approval"] = waits
+            if not its.allows("messages", "send_direct") or not reachable(agent, caller):
+                data["can_answer_you"] = False
+            return data
+
+        return context
+
+    def _discovery_data(self, uow, agents, caller_agent_id=None):
         """Add live availability only after applying discovery visibility."""
         from .agent_connection_status import agent_connection_statuses, connection_presence
         from .observability import activity_presence
         if not agents:
             return []
+        context = self._context(uow, caller_agent_id)
         connections = agent_connection_statuses(uow, self._clock.now_iso())
         heartbeats = {row['agent_id']: row['heartbeat'] for row in uow.connection.execute(
             "SELECT agent_id,MAX(last_heartbeat_at) heartbeat FROM sessions WHERE status='active' GROUP BY agent_id")}
@@ -632,12 +667,13 @@ class IdentityService:
                     last_heartbeat_at=heartbeats.get(agent.agent_id), last_seen_at=agent.last_seen_at)
             # Host identities, paths and control credentials belong to the
             # operator view, not peer discovery.
-            public_connection = ({key: connection[key] for key in ('location', 'status', 'stateless_calls') if key in connection}
+            public_connection = ({key: connection[key] for key in ('location', 'status') if key in connection}
                                  if connection else None)
             # A client that nobody manages here reads its inbox when it looks.
             if public_connection and public_connection['status'] in ('Not configured', 'Local', 'MCP only'):
                 public_connection['status'] = 'Inbox only'
-            result.append(self._agent_to_data(agent) | {'presence': presence, 'connection': public_connection})
+            result.append(self._agent_to_data(agent) | {'presence': presence, 'connection': public_connection}
+                          | (context(agent, bool((connection or {}).get('stateless_calls'))) if context else {}))
         return result
 
     def capability_list(self, *, caller_agent_id: Any = None) -> list[dict[str, Any]]:
