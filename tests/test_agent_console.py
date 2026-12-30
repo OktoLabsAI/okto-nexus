@@ -608,6 +608,7 @@ def test_a_slow_window_is_released_instead_of_holding_memory():
     assert viewer.lagged and viewer.pending == VIEWER_BYTES and viewer.queue.qsize() == 2
 
 
+@posix_only
 def test_the_harness_does_not_inherit_a_parent_session():
     result = terminal_environment({"PATH": "/usr/bin:relative", "CLAUDE_CODE_SESSION_ID": "x", "CLAUDECODE": "1",
                                    "CLAUDE_CODE_USE_BEDROCK": "1", "OKTO_NEXUS_HOME": "/x", "HOME": "/me"})
