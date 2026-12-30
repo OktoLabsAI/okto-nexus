@@ -264,6 +264,13 @@ def test_ns14_03(connected_local, monkeypatch):
         rows = {r.get("session_id"): r for r in report["resources"] if r["owner"] == "embedded"}
         assert set(rows) == {first_id, second_id}
         assert rows[first_id]["process_state"] == "UNKNOWN"
+        # An ordinary shutdown waits for the pending open and contains nothing.
+        # Containment starts with the decision of the person after the deadline.
+        assert report["phase"] == "waiting" and not release_entered.is_set()
+        async def force():
+            return await app.state.runtime_shutdown.request(timeout_seconds=0, force=True)
+        forced = client.portal.call(force)
+        assert forced["force_requested"] and forced["deadline_monotonic"] == report["deadline_monotonic"]
         assert release_entered.wait(3)
 
         # Let the already-started native opening return after admission closed.
