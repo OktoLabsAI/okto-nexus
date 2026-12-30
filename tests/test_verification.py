@@ -16,6 +16,7 @@ import functools
 import inspect
 import itertools
 import json
+import time
 
 import pytest
 
@@ -941,6 +942,7 @@ def test_ts6_verify_fail_drives_rework_cycles_with_renewed_lease(tmp_path):
     )
 
     def fail(feedback: str, claim_epoch: int = 1) -> dict:
+        time.sleep(0.02)  # The clock of Windows moves in steps of some milliseconds.
         return _ok(
             tools["handoff_verify"](
                 project_root=root,

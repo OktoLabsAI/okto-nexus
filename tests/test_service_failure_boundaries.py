@@ -131,7 +131,7 @@ def run_serve(root, args):
 
 
 def test_occupied_port_refuses_without_fallback_and_exposes_the_bind_cause(
-    tmp_path, monkeypatch, capsys
+    tmp_path, monkeypatch, capsys, detached_processes
 ):
     """Real occupied socket; observe public service result and bounded logs."""
     from okto_nexus.adapters.outbound.service_manager import local

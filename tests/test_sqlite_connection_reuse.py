@@ -1,4 +1,5 @@
 """A thread reuses one SQLite connection for its units of work."""
+import os
 import sqlite3
 import threading
 
@@ -128,6 +129,7 @@ def test_close_during_a_unit_of_work_closes_its_connection_when_it_ends(factory)
         assert reader.connection.execute("SELECT value FROM items").fetchone()[0] == "inside"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not remove a file that is open.")
 def test_replaced_database_file_is_not_served_by_the_old_connection(tmp_path):
     factory = ConnectionFactory(NexusConfig(home_dir=tmp_path))
     with factory.unit_of_work() as uow:
