@@ -62,6 +62,8 @@ class AdministratorService:
         self._folder = folder
         self._clock = clock
         self._task: asyncio.Task | None = None
+        #: The message that the present turn answers.
+        self._turn: int | None = None
         # Two changes at the same time could each undo a part of the other.
         self._one_change = asyncio.Lock()
         self._changes: set[asyncio.Task] = set()
@@ -82,6 +84,7 @@ class AdministratorService:
     async def shutdown(self) -> None:
         await self.stop()
         await asyncio.gather(*self._changes, return_exceptions=True)
+        await self.stop()  # A decision that just ended began a new turn.
 
     # -- what the person sees and chooses ------------------------------------
 
@@ -164,6 +167,7 @@ class AdministratorService:
                                                                 author="administrator", state="working", body="", now=now)
 
         chosen, prompt, message_id = await self._write(begin)
+        self._turn = message_id
         self._task = asyncio.create_task(self._work(chosen, prompt, message_id), name="administrator")
 
     async def _work(self, chosen: Administrator, prompt: str, message_id: int) -> None:
@@ -206,19 +210,22 @@ class AdministratorService:
         """One call of an administration tool. The key of the turn already allowed it."""
         if self._administration.reads(name):
             return await self._administration.read(name, arguments)
-        # A change that began also ends, when the harness stops in the middle of it.
-        change = asyncio.create_task(self._change(name, arguments))
+        return await self._to_the_end(self._change(self._turn, name, arguments))
+
+    async def _to_the_end(self, work) -> Any:
+        """What began also ends, when the harness or the page goes away in the middle of it."""
+        change = asyncio.create_task(work)
         self._changes.add(change)
         change.add_done_callback(self._changes.discard)
         return await asyncio.shield(change)
 
-    async def _change(self, name: str, arguments: dict[str, Any]) -> Any:
+    async def _change(self, turn: int | None, name: str, arguments: dict[str, Any]) -> Any:
         async with self._one_change:
             plan = await self._administration.plan(name, arguments)
 
             def note(uow):
                 message = self._repository.working(uow)
-                if message is None:
+                if message is None or message.message_id != turn:
                     raise _conflict("This turn has ended. Nothing was changed.")
                 actions = [item for item in self._repository.actions(uow, message.conversation)
                            if item.message_id == message.message_id]
@@ -261,6 +268,9 @@ class AdministratorService:
                 self._repository.move_action(uow, action_id, before="waiting", state="running" if allow else "refused", now=now)
             return [waiting[action_id] for action_id in dict.fromkeys(action_ids)]
 
+        await self._to_the_end(self._decided(claim, allow))
+
+    async def _decided(self, claim: Callable, allow: bool) -> None:
         actions = await self._write(claim)
         if allow:
             async with self._one_change:

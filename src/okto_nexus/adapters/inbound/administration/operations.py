@@ -16,9 +16,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from nexus_connector_core.console.harness import PERMISSION_MODES
+from nexus_connector_core.console.harness import HARNESS_LABELS, PERMISSION_MODES
 
-from ....domain.administrator import CAREFUL_MODES, Plan
+from ....domain.administrator import Plan
 from ....domain.approvals import OPERATOR_AGENT_ID
 from ....domain.governance import ACTIONS, LIMIT_KINDS, WINDOWS
 from ....domain.guardrails import ENFORCEMENT_MODES, SURFACES
@@ -207,12 +207,21 @@ async def _installed(nexus: Rest, harness: str, computer: dict[str, Any] | None)
     raise _wrong("That harness is not supported.")
 
 
+#: From the least freedom to the most. ``None`` is what the person chose in the harness itself.
+_LADDER = ("plan", "manual", None, "acceptEdits", "auto")
+
+
+def _step(definition: dict[str, Any]) -> int:
+    # A harness without modes, such as Pi, never asks.
+    return _LADDER.index(definition.get("permission_mode")) if PERMISSION_MODES[definition["harness"]] else len(_LADDER)
+
+
 def _freedom(definition: dict[str, Any], before: dict[str, Any] | None = None) -> str | None:
     """More freedom for the harness on the computer, or for the agent in Nexus."""
+    more = _step(definition) > (_step(before) if before else _LADDER.index(None))
     before = before or {}
-    mode = definition.get("permission_mode")
     return _reasons(
-        "The harness can then change things without a question." if mode not in CAREFUL_MODES and mode != before.get("permission_mode") else None,
+        "The harness can then do more on the computer without a question." if more else None,
         "The agent can then create other agents." if definition.get("creates_agents") and not before.get("creates_agents") else None)
 
 
@@ -302,8 +311,10 @@ async def agent_update(nexus, given):
     def line(key, value):
         if key == "permission_mode":
             return f"{_MODES[before[key]]} → {_MODES[value]}"
+        if key == "harness":
+            return f"{HARNESS_LABELS[before[key]]} → {HARNESS_LABELS[value]}"
         default = "default" if key in ("model", "thinking") else "nothing"
-        return f"{before[key] or default} → {value or default}" if key in ("model", "thinking", "harness", "project_root") else _shown(value)
+        return f"{before[key] or default} → {value or default}" if key in ("model", "thinking", "project_root") else _shown(value)
 
     lines = tuple((_word(key), line(key, value)) for key, value in changed.items())
     return Plan(f"Change the agent “{_called(found)}”", (("PUT", f"/consoles/{path}/profile", body),), lines,

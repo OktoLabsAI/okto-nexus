@@ -328,6 +328,8 @@ Details that can matter:
 - its harness starts without a terminal, files, your instructions, skills or other MCP
   servers. Antigravity cannot start this way, so it is not in the list. With Codex, the
   `AGENTS.md` of your Codex folder still applies;
+- to find the project of an agent it can list the names of folders, but it cannot open a
+  file;
 - it cannot read conversations, see or create keys, answer approvals, connect a new
   computer or erase the database. You do this in the dashboard;
 - its chat opens only where terminals open. Everything that it did is in the chat and in

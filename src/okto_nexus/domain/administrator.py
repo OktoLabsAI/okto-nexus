@@ -19,9 +19,6 @@ MAX_ACTIONS = 100
 _MAX_HISTORY = 40_000
 _MAX_RESULT = 1_500
 
-#: These modes ask the person before the harness changes something.
-CAREFUL_MODES = frozenset({None, "manual", "plan"})
-
 
 @dataclass(frozen=True)
 class Administrator:

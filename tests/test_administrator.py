@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import time
@@ -13,6 +14,7 @@ from fastapi.testclient import TestClient
 from okto_nexus.adapters.inbound.administration.operations import OPERATIONS
 from okto_nexus.adapters.inbound.http.app import build_app
 from okto_nexus.bootstrap.dependencies import bootstrap
+from okto_nexus.errors import OktoNexusError
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="Consoles use POSIX processes.")
 ADMINISTRATION, HEADERS = "/administration/mcp/", {"accept": "application/json, text/event-stream"}
@@ -230,6 +232,57 @@ def test_more_freedom_for_a_new_agent_waits(world, changes, reason):
     [action] = world.ask(shop(world, **changes))["actions"]
     assert (action["state"], "shop" in world.agents()) == (("done", True) if reason is None else ("waiting", False))
     assert reason is None or reason in action["reason"]
+
+
+@pytest.mark.parametrize("before, changes, waits", [
+    ({"permission_mode": "plan"}, {"permission_mode": "manual"}, True), ({"permission_mode": "manual"}, {"permission_mode": None}, True),
+    ({}, {"permission_mode": "manual"}, False), ({}, {"harness": "codex"}, False), ({}, {"harness": "pi"}, True)])
+def test_a_change_to_more_freedom_waits(world, before, changes, waits):
+    pi = os.path.join(os.environ["PATH"].split(":")[0], "pi")
+    with open(pi, "w") as program:  # Pi has no modes: it never asks.
+        program.write("#!/bin/sh\necho 0.80.0\n")
+    os.chmod(pi, 0o755)
+    world.go("POST", "/consoles", {"name": "Shop", "harness": "claude_code", "project_root": world.project} | before)
+    [action] = world.ask(("agent_update", {"agent_id": "shop"} | changes))["actions"]
+    assert (action["state"] == "waiting") is waits, action
+    if "harness" in changes:
+        assert action["details"][0]["value"] == f"Claude Code → {'Pi' if waits else 'Codex'}"
+
+
+def test_a_change_of_a_stopped_turn_does_not_enter_the_next_one(world):
+    service = world.app.state.administrator
+    world.harness.wait = 30
+    world.go("POST", "/administrator/messages", {"text": "Think"})
+    plan, name, arguments = service._administration.plan, *shop(world)
+
+    async def late():
+        async def slow(*given):  # The person stops it and writes again while Nexus prepares the change.
+            await service.stop()
+            await service.send("Something else")
+            return await plan(*given)
+
+        service._administration.plan = slow
+        await service.call(name, arguments)
+
+    with pytest.raises(OktoNexusError, match="This turn has ended"):
+        world.http.portal.call(late)
+    assert world.chat()["messages"][-1]["actions"] == [] and world.agents() == {}
+
+
+def test_an_allowed_change_ends_when_the_page_goes_away(world):
+    world.ask(shop(world))
+    [action] = world.ask(("agent_delete", {"agent_id": "shop"}))["actions"]
+    service = world.app.state.administrator
+
+    async def leave():
+        decision = asyncio.create_task(service.decide([action["id"]], allow=True))
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        decision.cancel()
+        await asyncio.gather(*service._changes)
+
+    world.http.portal.call(leave)
+    assert "shop" not in world.agents() and world.settled()["messages"][-2]["actions"][0]["state"] == "done"
 
 
 def test_less_access_is_direct_and_more_access_waits(world):
