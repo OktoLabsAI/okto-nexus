@@ -313,7 +313,7 @@ def test_normal_stop_keeps_old_wire_shape_while_force_is_explicit(tmp_path, monk
     expected = {'instance_id': current['instance_id'], 'generation': current['generation'], 'timeout_seconds': body['timeout_seconds']}
     if force:
         expected['force'] = True
-    assert 0 < body['timeout_seconds'] <= .01
+    assert 0 < body['timeout_seconds'] <= .01 + 1e-6  # The rest of a deadline, with the rounding of the clock.
     assert body == expected
 
 
