@@ -280,10 +280,11 @@ def test_managed_passive_reads_keep_capability_scope_and_revocation(tmp_path, mo
             assert not wrong['ok'] and wrong['error']['code'] == 'PERMISSION_DENIED', wrong
         # This fixture runs an independent inventory publisher while its real
         # control link is open. Domain, presence, lease and capability rows must
-        # remain unchanged; inventory publication itself is not an MCP read.
+        # remain unchanged; inventory publication itself is not an MCP read. The
+        # handoff scheduler of that link also counts its own wakes meanwhile.
         after = snapshot(state[0])
         for table, rows in before.items():
-            if not table.startswith('execution_inventory_'):
+            if not table.startswith('execution_inventory_') and table != 'handoff_runtime_schedule_scan':
                 assert after[table] == rows, table
         # Exercise the same managed transaction port after a long-poll parks.
         from okto_nexus.application.execution_capabilities import ExecutionCapabilityService
