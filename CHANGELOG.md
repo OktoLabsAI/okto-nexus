@@ -25,6 +25,7 @@ changes, and migration 201 adds the places where an agent creates agents. Core i
   computers, their installed harnesses with models and thinking levels, and the project
   folders. A model or a harness that is not there is refused at once, with the list of the
   ones that are.
+- Copy the text of an answer with the icon beside its time, in **Conversations** and in **Administrator**.
 - Play a video in **Files**, also in the large view, when your browser knows its format. The
   page loads only the part that it shows, so a long video starts at once.
 - Fix: the audience of a policy now holds for messages, group messages, replies, read

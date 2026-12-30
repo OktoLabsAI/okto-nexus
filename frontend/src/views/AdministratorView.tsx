@@ -4,6 +4,7 @@ import {administratorApi, administratorStatus, waitingActions, type Administrato
 import {conversationLabel} from '../agentConsolePresentation';
 import {harnessId} from '../harnessIdentity';
 import {HarnessIcon} from '../components/AgentAvatar';
+import {CopyMessageButton} from '../components/CopyMessageButton';
 import {Markdown} from '../components/Markdown';
 import {ModelChoice} from '../components/ModelChoice';
 import {useFollowEnd} from '../hooks/useFollowEnd';
@@ -102,7 +103,8 @@ function Log({chat, busy, onDecide}: {chat: AdministratorChat; busy: boolean; on
   </div></div>;
 }
 
-const Time = ({message}: {message: AdministratorMessage}) => <p className="mt-1 text-[11px] text-surface-500 dark:text-surface-400">{conversationLabel(message.created_at)}</p>;
+const Time = ({message}: {message: AdministratorMessage}) => <div className="mt-1 flex items-center gap-1 text-[11px] text-surface-500 dark:text-surface-400">{conversationLabel(message.created_at)}
+  {message.author !== 'person' && message.text && <CopyMessageButton text={message.text}/>}</div>;
 
 function Answer({message, decidable, onDecide}: {message: AdministratorMessage; decidable: boolean; onDecide: Decide}) {
   const text = message.text || (message.state === 'stopped' ? 'You stopped this.' : '');

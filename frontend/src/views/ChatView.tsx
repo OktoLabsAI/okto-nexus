@@ -6,6 +6,7 @@ import {agentActivity, conversationLabel, isWorking} from '../agentConsolePresen
 import {identities, type AgentIdentity} from '../agentIdentity';
 import {askOptions, chatStatus, contactList, continues, messageContent, otherRecipients, workingLine, type Contact} from '../chatPresentation';
 import {AgentAvatar, HarnessTag} from '../components/AgentAvatar';
+import {CopyMessageButton} from '../components/CopyMessageButton';
 import {DeliveryFailure} from '../components/DeliveryFailure';
 import {Markdown} from '../components/Markdown';
 import {AttachButton, AttachedFiles, MessageFiles, useAttachments, type Attachments} from '../components/MessageFiles';
@@ -252,7 +253,8 @@ function Message({message, contact, who, follows, onFiles, onChanged}: {
   const extra = <>{state && <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-surface-900/5 px-2 py-0.5 text-xs font-medium dark:bg-white/10"><ClipboardList size={12} aria-hidden="true"/>Work · {state}</p>}
     {message.runtime_result?.partial && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">This answer is not complete.</p>}
     <MessageFiles message={message} onOpen={onFiles}/>
-    <p className="mt-1 text-[11px] text-surface-500 dark:text-surface-400">{conversationLabel(message.created_at)}</p></>;
+    <div className="mt-1 flex items-center gap-1 text-[11px] text-surface-500 dark:text-surface-400">{conversationLabel(message.created_at)}
+      {message.from_agent_id !== 'operator' && text && <CopyMessageButton text={text}/>}</div></>;
   if (message.from_agent_id === 'operator') return <article className="flex flex-col items-end">
     {(!contact || recipients.length > 1) && <p className="mb-1 flex flex-wrap items-center justify-end gap-1.5 text-xs"><ArrowRight size={12} className="text-surface-400" aria-label="to"/><Recipients ids={recipients} who={who}/></p>}
     <div className="max-w-[85%] rounded-2xl bg-accent-50 px-4 py-2 text-sm dark:bg-accent-900/40 md:max-w-[70%]"><p className="whitespace-pre-wrap break-words">{text}</p>{extra}</div>
