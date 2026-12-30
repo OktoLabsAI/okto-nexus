@@ -9,14 +9,16 @@ from __future__ import annotations
 
 import contextlib
 import json
+from functools import partial
 from pathlib import PurePath
 from urllib.parse import urlsplit
 
 import anyio
-from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Query, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 from starlette.requests import HTTPConnection
 
+from ....application.folder_choice import list_folders
 from ....domain.agent_console import MAX_INSTRUCTIONS, validate_size
 from ....errors import ErrorCode, OktoNexusError
 from .operator_auth import COOKIE
@@ -158,6 +160,17 @@ def build_router() -> APIRouter:
                 item["instructions"] = None
                 item["activity"]["tasks"] = [task | {"text": None} for task in item["activity"]["tasks"]]
         return _ok({"allowed": allowed, "harnesses": harnesses, "items": items})
+
+    @router.get("/consoles/folders")
+    async def choose_folder(request: Request, path: str | None = Query(default=None, max_length=4096),
+                            hidden: bool = False):
+        """The names of folders only. The terminal on this machine already shows more."""
+        try:
+            await _authorize(request)
+            result = await anyio.to_thread.run_sync(partial(list_folders, path, hidden=hidden))
+        except OktoNexusError as error:
+            return _map_error(error)
+        return _ok(result)
 
     @router.get("/consoles/harnesses/{harness}/models")
     async def list_models(request: Request, harness: str):

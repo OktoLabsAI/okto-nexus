@@ -15,6 +15,7 @@ Persistent agents
   terminal in the browser. Claude Code and Pi are supported on macOS and Linux.
 - Keep each conversation in the harness and continue it after a restart. Nexus
   follows a conversation that you start or choose inside the harness.
+- Choose the project folder from a list of the folders on the Nexus machine.
 - Choose the model and the thinking level from the lists that the installed
   harness gives for your account.
 - Let an agent receive messages at once. A message enters the conversation in the

@@ -7,6 +7,7 @@ import {harnessId} from '../harnessIdentity';
 import {HarnessIcon} from './AgentAvatar';
 import {AccessButton} from './AgentAccess';
 import {AgentLookFields} from './AgentLookFields';
+import {FolderChoice} from './FolderChoice';
 import {ModelChoice} from './ModelChoice';
 
 const FIELD = 'mt-1 w-full rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-surface-600 dark:bg-surface-800';
@@ -34,7 +35,7 @@ export function AgentDefinitionForm({agent, others, harnesses, projects, onClose
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setBusy(true); setError(null);
-    const definition = {name: name.trim(), ...look, harness, project_root: project.trim(), model: model.trim() || null,
+    const definition = {name: name.trim(), ...look, harness, project_root: project, model: model.trim() || null,
       instructions: instructions.trim() || null, permission_mode: modes.includes(mode) ? mode : null, thinking: thinking || null,
       answers_messages: answers, accepts_calls: calls, nexus_tools: tools};
     (agent ? agentConsoleApi.save(agent.agent_id, definition) : agentConsoleApi.create(definition))
@@ -51,9 +52,7 @@ export function AgentDefinitionForm({agent, others, harnesses, projects, onClose
           <input type="radio" name="harness" value={item.id} checked={harness === item.id} disabled={!item.available}
             onChange={() => {setHarness(item.id); setModel(''); setThinking('');}}/><HarnessIcon harness={{id: harnessId(item.id), label: item.label}} size={18}/>{item.label}{!item.available && <span className="text-xs text-surface-500">Not installed</span>}
         </label>)}</div></fieldset>
-      <label className="block font-medium">Project folder
-        <input className={`${FIELD} font-mono`} value={project} onChange={event => setProject(event.target.value)} required list="agent-projects" placeholder="/Users/you/projects/shop" spellCheck={false}/>
-        <datalist id="agent-projects">{projects.map(item => <option key={item} value={item}/>)}</datalist></label>
+      <FolderChoice folder={project} recent={projects} onChoose={setProject}/>
       <label className="block font-medium">Instructions <span className="font-normal text-surface-500">(optional)</span>
         <textarea className={FIELD} rows={5} value={instructions} onChange={event => setInstructions(event.target.value)}
           placeholder="What this agent does and how it should work."/></label>
@@ -77,7 +76,7 @@ export function AgentDefinitionForm({agent, others, harnesses, projects, onClose
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}</p>}
     </form>
     <AgentModalFooter>{agent && <AccessButton onClick={() => onAccess(agent.agent_id)}/>}<ModalCancelButton onClose={onClose}/>
-      <button type="submit" form="agent-definition-form" className="btn btn-primary" disabled={busy || !name.trim() || !selected?.available}>
+      <button type="submit" form="agent-definition-form" className="btn btn-primary" disabled={busy || !name.trim() || !project || !selected?.available}>
         {agent ? 'Save' : 'Create and open'}</button></AgentModalFooter>
   </AgentActionModal>;
 }

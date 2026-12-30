@@ -14,6 +14,9 @@ export interface ConsoleAgent {
 }
 export interface ConsoleModel {id: string; name: string; description: string | null; group: string | null; thinking: string[]}
 export interface ConsoleModels {default_thinking: string[]; models: ConsoleModel[]}
+export interface Folder {name: string; path: string}
+/** ``parents`` goes from the disk to the open folder, which is the last one. */
+export interface FolderList {path: string; home: string; parents: Folder[]; folders: Folder[]; truncated: boolean}
 export interface ConsoleList {allowed: boolean; harnesses: ConsoleHarness[]; items: ConsoleAgent[]}
 export interface ConsoleDefinition {
   harness: string; project_root: string; model: string | null; instructions: string | null; permission_mode: string | null;
@@ -28,6 +31,8 @@ const send = <T>(url: string, method: string, body: unknown = {}) => call<T>(url
 
 export const agentConsoleApi = {
   list: (signal?: AbortSignal) => call<ConsoleList>('/api/v1/consoles', {signal}),
+  folders: (folder: string | null, hidden: boolean, signal?: AbortSignal) =>
+    call<FolderList>(`/api/v1/consoles/folders?${new URLSearchParams({...(folder ? {path: folder} : {}), ...(hidden ? {hidden: 'true'} : {})})}`, {signal}),
   models: (harness: string, signal?: AbortSignal) =>
     call<ConsoleModels>(`/api/v1/consoles/harnesses/${encodeURIComponent(harness)}/models`, {signal}),
   create: (definition: ConsoleDefinition & {name: string}) =>
