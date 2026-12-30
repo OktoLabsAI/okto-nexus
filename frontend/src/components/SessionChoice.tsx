@@ -4,14 +4,14 @@ import {agentConsoleApi, type HarnessSession} from '../agentConsoleApi';
 import {conversationLabel, folderName} from '../agentConsolePresentation';
 import {matchingSessions, sessionRequest, sessionTitle} from '../harnessSessions';
 
-/** The sessions that a harness keeps on the machine of Nexus. */
-export function SessionChoice({harness, label, onChoose}: {harness: string; label: string; onChoose: (session: HarnessSession) => void}) {
+/** The sessions that a harness keeps on one computer. */
+export function SessionChoice({machine, harness, label, onChoose}: {machine: string | null; harness: string; label: string; onChoose: (session: HarnessSession) => void}) {
   const [found, setFound] = useState<{sessions: HarnessSession[]; more: boolean} | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
-  const load = useCallback((signal?: AbortSignal) => agentConsoleApi.sessions(harness, signal)
+  const load = useCallback((signal?: AbortSignal) => agentConsoleApi.sessions(machine, harness, signal)
     .then(value => {setFound(value); setError(null);})
-    .catch(reason => {if (!signal?.aborted) setError((reason as Error).message);}), [harness]);
+    .catch(reason => {if (!signal?.aborted) setError((reason as Error).message);}), [machine, harness]);
   useEffect(() => {
     const abort = new AbortController(), again = () => void load(abort.signal);
     again();
@@ -21,7 +21,7 @@ export function SessionChoice({harness, label, onChoose}: {harness: string; labe
   }, [load]);
   if (error) return <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}</p>;
   if (!found) return <p className="text-surface-500">Looking for the sessions of {label}…</p>;
-  if (!found.sessions.length) return <p className="rounded-lg border border-dashed border-surface-300 px-3 py-6 text-center text-surface-500 dark:border-surface-600">{label} has no session to continue on this machine.</p>;
+  if (!found.sessions.length) return <p className="rounded-lg border border-dashed border-surface-300 px-3 py-6 text-center text-surface-500 dark:border-surface-600">{label} has no session to continue.</p>;
   const shown = matchingSessions(found.sessions, filter);
   return <section aria-label={`Sessions of ${label}`} className="min-w-0 overflow-hidden rounded-lg border border-surface-300 dark:border-surface-600" data-testid="harness-sessions">
     {found.sessions.length > 6 && <input type="search" value={filter} onChange={event => setFilter(event.target.value)} aria-label="Find a session" placeholder="Find a session or a project"

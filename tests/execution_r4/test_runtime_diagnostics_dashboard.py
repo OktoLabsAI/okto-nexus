@@ -24,7 +24,7 @@ def dashboard(local_browser):
 
 
 def open_view(page):
-    open_advanced(page, "Remote machines and Codex", "Diagnostics")
+    open_advanced(page, "Managed connections", "Diagnostics")
 
 
 def picture(page, tmp_path, name):

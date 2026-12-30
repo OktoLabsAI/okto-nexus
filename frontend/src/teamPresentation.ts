@@ -1,7 +1,7 @@
 // What the start page says: who does what now, who talks with whom, and which work moves.
 import type {AgentRow} from './api';
 import type {ConsoleAgent} from './agentConsoleApi';
-import {agentActivity} from './agentConsolePresentation';
+import {agentActivity, machineProblem} from './agentConsolePresentation';
 import {identities, type AgentIdentity} from './agentIdentity';
 import {mcpActivity} from './mcpConnection';
 
@@ -29,7 +29,7 @@ export function teamRows(consoles: ConsoleAgent[], agents: AgentRow[], now = Dat
       return {...base, doing: seen.live ? 'ready' : 'away', text: seen.text, since: null, tasks: []};
     }
     const {state, since, tasks} = item.activity, card = agentActivity(item, new Date(now));
-    const doing: Doing = state === 'asks' ? 'asks' : state === 'working' || tasks.length ? 'working' : card.live ? 'ready' : 'away';
+    const doing: Doing = machineProblem(item.machine) ? 'away' : state === 'asks' ? 'asks' : state === 'working' || tasks.length ? 'working' : card.live ? 'ready' : 'away';
     return {...base, doing, text: doing === 'working' ? 'Working' : card.text, since: doing === 'ready' || doing === 'away' ? null : since, tasks};
   }).sort((a, b) => ORDER.indexOf(a.doing) - ORDER.indexOf(b.doing) || a.identity.name.localeCompare(b.identity.name));
 }

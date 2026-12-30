@@ -110,6 +110,7 @@ class AgentConsoleService:
         self._free()
         if machine_id is not None and machine_id in self._machines.online():
             self._start(self._end_strangers(machine_id), "agent-console-tidy")
+            self.look_up_versions()
 
     async def _end_strangers(self, machine_id: str) -> None:
         """Nexus lost an agent while its computer was away. Its terminal has no window any more."""
@@ -158,6 +159,9 @@ class AgentConsoleService:
         await asyncio.to_thread(write)
 
     def harnesses(self, machine_id: str | None = None) -> list[dict[str, Any]]:
+        """An empty list says that another computer did not tell yet."""
+        if machine_id is not None and machine_id not in self._installed:
+            return []
         installed, confirmed = self._installed.get(machine_id, {}), self._confirmed()
         result = []
         for harness, label in HARNESS_LABELS.items():

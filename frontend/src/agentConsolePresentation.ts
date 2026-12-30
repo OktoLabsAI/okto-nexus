@@ -1,5 +1,5 @@
 // Words shown for persistent agents. No ids: a person cannot act on them.
-import type {ConsoleModel, ConsoleModels} from './agentConsoleApi';
+import type {AgentMachine, ConsoleModel, ConsoleModels} from './agentConsoleApi';
 
 const MODES: Record<string, string> = {
   manual: 'Ask before each change',
@@ -12,6 +12,16 @@ export const permissionLabel = (mode: string) => MODES[mode] ?? mode;
 export function folderName(project: string): string {
   const parts = project.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? project;
+}
+
+/** The project of an agent, with its computer when it is not the one of Nexus. */
+export const projectPlace = (agent: {project: string; machine: AgentMachine | null}): string =>
+  agent.machine?.name ? `${folderName(agent.project)} on ${agent.machine.name}` : folderName(agent.project);
+
+/** Why the agent cannot work now. `null` when nothing on the way to its computer prevents it. */
+export function machineProblem(machine: AgentMachine | null | undefined): string | null {
+  if (!machine || machine.online) return null;
+  return machine.name ? `${machine.name} is not connected` : 'Its computer was removed';
 }
 
 /** "Today 14:05", "Yesterday 09:10" or "12 Mar 09:10". */
@@ -30,7 +40,7 @@ export function conversationLabel(timestamp: string, now = new Date()): string {
 
 interface AgentActivity {
   active: boolean; open_conversation: string | null; answering: boolean; calls: number; waiting_messages: number;
-  answers_paused: boolean; conversations: {last_opened_at: string}[]; activity?: {state: string};
+  answers_paused: boolean; conversations: {last_opened_at: string}[]; activity?: {state: string}; machine?: AgentMachine | null;
 }
 const TERMINAL: Record<string, string> = {working: 'Working', asks: 'Waits for you in its terminal', idle: 'Ready'};
 /** One short state for the card. `live` means that the harness runs now. */
@@ -39,6 +49,9 @@ export function agentActivity(agent: AgentActivity, now = new Date()): {text: st
   const waiting = count === 0 ? '' : count === 1 ? '1 message waiting' : `${count} messages waiting`;
   const calls = agent.calls === 0 ? '' : agent.calls === 1 ? '1 separate task' : `${agent.calls} separate tasks`;
   if (!agent.active) return {text: 'Disabled', live: false};
+  // What it did there continues, but nobody here knows its state.
+  const away = machineProblem(agent.machine);
+  if (away) return {text: [away, waiting].filter(Boolean).join(' · '), live: false};
   if (agent.answering) return {text: ['Answering a message', calls, waiting].filter(Boolean).join(' · '), live: true};
   if (agent.open_conversation) {
     const state = agent.activity?.state ?? 'open';
@@ -58,6 +71,9 @@ export function streamClosed(code: number): string | null {
   if (code === 1008) return 'The console refused the last input. Open it again to continue.';
   return null;
 }
+
+/** The first tries come fast, because most cuts are short. The window never stops trying. */
+export const reconnectDelay = (failures: number): number => Math.min(500 * 2 ** Math.min(failures, 5), 15_000);
 
 /** Shift+Enter starts a new line. Each harness reads its own sequence. */
 export const newLineSequence = (harness: string) => harness === 'pi' ? '\x1b[13;2u' : '\x1b\r';
@@ -86,4 +102,4 @@ export function thinkingLabel(level: string): string {
 }
 
 /** The harness works for someone now, in its terminal or without one. */
-export const isWorking = (agent: Pick<AgentActivity, 'answering' | 'activity'> | null | undefined): boolean => !!agent && (agent.answering || agent.activity?.state === 'working');
+export const isWorking = (agent: Pick<AgentActivity, 'answering' | 'activity' | 'machine'> | null | undefined): boolean => !!agent && !machineProblem(agent.machine) && (agent.answering || agent.activity?.state === 'working');

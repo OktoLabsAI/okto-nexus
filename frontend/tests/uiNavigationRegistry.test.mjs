@@ -44,7 +44,7 @@ test('Advanced is one short list, and shared memory appears only when it is on',
 });
 
 test('breadcrumb and selected sidebar section retain exact destination and public label', () => {
-  assert.deepEqual(nav.getNavigationBreadcrumb('Remote'), [{id:'Advanced',label:'Advanced'},{id:'Remote',label:'Remote machines and Codex'}]);
+  assert.deepEqual(nav.getNavigationBreadcrumb('Remote'), [{id:'Advanced',label:'Advanced'},{id:'Remote',label:'Managed connections'}]);
   assert.equal(nav.getNavigationSectionId('Remote'), 'Advanced');
   assert.deepEqual(nav.getNavigationBreadcrumb('Chat'), [{id:'Chat',label:'Conversations'}]);
   assert.equal(nav.getNavigationSectionId('Chat'), 'Chat');

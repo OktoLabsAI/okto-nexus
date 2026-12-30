@@ -12,6 +12,7 @@ import {
   Files,
   KanbanSquare,
   KeyRound,
+  Laptop,
   MessagesSquare,
   Rocket,
   Settings,
@@ -151,6 +152,32 @@ const SECTIONS: Section[] = [
   },
   {id: 'mcp-credentials', title: 'MCP credentials', icon: <KeyRound size={14} />, content: <MCPCredentialsHelp />},
   {
+    id: 'computers',
+    title: 'Other computers',
+    icon: <Laptop size={14}/>,
+    content: (
+      <>
+        <H>Use the harnesses of another computer</H>
+        <P><b>Agents → Connect a computer</b> shows one command for the other computer, which needs macOS or Linux.
+          Both sides then show a code. Compare it, answer <code>y</code> there and select <b>Allow</b> here.</P>
+        <P>Choose the computer when you create or edit an agent. Its harness runs there, with the account that you
+          signed in to on that computer.</P>
+        <H>When the connection stops</H>
+        <P>It comes back by itself, however long it takes. The terminals and the answers continue on the other computer,
+          also when Nexus restarts. A message that waits is delivered once. A restart of the other computer closes its
+          terminals, and the conversations stay in the harness.</P>
+        <Code>okto-nexus-connector status</Code>
+        <P>Run it on the other computer to see the state and the cause. <code>okto-nexus-connector reconnect</code> tries again now.</P>
+        <H>The computer does not reach Nexus</H>
+        <P>Both computers must be on the same network or VPN. Allow incoming connections for Nexus in the firewall of this
+          computer. The command has the address and the port that must be reachable.</P>
+        <H>Access</H>
+        <P>The connection is encrypted and each computer has its own credential. This Nexus can run programs there with your
+          account, so connect only computers that you trust to it. <b>Remove</b> ends the access at once.</P>
+      </>
+    ),
+  },
+  {
     id: "runtime",
     title: "Runtime setup",
     icon: <Bot size={14} />,
@@ -159,7 +186,7 @@ const SECTIONS: Section[] = [
         <H>Choose where the harness runs</H>
         <P>
           Nexus uses Connector Core to discover and control supported Codex,
-          Claude Code and Pi installations. In <b>Advanced → Remote machines and Codex → Connections</b>,
+          Claude Code and Pi installations. In <b>Advanced → Managed connections → Connections</b>,
           Local means the Nexus Server machine; Remote means a machine running
           Connector. All permits either location; it does not authorize two
           simultaneous execution owners for the same agent identity.
@@ -316,7 +343,7 @@ okto-nexus-connector proxy show`}</Code>
           Open <b>Advanced → History → Execution records</b> for connection
           failures, delivery events, recovery and runtime errors. Filter by the
           affected agent and time. Check <b>Rules → Approvals</b> for a pending
-          decision and <b>Remote machines and Codex</b> for the selected
+          decision and <b>Managed connections</b> for the selected
           host, installation and execution authorization. For remote execution,
           also check Connector daemon status and reach from its computer.
         </P>

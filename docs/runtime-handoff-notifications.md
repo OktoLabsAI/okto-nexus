@@ -65,7 +65,7 @@ With startup acquisition disabled, open work is shown as available for explicit
 claim. Missing creator-session provenance is identified as the fallback used
 by source-session isolation.
 
-Advanced → Remote machines and Codex → Activity includes a collapsed list of the 20 most
+Advanced → Managed connections → Activity includes a collapsed list of the 20 most
 recently updated broadcast attempts. It shows refusal/recovery reasons and the
 last recorded reservation report with its observation time. Consumed admission
 reports supersede the earlier reserve report. These are historical observations,

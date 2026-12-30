@@ -1,12 +1,13 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {Check, Copy} from 'lucide-react';
 import {api} from '../api';
-import type {ConsoleHarness, HarnessSession} from '../agentConsoleApi';
+import type {ConsoleHarness, ConsoleMachine, HarnessSession} from '../agentConsoleApi';
 import {connectionId, MCP_CLIENTS, mcpCommand, mcpInstruction, type McpClient} from '../mcpConnection';
 import {freshLook, type Look} from '../agentLook';
 import {HarnessIcon} from './AgentAvatar';
 import {AgentLookFields} from './AgentLookFields';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from './AgentActionModal';
+import {ComputerChoice} from './ComputerChoice';
 import {SessionChoice} from './SessionChoice';
 
 const WAYS = [
@@ -15,9 +16,9 @@ const WAYS = [
 ] as const;
 
 /** Bring in a harness that the person uses in their own terminal. ``harnesses`` are those that Nexus can open. */
-export function ConnectHarness({others, harnesses, startWith = 'claude', onSession, onClose, onChanged}: {
-  others: Parameters<typeof freshLook>[0]; harnesses: ConsoleHarness[]; startWith?: McpClient;
-  onSession: (harness: string, session: HarnessSession) => void; onClose: () => void; onChanged: () => void;
+export function ConnectHarness({others, harnesses, machines, startWith = 'claude', startOn = null, onSession, onClose, onChanged}: {
+  others: Parameters<typeof freshLook>[0]; harnesses: ConsoleHarness[]; machines: ConsoleMachine[]; startWith?: McpClient; startOn?: string | null;
+  onSession: (machine: string | null, harness: string, session: HarnessSession) => void; onClose: () => void; onChanged: () => void;
 }) {
   const [name, setName] = useState('');
   const [look, setLook] = useState<Look>(() => freshLook(others));
@@ -27,7 +28,9 @@ export function ConnectHarness({others, harnesses, startWith = 'claude', onSessi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const harness = MCP_CLIENTS.find(item => item.id === client)?.harness;
-  const local = harnesses.find(item => item.id === harness && item.available);
+  const [machine, setMachine] = useState(startOn);
+  const connected = machines.filter(item => !item.removed), offered = machine === null ? harnesses : connected.find(item => item.id === machine && item.online)?.harnesses ?? [];
+  const local = offered.find(item => item.id === harness && item.available);
   const here = !!local && way === 'here';
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -46,7 +49,8 @@ export function ConnectHarness({others, harnesses, startWith = 'claude', onSessi
         className={`flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 ${way === item.id ? 'border-accent-500 bg-accent-50 dark:bg-accent-900/40' : 'border-surface-300 dark:border-surface-600'}`}>
         <input type="radio" name="way" className="mt-1" checked={way === item.id} onChange={() => setWay(item.id)}/><span><span className="font-medium">{item.title}</span>
           <span className="block text-xs text-surface-500">{item.text}</span></span></label>)}</div></fieldset>}
-      {here ? <SessionChoice key={local.id} harness={local.id} label={local.label} onChoose={session => onSession(local.id, session)}/> : <>
+      {(here || (way === 'here' && machine !== null)) && <ComputerChoice machines={connected} chosen={machine} onChoose={setMachine}/>}
+      {here ? <SessionChoice key={`${machine}:${local.id}`} machine={machine} harness={local.id} label={local.label} onChoose={session => onSession(machine, local.id, session)}/> : <>
         {!local && <p className="text-surface-500">{WAYS[1].text}</p>}
         <AgentLookFields id="new" name={name} look={look} onName={setName} onLook={setLook} placeholder="My laptop"/></>}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}</p>}

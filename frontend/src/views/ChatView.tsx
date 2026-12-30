@@ -296,7 +296,7 @@ function Allow({agent, allowed, onChanged}: {agent: ConsoleAgent; allowed: boole
   const allow = () => {
     setBusy(true); setError(null);
     agentConsoleApi.save(agent.agent_id, {harness: agent.harness, project_root: agent.project, model: agent.model, instructions: agent.instructions,
-      permission_mode: agent.permission_mode, thinking: agent.thinking, nexus_tools: agent.nexus_tools, accepts_calls: agent.accepts_calls, answers_messages: true})
+      permission_mode: agent.permission_mode, thinking: agent.thinking, nexus_tools: agent.nexus_tools, accepts_calls: agent.accepts_calls, machine_id: agent.machine?.id ?? null, answers_messages: true})
       .then(onChanged).catch(reason => setError((reason as Error).message)).finally(() => setBusy(false));
   };
   return <><button type="button" className="underline" disabled={busy || !allowed} onClick={allow}

@@ -4,6 +4,31 @@ All notable changes to Okto Nexus are documented in this file.
 
 ## Unreleased
 
+### 0.5.0
+
+Migration 198 adds the computers that you connect. Core is 0.0.18 and Connector is 0.0.17.
+
+Other computers
+
+- Run a persistent agent on another computer with macOS or Linux. **Agents → Connect a
+  computer** shows one command. Both sides show a code, and you allow the computer once.
+- Choose the computer when you create or edit an agent. Its harnesses, models, folders,
+  sessions and terminal appear as on the Nexus computer. Messages, tasks in a separate
+  session, handoffs, attached files and the Nexus tools work there too.
+- Give each computer a unique name, or let Nexus choose one. Rename or remove it in
+  **Agents**.
+- Keep the terminals and the answers of the other computer when the connection or Nexus
+  stops. The connection comes back by itself and never stops trying, and each message
+  runs once.
+- Use a separate encrypted port, 8210, that is open only while a computer is connected or
+  expected.
+
+Dashboard
+
+- The terminal window never stops trying to connect again. It stopped after 15 seconds.
+- Rename **Advanced → Remote machines and Codex** to **Managed connections**. The page
+  stays for Windows computers and for work with time limits and approvals.
+
 ### 0.4.0
 
 Migrations 192 to 197 add persistent agents, their look, their calls and their copied sessions. Core stays at 0.0.17 and Connector

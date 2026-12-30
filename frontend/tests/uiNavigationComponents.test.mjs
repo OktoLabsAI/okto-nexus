@@ -53,7 +53,7 @@ test('Advanced lists its pages, and a tabbed page shows which subject is open',(
   const {AdvancedView}=load(new URL('../src/views/AdvancedView.tsx',import.meta.url));
   const {TabbedPage}=load(new URL('../src/components/TabbedPage.tsx',import.meta.url));
   const list=html(AdvancedView,{memoryEnabled:false,onNavigate(){}});
-  for(const name of ['Handoffs','History','Rules','Remote machines and Codex','System settings'])assert.match(list,new RegExp('>'+name+'<'));
+  for(const name of ['Handoffs','History','Rules','Managed connections','System settings'])assert.match(list,new RegExp('>'+name+'<'));
   assert.doesNotMatch(list,/Shared memory|Agent administration|Communication styles/);
   const page=html(TabbedPage,{label:'History',tabs:['Messages','Events'],tab:'Events',onTab(){},children:'the events'});
   assert.match(page,/aria-label="History"/);assert.match(page,/aria-selected="true"[^>]*>Events</);assert.match(page,/the events/);

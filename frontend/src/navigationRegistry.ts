@@ -25,8 +25,8 @@ export const NAVIGATION_REGISTRY: readonly NavigationEntry[] = [
     description: 'Search every message, event and execution record.'},
   {id: 'Rules', label: 'Rules', section: 'advanced', tabs: ['Permissions', 'Policies', 'Guardrails', 'Approvals', 'Tags and capabilities'],
     description: 'Decide what agents may do, and what needs your approval.'},
-  {id: 'Remote', label: 'Remote machines and Codex', section: 'advanced', tabs: ['Connections', 'Work', 'Diagnostics'],
-    description: 'Run agents that Nexus starts on another machine, or in Codex.'},
+  {id: 'Remote', label: 'Managed connections', section: 'advanced', tabs: ['Connections', 'Work', 'Diagnostics'],
+    description: 'Give an agent key to a Connector, with time limits and approvals. Windows computers need it.'},
   {id: 'Memory', label: 'Shared memory', section: 'advanced', feature: 'memory', description: 'Read what the agents wrote in the shared memory.'},
   {id: 'Settings', label: 'System settings', section: 'advanced', description: 'Change this Nexus: appearance, notifications, access and data.'},
 ];

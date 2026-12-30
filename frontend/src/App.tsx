@@ -805,7 +805,7 @@ function Dashboard({
             {tab === 'Approvals' && <ApprovalsView workspace={workspace} refreshTick={approvalTick + refreshTick} onChanged={loadApprovalCount}/>}
             {tab === 'Tags and capabilities' && <RegistryView/>}
           </TabbedPage>}
-          {view === 'Remote' && <TabbedPage label="Remote machines and Codex" tabs={pageTabs} tab={tab} onTab={name => setView('Remote', name)}>
+          {view === 'Remote' && <TabbedPage label="Managed connections" tabs={pageTabs} tab={tab} onTab={name => setView('Remote', name)}>
             {tab === 'Connections' && <RemoteConnectionsView workspace={workspace} onConnect={openConnectFlow}/>}
             {tab === 'Work' && <OperationalHome key={workspace} workspace={workspace} workspaces={workspaces} identityKey={identityKey} attentionReturn={homeAttentionReturn}
               presentationVersion={info?.home_presentation_versions?.includes(2)?2:1}

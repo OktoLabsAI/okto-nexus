@@ -9,9 +9,7 @@ import {ApiError} from '../api';
 import {agentConsoleApi, type ConsoleAgent} from '../agentConsoleApi';
 import {consoleIdentity} from '../agentIdentity';
 import {AgentAvatar, HarnessIcon} from './AgentAvatar';
-import {conversationLabel, endedMessage, folderName, newLineSequence, streamClosed} from '../agentConsolePresentation';
-
-const RECONNECT_MS = [500, 1000, 2000, 4000, 8000];
+import {conversationLabel, endedMessage, newLineSequence, projectPlace, reconnectDelay, streamClosed} from '../agentConsolePresentation';
 
 /** The real terminal of one agent. Closing this window keeps the harness running. */
 export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; onClose: () => void; onChanged: () => void}) {
@@ -20,6 +18,8 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
   const [attempt, setAttempt] = useState(0);
   const [connecting, setConnecting] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
+  /** What does not answer now. The terminal continues, and the window follows it again by itself. */
+  const [away, setAway] = useState<'nexus' | 'computer' | null>(null);
   const [answering, setAnswering] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const screen = useRef<HTMLDivElement>(null);
@@ -66,7 +66,7 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
       opened.onopen = () => {
         failures = 0;
         terminal.reset();
-        setConnecting(false); setNotice(null); setAnswering(false);
+        setConnecting(false); setNotice(null); setAway(null); setAnswering(false);
         send({type: 'resize', columns: terminal.cols, rows: terminal.rows});
         terminal.focus();
       };
@@ -77,9 +77,15 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
         }
         const message = JSON.parse(event.data) as {type: string; replay?: boolean; code?: number | null};
         if (message.type === 'start') replaying = !!message.replay;
-        if (message.type === 'ended') {
+        if (message.type === 'waiting') setAway('computer');
+        if (message.type === 'start' || message.type === 'resumed') {
+          setAway(null);
+          send({type: 'resize', columns: terminal.cols, rows: terminal.rows});
+        }
+        if (message.type === 'ended' || message.type === 'gone') {
           ended = true;
-          setNotice(endedMessage(message.code, agent.harness_label));
+          setAway(null);
+          setNotice(message.type === 'gone' ? 'The harness is not running.' : endedMessage(message.code, agent.harness_label));
           changed.current();
         }
       };
@@ -87,15 +93,11 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
         if (stopped || ended) return;
         const reason = streamClosed(event.code);
         if (reason) {setConnecting(false); setNotice(reason); return;}
-        if (failures >= RECONNECT_MS.length) {
-          setConnecting(false); setNotice('Nexus is not answering. The conversation is safe in the harness.');
-          return;
-        }
-        setConnecting(true);
-        timer = window.setTimeout(connect, RECONNECT_MS[failures++]);
+        setAway('nexus');
+        timer = window.setTimeout(connect, reconnectDelay(failures++));
       };
     };
-    setConnecting(true);
+    setConnecting(true); setAway(null);
     agentConsoleApi.open(agent.agent_id, conversation, terminal.cols, terminal.rows).then(result => {
       if (stopped) return;
       setCurrent(result.conversation);
@@ -106,8 +108,9 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
       setConnecting(false); setNotice((error as Error).message);
       // Two processes on one conversation would mix it, so the terminal waits.
       const answering = error instanceof ApiError && !!(error.details as {answering?: boolean} | undefined)?.answering;
+      const offline = error instanceof ApiError && !!(error.details as {offline?: boolean} | undefined)?.offline;
       setAnswering(answering);
-      if (answering) timer = window.setTimeout(() => setAttempt(value => value + 1), 3000);
+      if (answering || offline) timer = window.setTimeout(() => setAttempt(value => value + 1), 3000);
     });
     return () => {stopped = true; window.clearTimeout(timer); observer.disconnect(); socket?.close(); terminal.dispose();};
     // A conversation change or a new attempt starts a new terminal window.
@@ -124,7 +127,7 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
       <header>
         <AgentAvatar agent={identity} size={28}/>
         <h2 id={titleId}>{agent.name}</h2>
-        <p title={agent.project}><HarnessIcon harness={identity.harness} size={13}/>{agent.harness_label} · {folderName(agent.project)}</p>
+        <p title={agent.project}><HarnessIcon harness={identity.harness} size={13}/>{agent.harness_label} · {projectPlace(agent)}</p>
         {earlier.length > 0 && <select aria-label="Conversation" value="" onChange={event => show(event.target.value)}>
           <option value="" disabled>Earlier conversations</option>
           {earlier.map(item => <option key={item.id} value={item.id}>{conversationLabel(item.last_opened_at)}</option>)}
@@ -132,7 +135,7 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
         <button type="button" onClick={() => show('new')} disabled={connecting} className="inline-flex items-center gap-1"
           title="Stops the current conversation, which stays saved, and starts a new one.">
           <Plus size={14} aria-hidden="true"/>New conversation</button>
-        <button type="button" onClick={end} disabled={connecting || notice !== null} className="inline-flex items-center gap-1"
+        <button type="button" onClick={end} disabled={connecting || notice !== null || away !== null} className="inline-flex items-center gap-1"
           title="Stops the harness. The conversation stays saved."><Square size={12} aria-hidden="true"/>Stop</button>
         <button type="button" aria-label={expanded ? 'Restore window' : 'Full screen'} title={expanded ? 'Restore' : 'Full screen'}
           onClick={() => setExpanded(value => !value)}>{expanded ? <Minimize2 size={14}/> : <Maximize2 size={14}/>}</button>
@@ -140,6 +143,9 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
           title="Close this window. The harness keeps running. Shift+F6 moves here from the terminal."><X size={14}/></button>
       </header>
       <div className="agent-console-screen"><div ref={screen} data-testid="agent-console-screen"/></div>
+      {away && !notice && !connecting && <div className="agent-console-notice" role="status">
+        <p>{away === 'nexus' ? 'Nexus is not answering now. This window keeps trying.'
+          : `${agent.machine?.name ?? 'The computer of this agent'} is not connected now. Its terminal continues there, and this window follows it again when the computer is back.`}</p></div>}
       {(notice || connecting) && <div className="agent-console-notice" role="status">
         <p>{answering ? `${agent.name} is answering a message. The terminal opens when it finishes.` : notice ?? `Opening ${agent.harness_label}…`}</p>
         {answering ? <button type="button" onClick={() => {void agentConsoleApi.end(agent.agent_id).then(() => show('last'));}}>Stop it and open</button>

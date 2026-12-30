@@ -1,6 +1,6 @@
 import {useState, type FormEvent} from 'react';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from './AgentActionModal';
-import {agentConsoleApi, type ConsoleAgent, type ConsoleHarness, type HarnessSession} from '../agentConsoleApi';
+import {agentConsoleApi, type ConsoleAgent, type ConsoleHarness, type ConsoleMachine, type HarnessSession} from '../agentConsoleApi';
 import {conversationLabel, permissionLabel} from '../agentConsolePresentation';
 import {agentNameFor, copyAdvice, sessionTitle} from '../harnessSessions';
 import {freshLook, type Look} from '../agentLook';
@@ -8,21 +8,29 @@ import {harnessId} from '../harnessIdentity';
 import {HarnessIcon} from './AgentAvatar';
 import {AccessButton} from './AgentAccess';
 import {AgentLookFields} from './AgentLookFields';
+import {ComputerChoice} from './ComputerChoice';
 import {FolderChoice} from './FolderChoice';
 import {ModelChoice} from './ModelChoice';
 
+/** ``machine``: `null` is the computer of Nexus. */
+export interface ChosenSession {machine: string | null; harness: string; session: HarnessSession}
 const FIELD = 'mt-1 w-full rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-surface-600 dark:bg-surface-800';
 
 /** One form for everything that defines an agent. ``from`` is a session that becomes its first conversation. */
-export function AgentDefinitionForm({agent, from, others, harnesses, projects, onClose, onSaved, onAccess, onOtherSession}: {
-  agent: ConsoleAgent | null; from?: {harness: string; session: HarnessSession}; others: Parameters<typeof freshLook>[0]; harnesses: ConsoleHarness[]; projects: string[];
+export function AgentDefinitionForm({agent, from, machine: startOn = null, machines, others, harnesses: here, projects, onClose, onSaved, onAccess, onOtherSession}: {
+  agent: ConsoleAgent | null; from?: ChosenSession; machine?: string | null; machines: ConsoleMachine[]; others: Parameters<typeof freshLook>[0]; harnesses: ConsoleHarness[];
+  projects: (machine: string | null) => string[];
   onClose: () => void; onSaved: (agentId: string) => void; onAccess: (agentId: string) => void; onOtherSession?: () => void;
 }) {
   const session = from?.session;
   const [name, setName] = useState(agent?.name ?? (session ? agentNameFor(session) : ''));
   const [look, setLook] = useState<Look>(() => agent ? {color: agent.color, avatar: agent.avatar} : freshLook(others));
-  const [harness, setHarness] = useState(agent?.harness ?? from?.harness ?? harnesses.find(item => item.available)?.id ?? harnesses[0]?.id ?? '');
-  const [project, setProject] = useState(agent?.project ?? session?.folder ?? projects[0] ?? '');
+  const [machine, setMachine] = useState(agent ? agent.machine?.id ?? null : from ? from.machine : startOn);
+  const computer = machines.find(item => item.id === machine), harnesses = machine === null ? here : computer?.harnesses ?? [];
+  const [wanted, setWanted] = useState(agent?.harness ?? from?.harness ?? '');
+  // The list of another computer arrives a moment after it connected.
+  const harness = harnesses.some(item => item.id === wanted) ? wanted : harnesses.find(item => item.available)?.id ?? harnesses[0]?.id ?? wanted;
+  const [project, setProject] = useState(agent?.project ?? session?.folder ?? projects(machine)[0] ?? '');
   const [model, setModel] = useState(agent?.model ?? session?.model ?? '');
   const [thinking, setThinking] = useState(agent?.thinking ?? session?.thinking ?? '');
   const [instructions, setInstructions] = useState(agent?.instructions ?? '');
@@ -36,12 +44,18 @@ export function AgentDefinitionForm({agent, from, others, harnesses, projects, o
   const modes = selected?.permission_modes ?? [];
   const advice = session ? copyAdvice(session, selected?.label ?? 'The harness') : null;
   const [copy, setCopy] = useState(advice?.start ?? false);
+  const chooseHarness = (next: string) => {setWanted(next); setModel(''); setThinking('');};
+  const chooseMachine = (next: string | null) => {
+    const offered = next === null ? here : machines.find(item => item.id === next)?.harnesses ?? [];
+    setMachine(next); setProject(projects(next)[0] ?? '');
+    chooseHarness(offered.find(item => item.id === harness && item.available)?.id ?? offered.find(item => item.available)?.id ?? '');
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setBusy(true); setError(null);
     const definition = {name: name.trim(), ...look, harness, project_root: project, model: model.trim() || null,
       instructions: instructions.trim() || null, permission_mode: modes.includes(mode) ? mode : null, thinking: thinking || null,
-      answers_messages: answers, accepts_calls: calls, nexus_tools: tools};
+      answers_messages: answers, accepts_calls: calls, nexus_tools: tools, machine_id: machine};
     (agent ? agentConsoleApi.save(agent.agent_id, definition) : agentConsoleApi.create({...definition, ...(session ? {session: {id: session.id, copy}} : {})}))
       .then(result => onSaved(result.agent_id))
       .catch(reason => {setError((reason as Error).message); setBusy(false);});
@@ -53,23 +67,29 @@ export function AgentDefinitionForm({agent, from, others, harnesses, projects, o
         <div className="mt-1 flex items-center gap-3 rounded-lg border border-surface-300 px-3 py-2 dark:border-surface-600" data-testid="chosen-session">
           <HarnessIcon harness={{id: harnessId(harness), label: selected?.label ?? ''}} size={20}/>
           <p className="mr-auto min-w-0"><span className="block truncate font-medium" title={sessionTitle(session)}>{sessionTitle(session)}</span>
-            <span className="block truncate text-xs text-surface-500" title={session.folder}>{conversationLabel(session.used_at)} · {session.folder}</span></p>
+            <span className="block truncate text-xs text-surface-500" title={session.folder}>{conversationLabel(session.used_at)} · {session.folder}{computer ? ` on ${computer.name}` : ''}</span></p>
           {onOtherSession && <button type="button" className="btn btn-secondary shrink-0" onClick={onOtherSession}>Change</button>}</div>
         <label className="mt-2 flex items-start gap-2"><input type="checkbox" className="mt-1" checked={copy} disabled={advice.required} onChange={event => setCopy(event.target.checked)}/>
           <span><span className="font-medium">Continue in a copy</span><span className="block text-xs text-surface-500">{advice.note}</span></span></label></fieldset>
-      : <><fieldset><legend className="font-medium">Harness</legend>
+      : <><ComputerChoice machines={machines} chosen={machine} onChoose={chooseMachine}/>
+      <fieldset><legend className="font-medium">Harness</legend>
+        {machine !== null && !harnesses.length && <p className="mt-1 text-surface-500">{computer?.online ? `Looking for the harnesses of ${computer.name}…` : agent?.harness_label}</p>}
         <div className="mt-1 flex flex-wrap gap-2">{harnesses.map(item => <label key={item.id}
           className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 ${harness === item.id
             ? 'border-accent-500 bg-accent-50 dark:bg-accent-900/40' : 'border-surface-300 dark:border-surface-600'} ${item.available ? '' : 'opacity-60'}`}>
           <input type="radio" name="harness" value={item.id} checked={harness === item.id} disabled={!item.available}
-            onChange={() => {setHarness(item.id); setModel(''); setThinking('');}}/><HarnessIcon harness={{id: harnessId(item.id), label: item.label}} size={18}/>{item.label}{!item.available && <span className="text-xs text-surface-500">Not installed</span>}
-        </label>)}</div></fieldset>
-      <FolderChoice folder={project} recent={projects} onChoose={setProject}/></>}
+            onChange={() => chooseHarness(item.id)}/><HarnessIcon harness={{id: harnessId(item.id), label: item.label}} size={18}/>{item.label}{!item.available && <span className="text-xs text-surface-500">Not installed</span>}
+        </label>)}</div>
+        {computer?.online && harnesses.length > 0 && !harnesses.some(item => item.available) && <p className="mt-1 text-xs text-surface-500">Install a harness on {computer.name} and sign in to it there.</p>}</fieldset>
+      {(machine === null || computer?.online) ? <FolderChoice key={machine ?? 'here'} machine={machine} folder={project} recent={projects(machine)} onChoose={setProject}/>
+        : <p className="text-surface-500">Project folder: {project}</p>}</>}
+      {machine !== null && !computer?.online && <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-900/30 dark:text-amber-100">
+        {!computer || computer.removed ? 'The computer of this agent was removed. Choose another one, or connect it again.' : `${computer.name} is not connected now. You can save when it is back.`}</p>}
       <label className="block font-medium">Instructions <span className="font-normal text-surface-500">(optional)</span>
         <textarea className={FIELD} rows={5} value={instructions} onChange={event => setInstructions(event.target.value)}
           placeholder="What this agent does and how it should work."/></label>
       <div className="grid gap-4 sm:grid-cols-2">
-        {selected?.available && <ModelChoice harness={harness} label={selected.label} model={model} thinking={thinking} onModel={setModel} onThinking={setThinking}/>}
+        {selected?.available && (machine === null || computer?.online) && <ModelChoice machine={machine} harness={harness} label={selected.label} model={model} thinking={thinking} onModel={setModel} onThinking={setThinking}/>}
         {modes.length > 0 && <label className="block font-medium">Permissions
           <select className={FIELD} value={modes.includes(mode) ? mode : ''} onChange={event => setMode(event.target.value)}>
             <option value="">Harness default</option>
@@ -88,7 +108,7 @@ export function AgentDefinitionForm({agent, from, others, harnesses, projects, o
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}</p>}
     </form>
     <AgentModalFooter>{agent && <AccessButton onClick={() => onAccess(agent.agent_id)}/>}<ModalCancelButton onClose={onClose}/>
-      <button type="submit" form="agent-definition-form" className="btn btn-primary" disabled={busy || !name.trim() || !project || !selected?.available}>
+      <button type="submit" form="agent-definition-form" className="btn btn-primary" disabled={busy || !name.trim() || !project || !selected?.available || (machine !== null && !computer?.online)}>
         {agent ? 'Save' : 'Create and open'}</button></AgentModalFooter>
   </AgentActionModal>;
 }

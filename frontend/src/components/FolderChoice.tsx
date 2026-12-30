@@ -4,8 +4,8 @@ import {agentConsoleApi, type FolderList} from '../agentConsoleApi';
 import {folderName} from '../agentConsolePresentation';
 import {folderAbove, folderSteps, matchingFolders, recentFolders} from '../folderChoice';
 
-/** Choose a folder of the machine where Nexus runs. A browser does not tell where a folder is, so Nexus lists them. */
-export function FolderChoice({folder, recent, onChoose}: {folder: string; recent: string[]; onChoose: (path: string) => void}) {
+/** Choose a folder of the computer that runs the harness. A browser does not tell where a folder is, so Nexus lists them. */
+export function FolderChoice({machine, folder, recent, onChoose}: {machine: string | null; folder: string; recent: string[]; onChoose: (path: string) => void}) {
   const [open, setOpen] = useState(!folder);
   const others = recentFolders(recent, folder);
   const change = useRef<HTMLButtonElement>(null);
@@ -19,11 +19,11 @@ export function FolderChoice({folder, recent, onChoose}: {folder: string; recent
     {open && <>{others.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="recent-folders">
       <span className="text-xs text-surface-500">Used before</span>{others.map(item => <button key={item} type="button" title={item}
         className="rounded-full border border-surface-300 px-3 py-1 text-xs hover:bg-surface-100 dark:border-surface-600 dark:hover:bg-surface-700" onClick={() => choose(item)}>{folderName(item)}</button>)}</div>}
-      <Browser chosen={folder} onChoose={choose}/></>}
+      <Browser machine={machine} chosen={folder} onChoose={choose}/></>}
   </fieldset>;
 }
 
-function Browser({chosen, onChoose}: {chosen: string; onChoose: (path: string) => void}) {
+function Browser({machine, chosen, onChoose}: {machine: string | null; chosen: string; onChoose: (path: string) => void}) {
   const [target, setTarget] = useState(chosen ? folderAbove(chosen) : null);
   const [hidden, setHidden] = useState(false);
   const [filter, setFilter] = useState('');
@@ -32,11 +32,11 @@ function Browser({chosen, onChoose}: {chosen: string; onChoose: (path: string) =
   const rows = useRef<HTMLUListElement>(null);
   useEffect(() => {
     const abort = new AbortController();
-    agentConsoleApi.folders(target, hidden, abort.signal)
+    agentConsoleApi.folders(machine, target, hidden, abort.signal)
       .then(value => {setList(value); setError(null); setFilter(''); rows.current?.scrollTo(0, 0);})
       .catch(reason => {if (!abort.signal.aborted) setError((reason as Error).message);});
     return () => abort.abort();
-  }, [target, hidden]);
+  }, [machine, target, hidden]);
   if (!list) return <p className={`mt-2 text-sm ${error ? 'text-red-700 dark:text-red-300' : 'text-surface-500'}`} role={error ? 'alert' : undefined}>{error ?? 'Loading…'}</p>;
   const steps = folderSteps(list), shown = matchingFolders(list.folders, filter), here = steps[steps.length - 1];
   return <div className="mt-2 overflow-hidden rounded-lg border border-surface-300 dark:border-surface-600" data-testid="folder-browser">

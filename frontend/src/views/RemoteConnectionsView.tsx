@@ -33,8 +33,8 @@ export function RemoteConnectionsView({workspace, onConnect}: {workspace: string
   const managed = agents?.filter(agent => managedConnection(agent)) ?? [], others = agents?.filter(agent => !managedConnection(agent)) ?? [];
   const setup = (agent: AgentRow) => setPanel({kind: 'setup', agent});
   return <PageContainer testId="remote-connections" width="readable" className="space-y-6">
-    <header className="flex flex-wrap items-center gap-3"><div className="mr-auto max-w-xl"><h1 className="text-lg font-semibold">Remote machines and Codex</h1>
-      <p className="mt-1 text-sm text-surface-500">Agents in Claude Code and Pi on this machine do not need this page: create them in Agents. Use a connection for a harness on another machine, for Codex, or when Nexus runs on Windows.</p></div>
+    <header className="flex flex-wrap items-center gap-3"><div className="mr-auto max-w-xl"><h1 className="text-lg font-semibold">Managed connections</h1>
+      <p className="mt-1 text-sm text-surface-500">Most agents do not need this page: create them in Agents, also for another computer. Use a managed connection for a harness on Windows, or when each action needs a time limit and an approval.</p></div>
       <button className="btn btn-primary" onClick={onConnect}><Plus size={15}/>New connection</button></header>
     {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
     {managed.filter(agent => agent.connection?.location === 'local' && ['Recovering', 'Needs attention'].includes(agent.connection.status))

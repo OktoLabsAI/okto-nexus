@@ -13,7 +13,7 @@ def open_advanced(page, name, tab=None):
 
 def open_connections(page):
     """The agents that Nexus starts through a connection."""
-    open_advanced(page, "Remote machines and Codex", "Connections")
+    open_advanced(page, "Managed connections", "Connections")
 
 
 def open_connection(page, agent):

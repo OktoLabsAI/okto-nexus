@@ -37,6 +37,7 @@ the derived `shared.md` view live outside that database.
 - [Install](#install)
 - [Start the hub](#start-the-hub)
 - [Create an agent](#create-an-agent)
+- [Use the harnesses of another computer](#use-the-harnesses-of-another-computer)
 - [Connect an MCP client](#connect-an-mcp-client)
 - [Agent pre-flight](#agent-pre-flight)
 - [Architecture](#architecture)
@@ -304,6 +305,55 @@ that version connects once on this machine.
 machine. To allow another machine, set `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED=true`,
 use HTTPS and sign in as an operator.
 
+## Use the harnesses of another computer
+
+An agent can work on another computer that you use, with macOS or Linux. You see
+the terminal, the folders, the sessions and the models of that computer in the
+same pages, and nothing else changes.
+
+1. In Nexus, open **Agents** and select **Connect a computer**. Nexus opens port
+   8210 and shows the command with its address.
+2. On the other computer, install the Connector and run the command:
+
+   ```bash
+   uv tool install okto-nexus-connector
+   okto-nexus-connector connect 192.168.0.146:8210 --name studio
+   ```
+
+3. Both sides show the same code. Answer `y` in the terminal and select **Allow**
+   in Nexus.
+4. When you create or edit an agent, choose **This computer** or **studio**.
+
+Without `--name`, Nexus chooses a name. Two computers cannot have the same one, and
+a computer keeps its name when it comes back. Install and sign in to each harness on
+the computer that runs it: Nexus copies no account.
+
+The Connector runs in the background and starts at login if you accept that. The
+connection comes back by itself:
+
+- the Connector tries again after 0.5 seconds, then after 2 to 30 seconds, and it
+  never stops. Both sides notice a silent connection in about 30 seconds;
+- the terminals and the answers continue on the other computer while the connection
+  is away, also when Nexus restarts. The page then shows the terminal where it was;
+- each message runs once. The other computer keeps an answer until Nexus has it.
+
+A restart of the other computer, or `okto-nexus-connector daemon stop`, closes its
+terminals. The conversations stay in the harnesses.
+
+Details that can matter:
+
+- the port is open only while a computer is connected or expected. It is separate
+  from the dashboard and gives no access to it. `--machine-port` and `--machine-host`
+  change it. The other computer opens no port;
+- the connection is encrypted (TLS 1.3). The code covers the certificate of Nexus, so
+  the Connector then trusts only this Nexus. Each computer has its own credential;
+- somebody who controls this Nexus can run programs on a computer that you connected,
+  with your account there. Connect only computers and a Nexus that you trust;
+- **Agents → Other computers** renames or removes a computer. A removed one loses its
+  access at once;
+- files that you attach to a message are copied to the computer of the agent;
+- a Windows computer cannot run terminals. It uses **Advanced → Managed connections**.
+
 ## Connect an MCP client
 
 In the dashboard, select **Agents → Connect a running harness**. Select the
@@ -526,8 +576,8 @@ the pages below. It does not change access permissions.
   an already submitted action, or resume a waiting harness. New decisions on
   archived requests are blocked. The operator-only
   `POST /api/v1/approvals/{approval_id}/archive` endpoint is idempotent;
-- **Remote machines and Codex** — agents that Nexus starts through a connection,
-  their work, and the runtime diagnostics;
+- **Managed connections** — agents that Nexus starts through an agent key with time
+  limits and approvals, their work, and the runtime diagnostics;
 - **Shared memory** — browse, search, and curation when `feature_memory` is
   enabled;
 - **System settings** — appearance, notifications, access, approvals, and the
@@ -1069,6 +1119,8 @@ The other flags gate live behavior.
 |---|---|---:|---|
 | `OKTO_NEXUS_PORT` | `--port` | 8202 | `serve` |
 | `OKTO_NEXUS_HOST` | `--host` | `0.0.0.0` | `serve` |
+| `OKTO_NEXUS_MACHINE_PORT` | `--machine-port` | 8210 | Port for [other computers](#use-the-harnesses-of-another-computer) |
+| `OKTO_NEXUS_MACHINE_HOST` | `--machine-host` | `0.0.0.0` | Address of that port |
 | `OKTO_NEXUS_LOG_LEVEL` | `--log-level` | `warning` | `critical` through `trace` |
 | — | `--project-root` | `.` | Initial dashboard workspace |
 | `OKTO_NEXUS_NO_BANNER` | — | unset | Suppress serve banner |

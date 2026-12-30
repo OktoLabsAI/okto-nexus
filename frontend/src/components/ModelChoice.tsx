@@ -6,8 +6,8 @@ const FIELD = 'mt-1 w-full rounded-lg border border-surface-300 bg-white px-3 py
 const OTHER = '\u0000other';
 
 /** Model and thinking, with the choices that the installed harness gives now. */
-export function ModelChoice({harness, label, model, thinking, onModel, onThinking}: {
-  harness: string; label: string; model: string; thinking: string; onModel: (value: string) => void; onThinking: (value: string) => void;
+export function ModelChoice({machine, harness, label, model, thinking, onModel, onThinking}: {
+  machine: string | null; harness: string; label: string; model: string; thinking: string; onModel: (value: string) => void; onThinking: (value: string) => void;
 }) {
   const [offer, setOffer] = useState<ConsoleModels | null>(null);
   const [failed, setFailed] = useState(false);
@@ -15,9 +15,9 @@ export function ModelChoice({harness, label, model, thinking, onModel, onThinkin
   useEffect(() => {
     const controller = new AbortController();
     setOffer(null); setFailed(false); setTyping(false);
-    agentConsoleApi.models(harness, controller.signal).then(setOffer).catch(() => {if (!controller.signal.aborted) setFailed(true);});
+    agentConsoleApi.models(machine, harness, controller.signal).then(setOffer).catch(() => {if (!controller.signal.aborted) setFailed(true);});
     return () => controller.abort();
-  }, [harness]);
+  }, [machine, harness]);
   const known = offer?.models.find(item => item.id === model);
   const levels = thinkingLevels(offer, model, thinking);
   const choose = (value: string) => {

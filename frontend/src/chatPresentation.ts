@@ -1,7 +1,7 @@
 // Who the person can talk to, and the one line that says what happens now.
 import type {AgentRow, ConversationPeer, MessageRow} from './api';
 import type {ConsoleAgent} from './agentConsoleApi';
-import {isWorking} from './agentConsolePresentation';
+import {isWorking, machineProblem} from './agentConsolePresentation';
 import {identities, type AgentIdentity} from './agentIdentity';
 
 export interface Contact {id: string; name: string; identity: AgentIdentity; agent: AgentRow; console: ConsoleAgent | null; lastAt: string | null}
@@ -35,6 +35,8 @@ export function continues(previous: Exchanged | undefined, message: Exchanged): 
 export function chatStatus(contact: Contact, messages: Exchanged[]): string | null {
   const own = contact.console, last = messages.filter(withPerson).pop();
   if (own) {
+    const away = machineProblem(own.machine);
+    if (away) return own.waiting_messages ? `${away}. The message waits for it.` : null;
     if (isWorking(own)) return `${contact.name} is working…`;
     if (own.activity?.state === 'asks') return `${contact.name} waits for you in its terminal.`;
     if (!own.waiting_messages) return own.open_conversation && last?.from_agent_id === 'operator' ? `${contact.name} received this in its terminal.` : null;

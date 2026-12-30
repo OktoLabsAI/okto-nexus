@@ -28,6 +28,21 @@ test('only a lost connection connects again', () => {
   for (const code of [1000, 1001, 1006, 1012]) assert.equal(view.streamClosed(code), null);
 });
 
+test('the window tries to connect again for ever, and fast at first', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 50].map(view.reconnectDelay), [500, 1000, 2000, 4000, 8000, 15000, 15000]);
+});
+
+test('an agent of another computer says where it works and when that computer is away', () => {
+  const studio = online => ({id: 'm', name: 'studio', online});
+  assert.equal(view.projectPlace({project: '/home/ana/shop', machine: studio(true)}), 'shop on studio');
+  assert.equal(view.projectPlace({project: '/home/ana/shop', machine: null}), 'shop');
+  assert.equal(view.machineProblem(studio(true)), null);
+  assert.equal(view.machineProblem({id: 'm', name: null, online: false}), 'Its computer was removed');
+  const agent = {active: true, open_conversation: 'x', answering: true, calls: 0, waiting_messages: 2, answers_paused: false, conversations: [], activity: {state: 'working'}, machine: studio(false)};
+  assert.deepEqual(view.agentActivity(agent), {text: 'studio is not connected · 2 messages waiting', live: false});
+  assert.deepEqual([view.isWorking(agent), view.isWorking({...agent, machine: studio(true)})], [false, true]);
+});
+
 test('Shift+Enter uses the sequence that each harness reads', () => {
   assert.equal(view.newLineSequence('claude_code'), '\x1b\r');
   assert.equal(view.newLineSequence('pi'), '\x1b[13;2u');
