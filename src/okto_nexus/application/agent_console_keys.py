@@ -6,7 +6,7 @@ permanent key, it opens no other address and it never authorizes administration.
 
 from __future__ import annotations
 
-from ..domain.keys import hash_api_key, new_console_key
+from ..domain.keys import hash_api_key, new_administrator_key, new_console_key
 
 
 class ConsoleKeys:
@@ -26,3 +26,24 @@ class ConsoleKeys:
     def revoke(self, key: str | None) -> None:
         if key is not None:
             self._agents.pop(hash_api_key(key), None)
+
+
+class AdministratorKeys:
+    """The key of the turn that the Administrator does now. No other key opens its tools,
+    and this one opens nothing else."""
+
+    def __init__(self, address: str | None = None) -> None:
+        self.address = address
+        self._valid: set[str] = set()
+
+    def issue(self, _agent_id: str) -> tuple[str, str]:
+        key = new_administrator_key()
+        self._valid.add(hash_api_key(key))
+        return self.address or "", key
+
+    def valid(self, key: str) -> bool:
+        return hash_api_key(key) in self._valid
+
+    def revoke(self, key: str | None) -> None:
+        if key is not None:
+            self._valid.discard(hash_api_key(key))

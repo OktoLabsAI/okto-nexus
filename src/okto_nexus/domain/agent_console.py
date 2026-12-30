@@ -43,6 +43,10 @@ class ConsoleProfile:
     machine_id: str | None = None
     #: The project folder on that other computer.
     folder: str | None = None
+    #: The person lets it create other agents, which get its own access.
+    creates_agents: bool = False
+    #: The agent that created this one.
+    created_by: str | None = None
 
 
 @dataclass(frozen=True)
@@ -135,6 +139,11 @@ def system_text(profile: ConsoleProfile, *, stateless: bool, turn: bool, tools: 
             "handoff_create when the work needs a record. A new session of that agent does only this task, answers "
             "and ends. It does not know your conversation or its own, so write everything that it needs. You can start "
             "several at the same time. agent_list shows stateless_calls for the agents that accept this.")
+    if tools and profile.creates_agents:
+        system.append(
+            "The person lets you create other agents with agent_create. A new agent keeps its own conversation and stays "
+            "until the person deletes it, so create one only for a lasting role, or when the person asks for it. For one "
+            "task, use a separate session of an agent that exists. Write in its instructions what it is for and how it works.")
     if tools and not turn:
         system.append(
             "A message from another agent or from the person can arrive in this conversation at any time. It is already "

@@ -21,6 +21,8 @@ trusted_local_operator: ContextVar[bool] = ContextVar("okto_nexus_local_operator
 current_operator: ContextVar[str | None] = ContextVar("okto_nexus_operator", default=None)
 # Set while a harness uses its temporary console key: the stored key hash of its agent.
 console_credential: ContextVar[str | None] = ContextVar("okto_nexus_console_credential", default=None)
+# Set while Nexus does an operation for its Administrator. The audit names it.
+administrator_call: ContextVar[bool] = ContextVar("okto_nexus_administrator_call", default=False)
 
 
 def get_authenticated_agent() -> Agent | None:

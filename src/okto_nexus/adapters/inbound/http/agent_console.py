@@ -49,6 +49,7 @@ class ProfileBody(BaseModel):
     answers_messages: bool = False
     accepts_calls: bool = False
     nexus_tools: bool = True
+    creates_agents: bool = False
     thinking: str | None = Field(default=None, max_length=32)
     # Who the agent is on the screen. A field that is not sent does not change.
     name: str | None = Field(default=None, min_length=1, max_length=100)

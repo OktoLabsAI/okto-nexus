@@ -58,3 +58,11 @@ CONSOLE_KEY_PREFIX = "nxs_console_"
 
 def new_console_key() -> str:
     return CONSOLE_KEY_PREFIX + secrets.token_hex(24)
+
+
+#: Key of one turn of the Administrator. It opens the administration tools and nothing else.
+ADMINISTRATOR_KEY_PREFIX = "nxs_administrator_"
+
+
+def new_administrator_key() -> str:
+    return ADMINISTRATOR_KEY_PREFIX + secrets.token_hex(24)

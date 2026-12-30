@@ -16,7 +16,7 @@ def harness_arguments(profile, session, *, extension=None, turn=False, tools=Fal
     """What a harness gets for this agent. The identities in the tests are shorter than real ones."""
     given = dict(agent_id=profile.agent_id, harness=profile.harness, folder="/", session=session, turn=turn, tools=tools,
                  readable=tuple(readable), model=profile.model, thinking=profile.thinking,
-                 permission_mode=profile.permission_mode, resume=False, copied_from=None, received=None,
+                 permission_mode=profile.permission_mode, resume=False, copied_from=None, received=None, only_nexus=False,
                  system=system_text(profile, stateless=session is None, turn=turn, tools=tools)) | more
     launch = object.__new__(Launch)
     for field in fields(Launch):

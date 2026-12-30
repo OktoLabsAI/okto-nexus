@@ -318,7 +318,7 @@ class AgentConsoleService:
 
     def save(self, uow, *, agent_id, harness, project_root, model=None, instructions=None,
              permission_mode=None, answers_messages=False, nexus_tools=True, thinking=None,
-             accepts_calls=False, machine_id=None) -> ConsoleProfile:
+             accepts_calls=False, machine_id=None, creates_agents=False, created_by=None) -> ConsoleProfile:
         """Store the definition. The caller owns authorization and the transaction,
         and it got ``project_root`` from ``project``."""
         with console_errors():
@@ -333,7 +333,8 @@ class AgentConsoleService:
         profile = ConsoleProfile(agent_id=agent_id, workspace_id=workspace.workspace_id, harness=harness, **fields,
                                  instructions=validate_instructions(instructions), answers_messages=bool(answers_messages),
                                  nexus_tools=bool(nexus_tools), accepts_calls=bool(accepts_calls), machine_id=machine_id,
-                                 folder=None if machine_id is None else project_root)
+                                 folder=None if machine_id is None else project_root,
+                                 creates_agents=bool(creates_agents), created_by=created_by)
         self._repository.save_profile(uow, profile, now)
         uow.after_commit(lambda: self._places.update({agent_id: machine_id}))
         if not profile.answers_messages:

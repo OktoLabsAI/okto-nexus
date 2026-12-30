@@ -308,6 +308,18 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
             # A history ticket is accepted only by this operation reader.
             # Every scope and canonical ownership check stays in the route.
             return await call_next(request)
+        from ..administration.server import ADDRESS as ADMINISTRATION
+        if path == ADMINISTRATION or path.startswith(ADMINISTRATION + "/"):
+            # Only the harness that does the present turn of the Administrator, on this
+            # machine. No agent key, no operator and no same-machine trust opens it.
+            keys = getattr(request.app.state, "administrator_keys", None)
+            # A program here that calls the address of this machine has that same address.
+            here = {*_LOOPBACK_CLIENTS, (request.scope.get("server") or (None,))[0]}
+            if (keys is None or request.client is None or request.client.host not in here or
+                    request.query_params or request.headers.get("authorization") or
+                    len(request.headers.getlist("x-api-key")) != 1 or not keys.valid(request.headers["x-api-key"])):
+                return err(401, "AUTH_FAILED", "Only the Administrator of Nexus can use this address.")
+            return await call_next(request)
         is_mcp = path == "/mcp" or path.startswith("/mcp/")
         bearer = extract_bearer(request)
         supplied = extract_api_key(request)
@@ -398,7 +410,7 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
                     "Refused a cross-origin or rebound-host request on the "
                     "loopback trust path; authenticate with an api_key.",
                 )
-            from .identity_ctx import trusted_local_operator, current_operator
+            from .identity_ctx import administrator_call, trusted_local_operator, current_operator
             local_token = trusted_local_operator.set(True)
             human_token = current_operator.set(human)
             request.state.operator_session = bool(human)
@@ -418,7 +430,8 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
                 response = await call_next(request)
                 if request.method not in ('GET', 'HEAD', 'OPTIONS'):
                     await anyio.to_thread.run_sync(request.app.state.operator_auth.audit,
-                        human or 'local', request.method, path, response.status_code)
+                        'administrator' if administrator_call.get() else human or 'local',
+                        request.method, path, response.status_code)
                 return response
             finally:
                 if dashboard_token is not None:
@@ -740,7 +753,8 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
             from ....bootstrap.server_runtime import start_runtime_services
             embedded_core_host, embedded_inventory, embedded_dispatch, shutdown_coordinator = await start_runtime_services(app)
             await deps.console_answers.start()
-            async with mcp_server.session_manager.run():
+            await app.state.administrator.start()
+            async with mcp_server.session_manager.run(), administration_sessions.run():
                 await app.state.console_port.start()  # Its computers use the tools at once.
                 try:
                     yield
@@ -760,6 +774,8 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
             embedded_inventory = getattr(app.state, 'embedded_inventory_owner', embedded_inventory)
             embedded_dispatch = getattr(app.state, 'embedded_dispatch_owner', embedded_dispatch)
             shutdown_coordinator = getattr(app.state, 'runtime_shutdown', shutdown_coordinator)
+            with contextlib.suppress(Exception):
+                await app.state.administrator.shutdown()
             with contextlib.suppress(Exception):
                 await deps.console_answers.shutdown()
             with contextlib.suppress(Exception):
@@ -969,6 +985,26 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     app.state.agent_console = AgentConsoleService(factory=deps.connection_factory,
         repository=SqliteAgentConsoleRepository(), agents=deps.repos.agents, workspaces=deps.repos.workspaces,
         machines=app.state.console_machines, keys=app.state.console_keys, clock=deps.clock)
+    from ..mcp.agent_creation import register as register_agent_creation
+    register_agent_creation(mcp_server, deps, auth=auth, console=app.state.agent_console, repository=SqliteAgentConsoleRepository())
+    from ....application.administrator import AdministratorService
+    from ....application.agent_console_keys import AdministratorKeys
+    from ...outbound.sqlite.administrator import SqliteAdministratorRepository
+    from .mcp_security import mcp_transport_security
+    from ..administration import server as administration
+    from ..administration.operations import NexusAdministration
+    from ..administration.rest import Rest
+    address = local_mcp_url(bind_host, bind_port)
+    app.state.administrator_keys = AdministratorKeys(address and address.removesuffix("/mcp/") + administration.ADDRESS + "/")
+    # Its harness starts in an empty folder of its own, with nothing to read.
+    administrator_home = deps.config.home_dir / "administrator"
+    (administrator_home / "empty").mkdir(mode=0o700, parents=True, exist_ok=True)
+    app.state.administrator = AdministratorService(factory=deps.connection_factory,
+        repository=SqliteAdministratorRepository(), clock=deps.clock, keys=app.state.administrator_keys,
+        machine=LocalMachine(administrator_home, tools=app.state.administrator_keys),
+        administration=NexusAdministration(Rest(app)), folder=str((administrator_home / "empty").resolve()))
+    administration_app, administration_sessions = administration.create_administration_server(
+        app.state.administrator.call, security=mcp_transport_security(bind_host, bind_port))
     from ....application.agent_console_answers import AgentConsoleAnswers
     from ..mcp.tools.artifacts import build_service as build_artifacts
     from ..mcp.tools.handoff import build_service as build_handoffs
@@ -1066,6 +1102,9 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     app.include_router(observation_publish_router(), prefix="/v1")
     from .agent_console import build_router as agent_console_router
     app.include_router(agent_console_router(), prefix="/api/v1")
+    from .administrator import build_router as administrator_router
+    app.include_router(administrator_router(), prefix="/api/v1")
     app.include_router(stream.build_router(), prefix="/api/v1")
     app.mount("/mcp", mcp_app)
+    app.mount(administration.ADDRESS, administration_app)
     return app
