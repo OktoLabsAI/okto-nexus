@@ -40,15 +40,25 @@ def registered_setup(tmp_path, monkeypatch):
         factory.close()
 
 
+def forbid_native_processes(monkeypatch):
+    """The Core asks launchctl for the login session of macOS. That starts no harness."""
+    original = subprocess.Popen
+
+    def forbidden(command, *args, **kwargs):
+        if list(command)[:2] == ['/bin/launchctl', 'managername']:
+            return original(command, *args, **kwargs)
+        raise AssertionError('A registered processless adapter must not spawn')
+
+    monkeypatch.setattr(subprocess, 'Popen', forbidden)
+
+
 def subject_key(setup):
     return setup[3]['subject']['Authorization'].removeprefix('Bearer ')
 
 
 def test_registered_adapter_self_discovery_connects_without_process(registered_setup, monkeypatch):
     setup, binding = registered_setup
-    def forbidden(*args, **kwargs):
-        raise AssertionError('A registered processless adapter must not spawn')
-    monkeypatch.setattr(subprocess, 'Popen', forbidden)
+    forbid_native_processes(monkeypatch)
     available = tool(setup[2], subject_key(setup), 'harness_list',
         dict(view='connections', maintenance=dict(action='available')))
     assert available['ok'], available
@@ -67,9 +77,7 @@ def test_registered_adapter_self_discovery_connects_without_process(registered_s
 @pytest.mark.parametrize('surface', ['rest', 'mcp'])
 def test_registered_adapter_public_open_and_send_have_correlated_result(registered_setup, monkeypatch, surface):
     setup, binding = registered_setup
-    def forbidden(*args, **kwargs):
-        raise AssertionError('A registered processless adapter must not spawn')
-    monkeypatch.setattr(subprocess, 'Popen', forbidden)
+    forbid_native_processes(monkeypatch)
     args = dict(agent_id='subject', kind=ADAPTER, endpoint_id=binding['endpoint_id'],
         project_root=str(setup[-1]), idempotency_key='registered-open-' + surface)
     if surface == 'mcp':

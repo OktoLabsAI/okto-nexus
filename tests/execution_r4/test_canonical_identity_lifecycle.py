@@ -26,12 +26,19 @@ def test_post_spawn_persistence_failure_reaps_native_without_changing_identity(c
     before = registered_identities(setup)
     peers, _ = install_native(connected_local, _FAKE_SERVER_SOURCE)
     original = SQLiteJournal.record_process_birth
+    # The Core records the process before the adapter publishes its transport.
+    from nexus_connector_core.native.adapters import codex
+    observe, started = codex.record_owned_process_birth, []
+    def remember(process, observer):
+        started.append(process)
+        return observe(process, observer)
+    monkeypatch.setattr(codex, 'record_owned_process_birth', remember)
     failed = []
     async def fail_once(journal, *args, **kwargs):
         if not failed:
-            assert len(peers) == 1 and peers[0]._transport._proc.poll() is None
-            failed.append(peers[0]._transport._proc)
-            raise OSError('Cut durable birth persistence after a successful native handshake')
+            assert len(peers) == len(started) == 1 and started[0].poll() is None
+            failed.append(started[0])
+            raise OSError('Cut durable birth persistence after a successful native start')
         return await original(journal, *args, **kwargs)
     monkeypatch.setattr(SQLiteJournal, 'record_process_birth', fail_once)
     body = dict(agent_id='subject', kind='codex', endpoint_id=binding['endpoint_id'],

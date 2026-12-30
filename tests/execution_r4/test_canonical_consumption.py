@@ -1,5 +1,6 @@
 """Canonical push and MCP pull share the existing logical inbox claim."""
 from pathlib import Path
+import sys
 
 import pytest
 
@@ -179,10 +180,13 @@ def test_two_refused_sockets_preserve_inbox_claim_across_three_bindings(connecte
         address = reserved.getsockname()
         def refuse():
             with socket.socket() as connection:
-                connection.settimeout(5)
+                connection.settimeout(1 if sys.platform == 'darwin' else 5)
                 try:
                     connection.connect(address)
-                except ConnectionRefusedError:
+                except (ConnectionRefusedError, TimeoutError) as error:
+                    # macOS can drop the attempt to a bound port without a listener.
+                    if isinstance(error, TimeoutError) and sys.platform != 'darwin':
+                        raise
                     raise EffectNotSent('Socket refused before write', code='CAPACITY_EXCEEDED') from None
             pytest.fail('Non-listening fixture socket accepted a connection')
         async def write(peer, verb, payload, operation_id, **kwargs):

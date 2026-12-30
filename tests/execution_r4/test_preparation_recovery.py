@@ -68,9 +68,9 @@ def test_failed_native_launch_recovers_under_current_owner(local_setup, monkeypa
                 failures.append(session_id)
                 raise NativeAdapterError(ErrorCode.CONFIG_ERROR, 'Version probe deadline',
                                          {'reason':'version_probe_timeout'})
-            # A synthetic failure cannot create the Linux guardian receipt
+            # A synthetic failure cannot create the guardian receipt
             # required to retire a durably claimed process launch.
-            if sys.platform == 'linux':
+            if sys.platform in ('linux', 'darwin'):
                 fail()
             return await process_launch.produce(validate_authority=lambda: None, start=fail)
         return await original(prepared, session_id, context, stream_epoch=stream_epoch)

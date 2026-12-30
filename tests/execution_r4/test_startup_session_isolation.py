@@ -368,7 +368,7 @@ def test_startup_failure_preserves_healthy_sibling(local_setup, monkeypatch, sta
             # Linux requires a guardian receipt to prove that a claimed launch
             # has stopped. A synthetic exception before spawning cannot create
             # that receipt; inject this recoverable refusal before the claim.
-            if sys.platform == 'linux':
+            if sys.platform in ('linux', 'darwin'):
                 fail()
             return await process_launch.produce(validate_authority=lambda: None, start=fail)
         return await native_open(prepared, session_id, context, stream_epoch=stream_epoch)

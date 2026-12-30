@@ -113,7 +113,8 @@ def test_foreign_native_terminal_is_contained_without_releasing_or_replaying_mes
         with deps.connection_factory.unit_of_work(write=False) as uow:
             return any("core.event_pump_failed" in r[0] for r in uow.connection.execute("SELECT payload_json FROM execution_event_ingress"))
     eventually(fault_observed)
-    assert peer._transport._proc.wait(timeout=10) is not None
+    # The Core first asks the process to end and gives it ten seconds.
+    assert peer._transport._proc.wait(timeout=30) is not None
     def restored():
         with deps.connection_factory.unit_of_work(write=False) as uow:
             closed = uow.connection.execute("SELECT lifecycle_state FROM execution_sessions WHERE session_id=?", (sid,)).fetchone()[0]
