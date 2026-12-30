@@ -6,7 +6,7 @@ All notable changes to Okto Nexus are documented in this file.
 
 ### 0.6.0
 
-Migration 199 adds the Administrator. Core is 0.0.19.
+Migration 199 adds the Administrator. Core is 0.0.19 and Connector is 0.0.18.
 
 - Say what you want in **Administrator**, and it sets up Nexus: agents, permissions, tags,
   capabilities, policies, guardrails, communication styles, settings and computers. You
