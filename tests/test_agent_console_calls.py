@@ -7,10 +7,13 @@ import os
 import time
 
 import pytest
+from console_harness import harness_arguments
 from test_agent_console_answers import World, item, opened, received, unread, world  # noqa: F401
 
-from okto_nexus.adapters.inbound.mcp.tools.identity import build_service as build_identity
-from okto_nexus.domain.agent_console import ConsoleProfile, harness_arguments, refusal
+from okto_nexus.adapters.inbound.mcp.tools.identity import (
+    build_service as build_identity,
+)
+from okto_nexus.domain.agent_console import ConsoleProfile, refusal
 from okto_nexus.errors import OktoNexusError
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="Consoles use POSIX processes.")

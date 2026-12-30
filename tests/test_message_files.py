@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 import pytest
+from console_harness import harness_arguments
 from test_agent_console_answers import World, item, opened, received, world  # noqa: F401
 
 from okto_nexus.adapters.inbound.mcp.tools.artifacts import build_service as build_files
@@ -14,7 +15,6 @@ from okto_nexus.domain.agent_console import (
     ConsoleProfile,
     ConsoleTurn,
     handoff_prompt,
-    harness_arguments,
     live_prompt,
     turn_prompt,
 )

@@ -16,9 +16,7 @@ from ..domain.agent_console import (
     handoff_prompt,
     live_prompt,
     refusal,
-    turn_answer,
     turn_prompt,
-    turn_session,
 )
 from ..domain.base import iso_plus
 from ..domain.approvals import OPERATOR_AGENT_ID
@@ -27,7 +25,8 @@ from ..domain.messages import is_no_reply, is_server_notice, parse_target
 from ..domain.targets import is_direct_target
 from ..errors import ErrorCode, OktoNexusError
 from .agent_console import AgentConsoleService
-from .ports import AgentConsoleRepository, Clock, HarnessTurns
+from .console_errors import is_offline
+from .ports import AgentConsoleRepository, Clock
 
 MAX_PARALLEL = 4
 # Turns become free by wake. The interval only covers a pause that ended.
@@ -44,12 +43,11 @@ class AgentConsoleAnswers:
     hourly limit also stops two agents that keep writing to each other."""
 
     def __init__(self, *, factory, repository: AgentConsoleRepository, console: AgentConsoleService,
-                 turns: HarnessTurns, messages, handoffs, inbox, artifacts, agents, clock: Clock,
+                 messages, handoffs, inbox, artifacts, agents, clock: Clock,
                  config) -> None:
         self._factory = factory
         self._repository = repository
         self._console = console
-        self._turns = turns
         self._messages = messages
         self._handoffs = handoffs
         self._inbox = inbox
@@ -61,6 +59,8 @@ class AgentConsoleAnswers:
         self._changed = asyncio.Event()
         self._owner: asyncio.Task | None = None
         self._running: dict[int, tuple[ConsoleTurn, asyncio.Task]] = {}
+        # Those that wait for a computer that is away. They take no place from the others.
+        self._away: set[int] = set()
 
     # -- called by the message service, inside and after its transaction --
 
@@ -125,8 +125,11 @@ class AgentConsoleAnswers:
 
     async def _run(self) -> None:
         for turn in await asyncio.to_thread(self._interrupted):
-            await self._finish(turn, "failed", "Nexus stopped before I finished this message. "
-                               "Send it again if you still need an answer.")
+            if await asyncio.to_thread(self._console.on_another_machine, turn.agent_id) is not None:
+                self._begin(turn, again=True)  # It may still run there, or its answer waits there.
+            else:
+                await self._finish(turn, "failed", "Nexus stopped before I finished this message. "
+                                   "Send it again if you still need an answer.")
         while True:
             self._changed.clear()
             try:
@@ -151,20 +154,23 @@ class AgentConsoleAnswers:
             return self._repository.interrupted_turns(uow)
 
     async def _start_waiting(self) -> None:
-        free = MAX_PARALLEL - len(self._running)
+        free = MAX_PARALLEL - len(self._running.keys() - self._away)
         if free <= 0:
             return
-        _, terminals = self._console.busy()
         busy = frozenset(turn.agent_id for turn, _ in self._running.values() if not turn.stateless)
-        for turn in await asyncio.to_thread(self._claim, busy, terminals, free):
-            task = asyncio.create_task(self._answer(turn), name="agent-console-answer")
-            self._running[turn.turn_id] = (turn, task)
+        for turn in await asyncio.to_thread(self._claim, busy, self._console.terminals(), free):
+            self._begin(turn)
+
+    def _begin(self, turn: ConsoleTurn, *, again: bool = False) -> None:
+        task = asyncio.create_task(self._answer(turn, again=again), name="agent-console-answer")
+        self._running[turn.turn_id] = (turn, task)
 
     def _claim(self, busy, terminals, limit) -> list[ConsoleTurn]:
         now = self._clock.now_iso()
         with self._factory.unit_of_work() as uow:
             return self._repository.claim_turns(uow, busy=busy, terminals=terminals, limit=limit, now=now,
-                since=iso_plus(now, -TURN_WINDOW_SECONDS), per_agent=MAX_TURNS_PER_WINDOW)
+                since=iso_plus(now, -TURN_WINDOW_SECONDS), per_agent=MAX_TURNS_PER_WINDOW,
+                online=self._console.reachable())
 
     # -- into an open terminal -------------------------------------------
 
@@ -177,14 +183,22 @@ class AgentConsoleAnswers:
         def read():
             with self._factory.unit_of_work(write=False) as uow:
                 return self._repository.live_turns(uow, agents=agents, per_agent=MAX_TURNS_PER_WINDOW,
-                                                   since=iso_plus(self._clock.now_iso(), -TURN_WINDOW_SECONDS))
+                                                   since=iso_plus(self._clock.now_iso(), -TURN_WINDOW_SECONDS),
+                                                   online=self._console.reachable())
 
         return bool(await asyncio.gather(*(self._deliver(turn) for turn in await asyncio.to_thread(read))))
 
     async def _deliver(self, turn: ConsoleTurn) -> None:
         sender = await asyncio.to_thread(self._name, turn.sender_id)
         files, missing = await asyncio.to_thread(self._files, turn)
-        if await self._console.deliver(turn, live_prompt(turn, sender=sender, files=files, missing=missing)):
+        try:
+            files = await self._console.place(turn.agent_id, turn.workspace_id, files)
+            delivered = await self._console.deliver(turn, live_prompt(turn, sender=sender, files=files, missing=missing))
+        except OktoNexusError as error:
+            if not is_offline(error):
+                raise
+            return  # It stays unread, and enters when the computer returns.
+        if delivered:
             await asyncio.to_thread(self._delivered, turn)
 
     def _delivered(self, turn: ConsoleTurn) -> None:
@@ -197,32 +211,18 @@ class AgentConsoleAnswers:
 
     # -- one answer ------------------------------------------------------
 
-    async def _answer(self, turn: ConsoleTurn) -> None:
-        launch = None
+    async def _answer(self, turn: ConsoleTurn, *, again: bool = False) -> None:
         try:
-            sender = await asyncio.to_thread(self._name, turn.sender_id)
-            if turn.handoff_id is not None:
-                work = await asyncio.to_thread(self._claim_handoff, turn)
-                if work is None:  # The sender took it back, or the agent already has it.
-                    await asyncio.to_thread(self._set, turn, "skipped")
-                    return
-            files, missing = await asyncio.to_thread(self._files, turn)
-            launch = await self._console.begin_turn(turn, asyncio.current_task(), files=tuple(item.path for item in files))
-            if launch is None:
-                await asyncio.to_thread(self._set, turn, "waiting")
+            result = await self._result(turn, again)
+            if result is None:
                 return
-            prompt = (turn_prompt(turn, sender=sender, files=files, missing=missing) if turn.handoff_id is None
-                      else handoff_prompt(work["payload"], sender=sender, files=files, missing=missing))
-            output, code = await self._turns.run(command=launch.command, directory=launch.directory, prompt=prompt,
-                                                 environment=launch.environment)
-            await self._console.learned(launch, turn_session(launch.harness, output))
-            text = turn_answer(launch.harness, output, code)
-            await self._console.confirm(launch.harness)
-            await self._finish(turn, "answered", None if is_no_reply(text) else text)
+            if "error" in result:
+                raise OktoNexusError(*result["error"])
+            await self._finish(turn, "answered", None if is_no_reply(result["answer"]) else result["answer"])
         except asyncio.CancelledError:
             if self._loop is None:
                 raise  # The Server stops. The next start reports this turn.
-            await self._finish(turn, "failed", "The answer was stopped by the operator.")
+            await self._finish(turn, "failed", "The answer was stopped by the operator.", stop=True)
         except OktoNexusError as error:
             reason = (error.details or {}).get("reason")
             await self._finish(turn, "failed", "I could not answer this message. " + error.message
@@ -231,9 +231,37 @@ class AgentConsoleAnswers:
             _LOG.exception("An agent could not answer a message.")
             await self._finish(turn, "failed", "I could not answer this message because of an internal error.")
         finally:
-            self._console.end_turn(turn, launch)
             self._running.pop(turn.turn_id, None)
             self._changed.set()
+
+    async def _result(self, turn: ConsoleTurn, again: bool) -> dict | None:
+        """What the harness answered. ``None`` when this turn does not need an answer now."""
+        sender, payload = await asyncio.to_thread(self._name, turn.sender_id), None
+        if turn.handoff_id is not None:
+            payload = await asyncio.to_thread(self._work_of_handoff, turn, again)
+            if payload is None:  # The sender took it back, or the agent already has it.
+                await asyncio.to_thread(self._set, turn, "skipped")
+                return None
+        while True:
+            try:
+                files, missing = await asyncio.to_thread(self._files, turn)
+                files = await self._console.place(turn.agent_id, turn.workspace_id, files)
+                prompt = (turn_prompt(turn, sender=sender, files=files, missing=missing) if turn.handoff_id is None
+                          else handoff_prompt(payload[0], sender=sender, files=files, missing=missing))
+                result = await self._console.answer_turn(turn, prompt, files=tuple(item.path for item in files), again=again)
+                if result is None:
+                    await asyncio.to_thread(self._set, turn, "waiting")
+                return result
+            except OktoNexusError as error:
+                if not is_offline(error):
+                    raise
+                again = True
+                self._away.add(turn.turn_id)
+                self._changed.set()
+                try:
+                    await self._console.returned(turn)
+                finally:
+                    self._away.discard(turn.turn_id)
 
     def _name(self, agent_id: str) -> str:
         with self._factory.unit_of_work(write=False) as uow:
@@ -254,11 +282,15 @@ class AgentConsoleAnswers:
         with self._factory.unit_of_work() as uow:
             self._repository.set_turn(uow, turn.turn_id, state, self._clock.now_iso())
 
-    def _claim_handoff(self, turn: ConsoleTurn) -> dict | None:
+    def _work_of_handoff(self, turn: ConsoleTurn, again: bool) -> tuple[str | None] | None:
+        """Its payload, after Nexus claimed it for the agent."""
         try:
-            return self._handoffs.claim_call(workspace_id=turn.workspace_id, handoff_id=turn.handoff_id,
-                                             agent_id=turn.agent_id)
+            return (self._handoffs.claim_call(workspace_id=turn.workspace_id, handoff_id=turn.handoff_id,
+                                              agent_id=turn.agent_id)["payload"],)
         except OktoNexusError as error:
+            if again:  # An earlier process claimed it, and its session may still run.
+                with self._factory.unit_of_work(write=False) as uow:
+                    return (self._repository.handoff_payload(uow, turn.handoff_id),)
             _LOG.info("A handoff was not started: %s", error.message)
             return None
 
@@ -269,7 +301,7 @@ class AgentConsoleAnswers:
         work = dict(workspace_id=turn.workspace_id, handoff_id=turn.handoff_id, agent_id=turn.agent_id)
         self._handoffs.finish_call(**work, **({"result": text or None} if reason is None else {"reason": reason}))
 
-    async def _finish(self, turn: ConsoleTurn, state: str, answer: str | None) -> None:
+    async def _finish(self, turn: ConsoleTurn, state: str, answer: str | None, *, stop: bool = False) -> None:
         def finish():
             try:
                 if turn.handoff_id is not None:
@@ -288,3 +320,4 @@ class AgentConsoleAnswers:
             self._set(turn, state)
 
         await asyncio.to_thread(finish)
+        await self._console.end_turn(turn, stop=stop)

@@ -262,6 +262,10 @@ class NexusConfig:
     # A console has the same power as a shell. Other machines need this switch,
     # HTTPS and a signed-in operator.
     console_remote_enabled: bool = False
+    # Where other computers connect to lend their harnesses. The port opens only
+    # after the person connects one, and it serves nothing else.
+    machine_host: str = "0.0.0.0"
+    machine_port: int = 8210
     # Startup-only indexed recovery of lost runtime commit notifications.
     # This is internal store polling, never native peer status polling.
     runtime_recovery_interval_seconds: int = 30
@@ -287,7 +291,7 @@ class NexusConfig:
         for name, low, high in (("runtime_recovery_interval_seconds", 1, 86400),
                 ("attention_unclaimed_seconds", 0, 86400),
                 ("attention_disconnected_seconds", 0, 86400),
-                ("runtime_idle_interval_ms", 100, 60000),
+                ("runtime_idle_interval_ms", 100, 60000), ("machine_port", 1, 65535),
                 ("max_relay_depth", 0, 64), ("max_generated_messages_per_root", 1, 4096),
                 ("max_executions_per_root", 1, 1024), ("root_deadline_seconds", 1, 86400),
                 ("max_new_roots_per_agent_per_minute", 1, 4096), ("max_new_roots_per_workspace_per_minute", 1, 16384)):
@@ -325,6 +329,7 @@ _INT_FIELDS: dict[str, tuple[str, str, int, int]] = {
         "OKTO_NEXUS_RUNTIME_RECOVERY_INTERVAL_SECONDS",
         "--runtime-recovery-interval-seconds", 30, 1,
     ),
+    "machine_port": ("OKTO_NEXUS_MACHINE_PORT", "--machine-port", 8210, 1),
     "runtime_idle_interval_ms": ("OKTO_NEXUS_RUNTIME_IDLE_INTERVAL_MS", "--runtime-idle-interval-ms", 1000, 100),
     "max_relay_depth": ("OKTO_NEXUS_MAX_RELAY_DEPTH", "--max-relay-depth", 4, 0),
     "max_generated_messages_per_root": ("OKTO_NEXUS_MAX_GENERATED_MESSAGES_PER_ROOT", "--max-generated-messages-per-root", 32, 1),
@@ -493,6 +498,7 @@ _ENUM_FIELDS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
 # CLI > env > default precedence. Keep this set tiny; sensitive values do not
 # belong here.
 _STRING_FIELDS: dict[str, tuple[str, str, str]] = {
+    "machine_host": ("OKTO_NEXUS_MACHINE_HOST", "--machine-host", "0.0.0.0"),
     "metrics_beacon_url": (
         "OKTO_NEXUS_METRICS_BEACON_URL",
         "--metrics-beacon-url",

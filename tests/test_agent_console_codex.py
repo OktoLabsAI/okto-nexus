@@ -14,6 +14,10 @@ from pathlib import Path
 
 import pytest
 from codex_harness import CODEX
+from console_harness import harness_arguments
+from nexus_connector_core import console
+from nexus_connector_core.console.harness import turn_session
+from nexus_connector_core.console.sessions import StoredSessions
 from test_agent_console import (
     create,
     item,
@@ -25,13 +29,7 @@ from test_agent_console import (
 from test_agent_console_answers import world  # noqa: F401
 from test_harness_sessions import ask, listed, write
 
-import okto_nexus.adapters.outbound.console as console
-from okto_nexus.adapters.outbound.console.sessions import StoredSessions
-from okto_nexus.domain.agent_console import (
-    ConsoleProfile,
-    harness_arguments,
-    turn_session,
-)
+from okto_nexus.domain.agent_console import ConsoleProfile
 
 pytestmark = posix_only
 COMPANIONS = Path(console.__file__).with_name("companions")
@@ -267,6 +265,6 @@ def test_only_the_companion_reads_the_request():
 
 def test_the_companions_use_only_the_standard_library():
     for path in COMPANIONS.glob("*.py"):
-        names = set(re.findall(r"^\s*(?:from|import) (\w+)", path.read_text(encoding="utf-8"), re.M))
+        names = set(re.findall(r"^\s*(?:from|import) (\w+)", path.read_text(encoding="utf-8"), re.MULTILINE))
         assert names - {"common", "__future__"} <= sys.stdlib_module_names, path
         assert os.access(path, os.R_OK)

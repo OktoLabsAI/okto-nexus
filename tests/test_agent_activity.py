@@ -7,22 +7,23 @@ import os
 import time
 
 import pytest
-from test_agent_console_answers import World, item, world  # noqa: F401
-
-from okto_nexus.application import agent_console as service
-from okto_nexus.domain import agent_activity
-from okto_nexus.domain.agent_activity import (
+from console_harness import harness_arguments
+from nexus_connector_core.console import activity as activity_rules
+from nexus_connector_core.console.activity import (
     ASKS,
     IDLE,
     OPEN,
     QUIET_SECONDS,
     WORKING,
     first_line,
-    notice_handoff,
     terminal_state,
     typed_request,
 )
-from okto_nexus.domain.agent_console import ConsoleProfile, harness_arguments
+from test_agent_console_answers import World, item, world  # noqa: F401
+
+from okto_nexus.application import agent_console as service
+from okto_nexus.domain.agent_activity import notice_handoff
+from okto_nexus.domain.agent_console import ConsoleProfile
 
 ORIGIN = {"origin": "http://127.0.0.1:8202"}
 posix_only = pytest.mark.skipif(os.name != "posix", reason="Consoles use POSIX pseudo terminals.")
@@ -57,7 +58,7 @@ def test_the_answer_of_the_person_starts_the_work_again():
 
 def test_the_words_of_a_task():
     assert first_line("\n  Review   the cart.\nThen write.") == "Review the cart." and first_line(" \n") is None
-    assert len(first_line("a" * 500)) == agent_activity.MAX_TASK_TEXT
+    assert len(first_line("a" * 500)) == activity_rules.MAX_TASK_TEXT
     assert typed_request("Fix it") == "Fix it"
     for own in ("<task-notification>done", "Message from Pi, received through Okto Nexus.\n\nHi", None):
         assert typed_request(own) is None
@@ -112,7 +113,7 @@ def test_the_terminal_says_when_the_agent_works_and_on_what(world, monkeypatch):
             until(client, agent, "working")
             until(client, agent, "idle")
             # Without a report of the end, a quiet terminal ends the state.
-            monkeypatch.setattr(agent_activity, "QUIET_SECONDS", 1.0)
+            monkeypatch.setattr(activity_rules, "QUIET_SECONDS", 1.0)
             write("break off\n")
             until(client, agent, "working")
             until(client, agent, "idle")

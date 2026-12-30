@@ -32,7 +32,7 @@ HELLO = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"na
 def test_a_persistent_agent_reads_a_small_surface(world):  # noqa: F811
     with world.client() as client:
         agent = world.agent(client, "Reviewer")
-        own = client.app.state.console_keys.issue(agent)
+        _, own = client.app.state.console_keys.issue(agent)
         other = client.post("/api/v1/agents", json={"agent_id": "laptop"}).json()["data"]["api_key"]
         small, full = (rpc(client, key, "tools/list")["tools"] for key in (own, other))
         names = {tool["name"] for tool in small}
@@ -48,8 +48,15 @@ def test_a_persistent_agent_reads_a_small_surface(world):  # noqa: F811
 
 
 def test_every_tool_that_the_texts_name_is_in_the_small_list(world):  # noqa: F811
+    from console_harness import harness_arguments
+
     from okto_nexus.adapters.inbound.mcp.console_surface import CONSOLE_INSTRUCTIONS
-    from okto_nexus.domain.agent_console import ConsoleProfile, ConsoleTurn, harness_arguments, live_prompt, turn_prompt
+    from okto_nexus.domain.agent_console import (
+        ConsoleProfile,
+        ConsoleTurn,
+        live_prompt,
+        turn_prompt,
+    )
     turn = ConsoleTurn(1, "a", False, "m", "w", "b", None, "x" * 9_000)
     notice = ConsoleTurn(1, "a", False, "m", "w", "b", None, json.dumps({"kind": "handoff.directed"}))
     texts = [CONSOLE_INSTRUCTIONS, *(show(value, sender="b") for show in (live_prompt, turn_prompt) for value in (turn, notice))]

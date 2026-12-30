@@ -15,11 +15,12 @@ from urllib.parse import urlsplit
 
 import anyio
 from fastapi import APIRouter, Query, Request, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, Field
+from nexus_connector_core.console.errors import ConsoleError
+from nexus_connector_core.console.harness import validate_size
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import HTTPConnection
 
-from ....application.folder_choice import list_folders
-from ....domain.agent_console import MAX_INSTRUCTIONS, validate_size
+from ....domain.agent_console import MAX_INSTRUCTIONS
 from ....errors import ErrorCode, OktoNexusError
 from .operator_auth import COOKIE
 from .routes import (
@@ -51,6 +52,8 @@ class ProfileBody(BaseModel):
     thinking: str | None = Field(default=None, max_length=32)
     # Who the agent is on the screen. A field that is not sent does not change.
     name: str | None = Field(default=None, min_length=1, max_length=100)
+    #: The computer that runs the harness. Without one it is the computer of Nexus.
+    machine_id: str | None = Field(default=None, max_length=64)
     color: str | None = Field(default=None, pattern=_COLOR_PATTERN)
     avatar: str | None = Field(default=None, pattern=_AVATAR_PATTERN)
 
@@ -81,6 +84,11 @@ class OpenBody(BaseModel):
     conversation: str = Field(default="last", min_length=1, max_length=64)
     columns: int = Field(default=100, ge=1, le=10_000)
     rows: int = Field(default=30, ge=1, le=10_000)
+
+
+class MachineBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=40)
 
 
 def _from_this_machine(connection: HTTPConnection) -> bool:
@@ -123,13 +131,17 @@ def _same_origin(ws: WebSocket) -> bool:
 
 
 async def _send_output(ws: WebSocket, viewer) -> None:
-    # A terminal answers the questions that a harness prints. The window must
-    # not answer the repeated ones, or the harness reads them as typed text.
-    await ws.send_text(json.dumps({"type": "start", "replay": viewer.replay}))
-    while (data := await viewer.read()) is not None:
-        await ws.send_bytes(data)
-    event = {"type": "lagged"} if viewer.lagged else {"type": "ended", "code": viewer.terminal.exit_code}
-    await ws.send_text(json.dumps(event))
+    """``start`` with ``replay`` repeats output. A terminal answers the questions that
+    a harness prints, so the window must not answer the repeated ones. ``waiting`` and
+    ``resumed`` are about the connection to another computer."""
+    while True:
+        item = await viewer.read()
+        if isinstance(item, bytes):
+            await ws.send_bytes(item)
+            continue
+        await ws.send_text(json.dumps({name: item[name] for name in ("type", "replay", "code") if name in item}))
+        if item["type"] in ("ended", "lagged", "gone"):
+            return
 
 
 async def _receive_input(ws: WebSocket, viewer) -> None:
@@ -139,9 +151,9 @@ async def _receive_input(ws: WebSocket, viewer) -> None:
             raise ValueError("The terminal input frame is too large.")
         message = json.loads(text)
         if message["type"] == "input":
-            viewer.terminal.write(message["data"].encode("utf-8", "surrogatepass"))
+            viewer.write(message["data"].encode("utf-8", "surrogatepass"))
         elif message["type"] == "resize":
-            viewer.terminal.resize(*validate_size(message["columns"], message["rows"]))
+            viewer.resize(*validate_size(message["columns"], message["rows"]))
 
 
 async def _watch_access(ws: WebSocket, _viewer) -> None:
@@ -159,7 +171,7 @@ def build_router() -> APIRouter:
             allowed = await _allowed(request)
             service = request.app.state.agent_console
             service.look_up_versions()
-            items = await anyio.to_thread.run_sync(service.describe)
+            items = await service.describe()
             harnesses = await anyio.to_thread.run_sync(service.harnesses)
         except OktoNexusError as error:
             return _map_error(error)
@@ -173,40 +185,89 @@ def build_router() -> APIRouter:
 
     @router.get("/consoles/folders")
     async def choose_folder(request: Request, path: str | None = Query(default=None, max_length=4096),
-                            hidden: bool = False):
-        """The names of folders only. The terminal on this machine already shows more."""
+                            hidden: bool = False, machine: str | None = None):
+        """The names of folders only. The terminal on that computer already shows more."""
         try:
             await _authorize(request)
-            result = await anyio.to_thread.run_sync(partial(list_folders, path, hidden=hidden))
+            result = await request.app.state.agent_console.folders(path, hidden=hidden, machine_id=machine)
         except OktoNexusError as error:
             return _map_error(error)
         return _ok(result)
 
     @router.get("/consoles/harnesses/{harness}/models")
-    async def list_models(request: Request, harness: str):
+    async def list_models(request: Request, harness: str, machine: str | None = None):
         try:
             await _authorize(request)
-            result = await request.app.state.agent_console.models(harness)
+            result = await request.app.state.agent_console.models(harness, machine)
         except OktoNexusError as error:
             return _map_error(error)
         return _ok(result)
 
     @router.get("/consoles/harnesses/{harness}/sessions")
-    async def list_sessions(request: Request, harness: str):
-        """What the harness keeps on this machine. Its terminal shows the same list."""
+    async def list_sessions(request: Request, harness: str, machine: str | None = None):
+        """What the harness keeps on that computer. Its terminal shows the same list."""
         try:
             await _authorize(request)
-            result = await anyio.to_thread.run_sync(request.app.state.agent_console.sessions, harness)
+            result = await request.app.state.agent_console.sessions(harness, machine)
         except OktoNexusError as error:
             return _map_error(error)
         return _ok(result)
+
+    @router.get("/consoles/machines")
+    async def list_machines(request: Request):
+        """The other computers, and the ones that wait for the person."""
+        try:
+            await _authorize(request)
+            state, service = request.app.state, request.app.state.agent_console
+            service.look_up_versions()
+            found = await anyio.to_thread.run_sync(state.console_machines.describe)
+            for item in found["machines"]:
+                item["harnesses"] = await anyio.to_thread.run_sync(service.harnesses, item["id"])
+        except OktoNexusError as error:
+            return _map_error(error)
+        return _ok(found | {"address": state.console_port.address()})
+
+    async def _change_machine(request: Request, change):
+        try:
+            await _authorize(request)
+            return _ok(await change(request.app.state.console_machines))
+        except OktoNexusError as error:
+            return _map_error(error)
+
+    @router.post("/consoles/machines/connect")
+    async def expect_machine(request: Request):
+        """Open the port and accept a new computer for some minutes."""
+        async def change(machines):
+            machines.expect()
+            await request.app.state.console_port.open()
+        return await _change_machine(request, change)
+
+    @router.post("/consoles/machines/pending/{pending_id}/allow")
+    async def allow_machine(request: Request, pending_id: str):
+        async def change(machines):
+            return {"id": await machines.allow(pending_id)}
+        return await _change_machine(request, change)
+
+    @router.post("/consoles/machines/pending/{pending_id}/refuse")
+    async def refuse_machine(request: Request, pending_id: str):
+        async def change(machines):
+            machines.deny(pending_id)
+        return await _change_machine(request, change)
+
+    @router.patch("/consoles/machines/{machine_id}")
+    async def rename_machine(request: Request, machine_id: str, body: MachineBody):
+        return await _change_machine(request, lambda machines: machines.rename(machine_id, body.name))
+
+    @router.delete("/consoles/machines/{machine_id}")
+    async def remove_machine(request: Request, machine_id: str):
+        return await _change_machine(request, lambda machines: machines.remove(machine_id))
 
     @router.post("/consoles")
     async def create_persistent_agent(request: Request, body: CreateBody):
         from ....application.agent_creation import create_agent_in_uow
         deps, service = request.app.state.deps, request.app.state.agent_console
 
-        def create(uow, session):
+        def create(uow, folder, session):
             flags, preset_id = _resolve_permission_payload(deps, uow, preset_id=body.preset_id, permissions=None)
             agent_id = service.available_id(uow, body.name)
             # The key is not shown: this agent works here, without a client to configure.
@@ -214,18 +275,17 @@ def build_router() -> APIRouter:
                                 metadata={"display_name": body.name.strip()}, color=body.color, avatar=body.avatar,
                                 permissions=flags, preset_id=preset_id)
             definition = body.model_dump(exclude={*_IDENTITY, "preset_id", "session"})
+            profile = service.save(uow, agent_id=agent_id, **definition | {"project_root": folder})
             if session is not None:
-                definition["project_root"] = session.folder
-            profile = service.save(uow, agent_id=agent_id, **definition)
-            if session is not None:
-                service.join(uow, profile, session, copy=body.session.copy_history)
+                service.join(uow, profile, session["session_id"], copy=body.session.copy_history)
             return agent_id
 
         try:
             await _authorize(request)
-            session = None if body.session is None else await anyio.to_thread.run_sync(
-                partial(service.session, body.harness, body.session.id, copy=body.session.copy_history))
-            agent_id = await _run(request, partial(create, session=session))
+            session = None if body.session is None else await service.session(
+                body.harness, body.session.id, copy=body.session.copy_history, machine_id=body.machine_id)
+            folder = await service.project(session["folder"] if session else body.project_root, body.machine_id)
+            agent_id = await _run(request, partial(create, folder=folder, session=session))
         except OktoNexusError as error:
             return _map_error(error)
         return _ok({"agent_id": agent_id})
@@ -235,7 +295,7 @@ def build_router() -> APIRouter:
         from ....application.agent_guard_carry import agent_edit
         deps, service = request.app.state.deps, request.app.state.agent_console
 
-        def save(uow):
+        def save(uow, folder):
             agents = deps.repos.agents
             existing = agents.get(uow, agent_id)
             if agent_id == "operator" or existing is None:
@@ -248,11 +308,14 @@ def build_router() -> APIRouter:
                     agents.set_color(uow, agent_id=agent_id, color=body.color)
                 if "avatar" in sent:
                     agents.set_avatar(uow, agent_id=agent_id, avatar=body.avatar)
-            service.save(uow, agent_id=agent_id, **body.model_dump(exclude=_IDENTITY))
+            service.save(uow, agent_id=agent_id, **body.model_dump(exclude=_IDENTITY) | {"project_root": folder})
 
         try:
             await _authorize(request)
-            await _run(request, save)
+            folder = await service.project(body.project_root, body.machine_id)
+            if await anyio.to_thread.run_sync(service.on_another_machine, agent_id) != body.machine_id:
+                await service.retire(agent_id)  # Its terminal is on the computer that it leaves.
+            await _run(request, partial(save, folder=folder))
         except OktoNexusError as error:
             return _map_error(error)
         return _ok({"agent_id": agent_id})
@@ -319,7 +382,10 @@ def build_router() -> APIRouter:
         if not _same_origin(ws) or not await _allowed(ws):
             await ws.close(code=4403)
             return
-        viewer = ws.app.state.agent_console.attach(agent_id)
+        try:
+            viewer = await ws.app.state.agent_console.attach(agent_id)
+        except OktoNexusError:
+            viewer = None
         if viewer is None:
             await ws.close(code=4404)
             return
@@ -333,7 +399,7 @@ def build_router() -> APIRouter:
                 close_code = code
             except (WebSocketDisconnect, RuntimeError):
                 close_code = None  # The window is gone. The harness keeps running.
-            except (ValueError, KeyError, TypeError, AttributeError, OktoNexusError):
+            except (ValueError, KeyError, TypeError, AttributeError, ConsoleError):
                 close_code = 1008
             group.cancel_scope.cancel()
 

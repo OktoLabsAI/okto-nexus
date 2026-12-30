@@ -4,6 +4,26 @@ It owns the terminal, keeps a history file after the first message, refuses to
 resume an unknown conversation and answers one request with ``--print``.
 """
 
+from dataclasses import fields
+
+from nexus_connector_core.console import harness
+from nexus_connector_core.console.harness import Launch
+
+from okto_nexus.domain.agent_console import system_text
+
+
+def harness_arguments(profile, session, *, extension=None, turn=False, tools=False, readable=(), **more):
+    """What a harness gets for this agent. The identities in the tests are shorter than real ones."""
+    given = dict(agent_id=profile.agent_id, harness=profile.harness, folder="/", session=session, turn=turn, tools=tools,
+                 readable=tuple(readable), model=profile.model, thinking=profile.thinking,
+                 permission_mode=profile.permission_mode, resume=False, copied_from=None, received=None,
+                 system=system_text(profile, stateless=session is None, turn=turn, tools=tools)) | more
+    launch = object.__new__(Launch)
+    for field in fields(Launch):
+        object.__setattr__(launch, field.name, given[field.name])
+    return harness.harness_arguments(launch, extension=extension)
+
+
 HARNESS = r'''#!{python}
 import json, os, pathlib, signal, subprocess, sys, threading, time
 args = sys.argv[1:]
@@ -43,6 +63,7 @@ if args[0] == "--print":
     prompt = sys.stdin.read()
     if "take long" in prompt:
         root.mkdir(parents=True, exist_ok=True); (root.parents[1] / "started").touch(); time.sleep(60)
+    if "take a moment" in prompt: time.sleep(1.5)
     if "break" in prompt:
         print(json.dumps(dict(type="result", is_error=True, result="Your account has no credit."))); sys.exit(1)
     if session:

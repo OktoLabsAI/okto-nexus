@@ -12,16 +12,14 @@ from pathlib import Path
 
 import pytest
 from antigravity_harness import ANTIGRAVITY
+from console_harness import harness_arguments
+from nexus_connector_core import console
+from nexus_connector_core.console.harness import antigravity_model
 from test_agent_console import create, item, posix_only, read_until, say, stream
 from test_agent_console_answers import world  # noqa: F401
 from test_harness_sessions import ask, listed
 
-import okto_nexus.adapters.outbound.console as console
-from okto_nexus.domain.agent_console import (
-    ConsoleProfile,
-    antigravity_model,
-    harness_arguments,
-)
+from okto_nexus.domain.agent_console import ConsoleProfile
 
 pytestmark = posix_only
 COMPANIONS = Path(console.__file__).with_name("companions")

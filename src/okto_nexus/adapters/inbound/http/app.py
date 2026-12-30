@@ -741,7 +741,11 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
             embedded_core_host, embedded_inventory, embedded_dispatch, shutdown_coordinator = await start_runtime_services(app)
             await deps.console_answers.start()
             async with mcp_server.session_manager.run():
-                yield
+                await app.state.console_port.start()  # Its computers use the tools at once.
+                try:
+                    yield
+                finally:
+                    await app.state.console_port.shutdown()
         finally:
             # A database reset may have replaced the serve-owned services.
             reset_task = getattr(app.state, 'database_reset_task', None)
@@ -760,6 +764,8 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
                 await deps.console_answers.shutdown()
             with contextlib.suppress(Exception):
                 await app.state.agent_console.shutdown()
+            with contextlib.suppress(Exception):
+                await app.state.console_machines.shutdown()
             deps.runtime_admission_fence.close()
             runtime_boot = getattr(app.state, 'runtime_boot_owner', None)
             if runtime_boot is not None:
@@ -945,29 +951,31 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
         clock=deps.clock, config=deps.config)
     from ....application.agent_console import AgentConsoleService
     from ....application.agent_console_keys import ConsoleKeys
-    from ...outbound.console.conversations import ReportedConversations
-    from ...outbound.console.harnesses import InstalledHarnesses
-    from ...outbound.console.inboxes import PosixConsoleInboxes
-    from ...outbound.console.questions import PosixHarnessQuestions
-    from ...outbound.console.sessions import StoredSessions
-    from ...outbound.console.terminals import PosixTerminals
+    from ....application.console_machines import ConsoleMachineService
+    from ...outbound.local_machine import LocalMachine
     from ...outbound.sqlite.agent_console import SqliteAgentConsoleRepository
-    app.state.console_keys = ConsoleKeys()
+    from ...outbound.sqlite.console_machines import SqliteConsoleMachineRepository
+    from ..machines.listener import MachineListener
+    from ..machines.tool_calls import McpToolCalls
+    app.state.console_keys = ConsoleKeys(local_mcp_url(bind_host, bind_port))
+    app.state.console_machines = ConsoleMachineService(factory=deps.connection_factory,
+        repository=SqliteConsoleMachineRepository(), workspaces=deps.repos.workspaces, local=LocalMachine(deps.config.home_dir, tools=app.state.console_keys),
+        home=deps.config.home_dir, clock=deps.clock, port=deps.config.machine_port,
+        uploads=lambda workspace_id: deps.repos.artifact_store.folder(workspace_id=workspace_id, agent_id="operator"),
+        tools=McpToolCalls(app, factory=deps.connection_factory, repository=SqliteAgentConsoleRepository(),
+                           machines=lambda: app.state.console_machines, keys=app.state.console_keys))
+    app.state.console_port = MachineListener(app.state.console_machines, home=deps.config.home_dir,
+                                             host=deps.config.machine_host)
     app.state.agent_console = AgentConsoleService(factory=deps.connection_factory,
         repository=SqliteAgentConsoleRepository(), agents=deps.repos.agents, workspaces=deps.repos.workspaces,
-        harnesses=InstalledHarnesses(), terminals=PosixTerminals(),
-        reports=ReportedConversations(deps.config.home_dir / "consoles"),
-        inboxes=PosixConsoleInboxes(deps.config.home_dir / "consoles"), questions=PosixHarnessQuestions(),
-        stored=StoredSessions(), keys=app.state.console_keys, mcp_url=local_mcp_url(bind_host, bind_port), clock=deps.clock,
-        uploads=lambda workspace_id: deps.repos.artifact_store.folder(workspace_id=workspace_id, agent_id="operator"))
+        machines=app.state.console_machines, keys=app.state.console_keys, clock=deps.clock)
     from ....application.agent_console_answers import AgentConsoleAnswers
-    from ...outbound.console.turns import PosixHarnessTurns
     from ..mcp.tools.artifacts import build_service as build_artifacts
     from ..mcp.tools.handoff import build_service as build_handoffs
     from ..mcp.tools.inbox import build_service as build_inbox
     from ..mcp.tools.messages import build_service as build_messages
     deps.console_answers = AgentConsoleAnswers(factory=deps.connection_factory,
-        repository=SqliteAgentConsoleRepository(), console=app.state.agent_console, turns=PosixHarnessTurns(),
+        repository=SqliteAgentConsoleRepository(), console=app.state.agent_console,
         messages=build_messages(deps, register_approval_executor=False),
         handoffs=build_handoffs(deps, register_approval_executor=False), inbox=build_inbox(deps),
         artifacts=build_artifacts(deps), agents=deps.repos.agents, clock=deps.clock, config=deps.config)

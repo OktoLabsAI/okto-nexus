@@ -11,6 +11,9 @@ import time
 import uuid
 
 import pytest
+from console_harness import harness_arguments
+from nexus_connector_core.console import sessions as stored
+from nexus_connector_core.console.sessions import StoredSessions
 from test_agent_console import (  # noqa: F401
     create,
     item,
@@ -21,9 +24,7 @@ from test_agent_console import (  # noqa: F401
     stream,
 )
 
-from okto_nexus.adapters.outbound.console import sessions as stored
-from okto_nexus.adapters.outbound.console.sessions import StoredSessions
-from okto_nexus.domain.agent_console import ConsoleProfile, harness_arguments
+from okto_nexus.domain.agent_console import ConsoleProfile
 
 
 def write(path, *rows):
@@ -93,7 +94,7 @@ def test_a_session_brings_its_title_its_folder_and_its_settings(home):
     [(found, used)], more = StoredSessions().recent("claude_code")
     assert (found.session_id, found.folder, found.name, found.request) == (session, str(shop), "Checkout", "Fix the")
     assert (found.model, found.thinking, found.permission_mode) == ("claude-sonnet-5-6", "high", "manual")
-    assert used.endswith("Z") and more is False
+    assert abs(used - time.time()) < 60 and more is False
 
 
 def test_pi_sessions_are_read_too_and_a_changed_file_is_read_again(home):

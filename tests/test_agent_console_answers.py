@@ -11,16 +11,18 @@ import threading
 import time
 
 import pytest
-from console_harness import HARNESS
+from console_harness import HARNESS, harness_arguments
 from fastapi.testclient import TestClient
+from nexus_connector_core.console.errors import ConsoleError
+from nexus_connector_core.console.harness import turn_answer
+from nexus_connector_core.console.inboxes import PosixConsoleInboxes
+from nexus_connector_core.console.turns import PosixHarnessTurns
 
 from okto_nexus.adapters.inbound.http.app import build_app
 from okto_nexus.adapters.inbound.mcp.tools.handoff import (
     build_service as build_handoffs,
 )
 from okto_nexus.adapters.inbound.mcp.tools.messages import build_service
-from okto_nexus.adapters.outbound.console.inboxes import PosixConsoleInboxes
-from okto_nexus.adapters.outbound.console.turns import PosixHarnessTurns
 from okto_nexus.adapters.outbound.sqlite.agent_console import (
     SqliteAgentConsoleRepository,
 )
@@ -30,11 +32,8 @@ from okto_nexus.domain.agent_console import (
     ConsoleProfile,
     ConsoleTurn,
     fit_answer,
-    harness_arguments,
     live_prompt,
-    turn_answer,
 )
-from okto_nexus.errors import OktoNexusError
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="Consoles use POSIX processes.")
 
@@ -44,7 +43,14 @@ class World:
         self.root = tmp_path
         self.project = tmp_path / "shop"
         self.project.mkdir(exist_ok=True)
-        self.deps = bootstrap({}, ["--home", str(tmp_path / "home"), "--embedding-mode", "off"])
+        self.start_again()
+
+    def start_again(self):
+        """Another Nexus process with the same data."""
+        before = getattr(self, "deps", None)
+        self.deps = bootstrap({}, ["--home", str(self.root / "home"), "--embedding-mode", "off"])
+        if before is not None:
+            self.deps.config = before.config
         self.messages = build_service(self.deps, register_approval_executor=False)
         self.handoffs = build_handoffs(self.deps, register_approval_executor=False)
 
@@ -256,7 +262,7 @@ def test_turn_arguments_and_answers():
         "--permission-mode", "plan")
     assert turn_answer("pi", " done \n", 0) == "done"
     for output, code in (("", 0), ("text", 0), ('{"is_error": true, "result": "no"}', 0), ('{"result": "x"}', 1)):
-        with pytest.raises(OktoNexusError):
+        with pytest.raises(ConsoleError):
             turn_answer("claude_code", output, code)
     long = fit_answer("ação " * 100, 200)
     assert len(long.encode()) <= 200 and long.endswith("conversation.]")
@@ -408,7 +414,7 @@ def test_the_hourly_limit_also_covers_open_terminals(world, monkeypatch):
 def test_nothing_waits_for_messages_after_the_terminal_ends(world):
     with world.client() as client:
         agent = opened(world, client)
-        inboxes = world.deps.console_answers._console._inboxes
+        inboxes = client.app.state.console_machines.get(None).inboxes
         path = inboxes._file(agent)
         lock = path.with_name(path.name + ".lock")
         world.wait(lambda: lock.exists() and not _free(lock))

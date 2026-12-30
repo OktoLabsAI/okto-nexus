@@ -1958,7 +1958,7 @@ def build_router() -> APIRouter:
             return _err(404, "NOT_FOUND", "agent not found")
         agent, avatar, contained = updated
         if not agent.is_active:
-            await request.app.state.agent_console.close(agent_id)
+            await request.app.state.agent_console.retire(agent_id)
         # An authority change ends the open sessions at their next lease
         # renewal. Say so now instead of only in the log (#101).
         return _ok(_public_agent(agent, avatar) | {"sessions_contained": contained})
@@ -2009,7 +2009,7 @@ def build_router() -> APIRouter:
             return _map_error(exc)
         if not removed:
             return _err(404, "NOT_FOUND", "agent not found")
-        await request.app.state.agent_console.close(agent_id)
+        await request.app.state.agent_console.retire(agent_id)
         return _ok({"agent_id": agent_id, "deleted": True})
 
     # ------------------------------------------------------------------ #

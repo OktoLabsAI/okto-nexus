@@ -6,11 +6,10 @@ import os
 
 import pytest
 from fastapi.testclient import TestClient
+from nexus_connector_core.console import folders as folder_choice
+from nexus_connector_core.console.errors import ConsoleError
+from nexus_connector_core.console.folders import list_folders
 from test_agent_console import setup  # noqa: F401
-
-from okto_nexus.application import folder_choice
-from okto_nexus.application.folder_choice import list_folders
-from okto_nexus.errors import OktoNexusError
 
 
 @pytest.fixture
@@ -44,7 +43,7 @@ def test_a_folder_that_is_gone_gives_the_nearest_one(home):
 
 def test_what_cannot_be_listed_says_why(home, monkeypatch):
     for bad in ("code", "/a\0b"):
-        with pytest.raises(OktoNexusError, match="full path"):
+        with pytest.raises(ConsoleError, match="full path"):
             list_folders(bad)
     monkeypatch.setattr(folder_choice, "MAX_FOLDERS", 1)
     assert list_folders()["truncated"] is True and names(list_folders()) == ["code"]
@@ -52,7 +51,7 @@ def test_what_cannot_be_listed_says_why(home, monkeypatch):
     def refuse(_path):
         raise PermissionError
     monkeypatch.setattr(os, "scandir", refuse)
-    with pytest.raises(OktoNexusError, match="cannot read the folder"):
+    with pytest.raises(ConsoleError, match="cannot read the folder"):
         list_folders()
 
 

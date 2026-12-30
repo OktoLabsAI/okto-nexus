@@ -6,7 +6,7 @@ import json
 
 from ....domain.agent_console import ConsoleProfile, ConsoleTurn, NativeSession
 
-_PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages, nexus_tools, thinking, accepts_calls"
+_PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages, nexus_tools, thinking, accepts_calls, machine_id, folder"
 _SESSION = "native_session_id, agent_id, workspace_id, harness, created_at, last_opened_at, copied_from"
 _SESSION_LIMIT = 50
 _TURN = ("t.turn_id, t.agent_id, t.stateless, m.message_id, m.workspace_id, m.from_agent_id, m.subject, m.body, t.final, "
@@ -18,9 +18,9 @@ _UNREAD = ("EXISTS (SELECT 1 FROM message_deliveries d WHERE d.message_id = t.me
 
 
 def _profile(row) -> ConsoleProfile:
-    *fields, answers, tools, thinking, calls = row
+    *fields, answers, tools, thinking, calls, machine_id, folder = row
     return ConsoleProfile(*fields, answers_messages=bool(answers), nexus_tools=bool(tools), thinking=thinking,
-                          accepts_calls=bool(calls))
+                          accepts_calls=bool(calls), machine_id=machine_id, folder=folder)
 
 
 def _turn(row) -> ConsoleTurn:
@@ -38,20 +38,21 @@ class SqliteAgentConsoleRepository:
     def profiles(self, uow):
         columns = ", ".join("p." + name for name in _PROFILE.split(", "))
         return [(_profile(tuple(row)[:-1]), row[-1]) for row in uow.connection.execute(
-            f"SELECT {columns}, w.root_realpath FROM agent_console_profiles p "
+            f"SELECT {columns}, COALESCE(p.folder, w.root_realpath) FROM agent_console_profiles p "
             "JOIN workspaces w USING (workspace_id) ORDER BY p.created_at, p.agent_id")]
 
     def save_profile(self, uow, profile, now):
         uow.connection.execute(
-            f"INSERT INTO agent_console_profiles ({_PROFILE}, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) "
+            f"INSERT INTO agent_console_profiles ({_PROFILE}, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(agent_id) DO UPDATE SET workspace_id=excluded.workspace_id, harness=excluded.harness, "
             "model=excluded.model, instructions=excluded.instructions, "
             "permission_mode=excluded.permission_mode, answers_messages=excluded.answers_messages, "
             "nexus_tools=excluded.nexus_tools, thinking=excluded.thinking, accepts_calls=excluded.accepts_calls, "
+            "machine_id=excluded.machine_id, folder=excluded.folder, "
             "updated_at=excluded.updated_at",
             (profile.agent_id, profile.workspace_id, profile.harness, profile.model, profile.instructions,
              profile.permission_mode, int(profile.answers_messages), int(profile.nexus_tools), profile.thinking,
-             int(profile.accepts_calls), now, now))
+             int(profile.accepts_calls), profile.machine_id, profile.folder, now, now))
 
     # -- messages that ask for an answer ---------------------------------
 
@@ -67,19 +68,21 @@ class SqliteAgentConsoleRepository:
             "SELECT agent_id, ?, ?, ? FROM agent_console_profiles WHERE agent_id = ? AND answers_messages = 1 "
             "AND nexus_tools >= ?", (message_id, int(final), now, agent_id, int(tools))).rowcount > 0
 
-    def _waiting(self, uow, *, since, per_agent):
-        """Waiting turns of the agents that are below their hourly limit."""
+    def _waiting(self, uow, *, since, per_agent, online):
+        """Waiting turns of the agents that are below their hourly limit. ``online`` are
+        the other computers that are connected. The agents of the rest keep waiting."""
         return [_turn(row) for row in uow.connection.execute(
             f"SELECT {_TURN} FROM agent_console_turns t JOIN messages m USING (message_id) JOIN agents a USING (agent_id) "
             "JOIN agent_console_profiles p USING (agent_id) WHERE t.state = 'waiting' AND a.is_active = 1 "
+            "AND (p.machine_id IS NULL OR p.machine_id IN (SELECT value FROM json_each(?))) "
             f"AND (t.stateless = 1 OR (p.answers_messages = 1 AND {_UNREAD})) AND (SELECT COUNT(*) FROM "
             "agent_console_turns r WHERE r.agent_id = t.agent_id AND r.started_at > ?) < ? ORDER BY t.turn_id",
-            (since, per_agent))]
+            (json.dumps(sorted(online)), since, per_agent))]
 
-    def live_turns(self, uow, *, agents, since, per_agent):
+    def live_turns(self, uow, *, agents, since, per_agent, online):
         """The oldest waiting message of each agent with an open terminal."""
         first = {}
-        for turn in self._waiting(uow, since=since, per_agent=per_agent):
+        for turn in self._waiting(uow, since=since, per_agent=per_agent, online=online):
             if turn.agent_id in agents and not turn.stateless:
                 first.setdefault(turn.agent_id, turn)
         return list(first.values())
@@ -89,7 +92,7 @@ class SqliteAgentConsoleRepository:
         uow.connection.execute("UPDATE agent_console_turns SET state = 'answered', started_at = ?, finished_at = ? "
                                "WHERE turn_id = ?", (now, now, turn_id))
 
-    def claim_turns(self, uow, *, busy, terminals, limit, since, per_agent, now):
+    def claim_turns(self, uow, *, busy, terminals, limit, since, per_agent, now, online):
         """The oldest waiting turn of each free conversation, and every call. An
         open terminal holds the turns that continue its conversation."""
         # A person or a client that already read the message took it over.
@@ -97,7 +100,7 @@ class SqliteAgentConsoleRepository:
             "UPDATE agent_console_turns AS t SET state = 'skipped', finished_at = ? WHERE state = 'waiting' "
             f"AND stateless = 0 AND NOT {_UNREAD}", (now,))
         claimed, taken = [], set(busy)
-        for turn in self._waiting(uow, since=since, per_agent=per_agent):
+        for turn in self._waiting(uow, since=since, per_agent=per_agent, online=online):
             if turn.final and not turn.direct and not turn.stateless:
                 if turn.agent_id not in terminals:  # It stays unread in the inbox.
                     self.set_turn(uow, turn.turn_id, "skipped", now)
@@ -117,6 +120,11 @@ class SqliteAgentConsoleRepository:
         return [_turn(row) for row in uow.connection.execute(
             f"SELECT {_TURN} FROM agent_console_turns t JOIN messages m USING (message_id) WHERE t.state = 'running' "
             "ORDER BY t.turn_id")]
+
+    def turn(self, uow, turn_id):
+        row = uow.connection.execute(f"SELECT {_TURN} FROM agent_console_turns t JOIN messages m USING (message_id) "
+                                     "WHERE t.turn_id = ?", (turn_id,)).fetchone()
+        return _turn(row) if row is not None else None
 
     def set_turn(self, uow, turn_id, state, now):
         waiting = state == "waiting"

@@ -11,32 +11,27 @@ import uuid
 from pathlib import Path
 
 import pytest
-from console_harness import HARNESS
+from console_harness import HARNESS, harness_arguments
 from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
-
-from okto_nexus.adapters.inbound.http.app import build_app
-from okto_nexus.adapters.inbound.http.mcp_contacts import local_mcp_url
-from okto_nexus.adapters.outbound.console.conversations import ReportedConversations
-from okto_nexus.adapters.outbound.console.harnesses import (
+from nexus_connector_core.console.errors import ConsoleError
+from nexus_connector_core.console.harness import harness_models, validate_model
+from nexus_connector_core.console.installed import (
     InstalledHarnesses,
     terminal_environment,
 )
-from okto_nexus.adapters.outbound.console.terminals import (
+from nexus_connector_core.console.reports import ReportedConversations
+from nexus_connector_core.console.terminals import (
     VIEWER_BYTES,
     Terminal,
     Viewer,
 )
+from starlette.websockets import WebSocketDisconnect
+
+from okto_nexus.adapters.inbound.http.app import build_app
+from okto_nexus.adapters.inbound.http.mcp_contacts import local_mcp_url
 from okto_nexus.bootstrap.dependencies import bootstrap
-from okto_nexus.domain.agent_console import (
-    ConsoleProfile,
-    agent_id_from_name,
-    harness_arguments,
-    harness_models,
-    validate_model,
-)
+from okto_nexus.domain.agent_console import ConsoleProfile, agent_id_from_name
 from okto_nexus.domain.keys import is_well_formed_api_key
-from okto_nexus.errors import OktoNexusError
 
 ORIGIN = {"origin": "http://127.0.0.1:8202"}
 posix_only = pytest.mark.skipif(os.name != "posix", reason="Consoles use POSIX pseudo terminals.")
@@ -170,7 +165,7 @@ def test_arguments_never_let_text_become_an_option():
         "--session-id", "id", "--model", "openai/gpt-4o",
         "--append-system-prompt", "Agent instructions:\n--no-tools")
     assert agent_id_from_name("  Revisão de Código ") == "revisao-de-codigo"
-    with pytest.raises(OktoNexusError):
+    with pytest.raises(ConsoleError):
         validate_model("-x")
 
 
@@ -241,7 +236,7 @@ def test_an_inactive_agent_has_no_running_harness(setup):
     client, _, project = setup
     create(client, project)
     client.post("/api/v1/consoles/code-reviewer/open", json={})
-    terminal = client.app.state.agent_console._terminals._live("code-reviewer")
+    terminal = client.app.state.console_machines.get(None).terminals._live("code-reviewer")
     assert client.patch("/api/v1/agents/code-reviewer", json={"is_active": False}).status_code == 200
     assert terminal.ended.is_set()
     assert client.post("/api/v1/consoles/code-reviewer/open", json={}).status_code in (404, 409)
@@ -252,15 +247,15 @@ def test_server_stop_and_agent_removal_end_the_harness(setup):
     client, _, project = setup
     create(client, project)
     client.post("/api/v1/consoles/code-reviewer/open", json={})
-    terminal = client.app.state.agent_console._terminals._live("code-reviewer")
+    terminal = client.app.state.console_machines.get(None).terminals._live("code-reviewer")
     assert client.delete("/api/v1/agents/code-reviewer").status_code == 200
     assert terminal.ended.is_set()
     with pytest.raises(ProcessLookupError):
         os.kill(terminal._process.pid, 0)
     create(client, project)
     client.post("/api/v1/consoles/code-reviewer/open", json={})
-    terminal = client.app.state.agent_console._terminals._live("code-reviewer")
-    client.portal.call(client.app.state.agent_console.shutdown)
+    terminal = client.app.state.console_machines.get(None).terminals._live("code-reviewer")
+    client.portal.call(client.app.state.console_machines.shutdown)
     assert terminal.ended.is_set()
 
 
@@ -325,7 +320,7 @@ def test_the_installed_harness_lists_its_models_and_levels(setup, monkeypatch):
     assert client.get("/api/v1/consoles/harnesses/pi/models").status_code == 409  # It is not installed here.
     assert client.get("/api/v1/consoles/harnesses/claude_code/models",
                       headers={"x-forwarded-for": "10.0.0.9"}).status_code == 401
-    monkeypatch.setattr("okto_nexus.adapters.outbound.console.questions._SECONDS", 0.5)
+    monkeypatch.setattr("nexus_connector_core.console.questions._SECONDS", 0.5)
     monkeypatch.setenv("DEMO_SILENT", "1")
     silent = client.get("/api/v1/consoles/harnesses/claude_code/models")
     assert silent.status_code == 409 and "did not list its models" in silent.text
