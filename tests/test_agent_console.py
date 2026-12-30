@@ -321,7 +321,7 @@ def test_the_installed_harness_lists_its_models_and_levels(setup, monkeypatch):
         {"id": "opus", "name": "Opus 5.6", "description": "For complex work", "group": None, "thinking": ["low", "max"]},
         {"id": "claude-old-1", "name": "Old 1", "description": None, "group": "Other versions", "thinking": ["off"]}]}
     assert "person@example.test" not in reply.text
-    assert client.get("/api/v1/consoles/harnesses/codex/models").status_code == 422
+    assert client.get("/api/v1/consoles/harnesses/unknown/models").status_code == 422
     assert client.get("/api/v1/consoles/harnesses/pi/models").status_code == 409  # It is not installed here.
     assert client.get("/api/v1/consoles/harnesses/claude_code/models",
                       headers={"x-forwarded-for": "10.0.0.9"}).status_code == 401

@@ -10,12 +10,14 @@ from pathlib import Path
 
 from ....domain.harness_sessions import SESSION_ID, HarnessSession, harness_session
 from ..process_liveness import process_exited
-from .harnesses import claude_home, pi_sessions
+from .harnesses import claude_home, codex_home, pi_sessions
 
 MAX_SESSIONS = 200
 #: A session file can have more than one gigabyte, so only its ends are read.
 _HEAD, _TAIL = 64 * 1024, 256 * 1024
 _PROCESS_SECONDS = 5
+#: The name of a Codex file ends with the identity, after a time that also has hyphens.
+_CODEX_ID = 36
 
 
 def _rows(path: Path) -> list[dict]:
@@ -38,20 +40,40 @@ def _rows(path: Path) -> list[dict]:
     return rows
 
 
+def _held(path: Path) -> bool:
+    """A process holds the lock of this file. The look itself ends at once and changes nothing."""
+    try:
+        import fcntl
+    except ImportError:
+        return path.exists()
+    try:
+        with path.open("rb") as stream:
+            fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 class StoredSessions:
     def __init__(self) -> None:
         # A file that did not change is not read again.
-        self._known: dict[str, dict[Path, tuple[tuple[int, int], HarnessSession | None]]] = {}
+        self._known: dict[str, dict[Path, tuple[tuple, HarnessSession | None]]] = {}
+        self._names: tuple[tuple[int, int] | None, dict[str, str]] = (None, {})
 
     @staticmethod
     def _files(harness: str) -> list[tuple[Path, str, os.stat_result]]:
         found = []
         if harness == "claude_code":
             paths = (claude_home() / "projects").glob("*/*.jsonl")
+        elif harness == "codex":
+            paths = (codex_home() / "sessions").glob("*/*/*/rollout-*.jsonl")
         else:
             paths = (path for pattern in ("*/*.jsonl", "*.jsonl") for path in pi_sessions().glob(pattern))
         for path in paths:
-            identity = path.stem if harness == "claude_code" else path.stem.rpartition("_")[2]
+            identity = (path.stem if harness == "claude_code" else path.stem[-_CODEX_ID:] if harness == "codex"
+                        else path.stem.rpartition("_")[2])
             if not SESSION_ID.fullmatch(identity):
                 continue
             try:
@@ -60,13 +82,28 @@ class StoredSessions:
                 continue
         return sorted(found, key=lambda item: item[2].st_mtime_ns, reverse=True)
 
+    def _codex_names(self) -> dict[str, str]:
+        """The titles are in one file for all sessions. The last line of a session counts."""
+        path = codex_home() / "session_index.jsonl"
+        try:
+            state = path.stat()
+            version = (state.st_mtime_ns, state.st_size)
+            if self._names[0] != version:
+                self._names = (version, {row["id"]: row["thread_name"] for row in _rows(path)
+                                         if isinstance(row.get("id"), str) and isinstance(row.get("thread_name"), str)})
+        except OSError:
+            return {}
+        return self._names[1]
+
     def _read(self, harness: str, path: Path, identity: str, state: os.stat_result) -> HarnessSession | None:
-        version = (state.st_mtime_ns, state.st_size)
+        name = self._codex_names().get(identity) if harness == "codex" else None
+        version = (state.st_mtime_ns, state.st_size, name)
         known = self._known.get(harness, {}).get(path)
         if known is not None and known[0] == version:
             return known[1]
         try:
-            found = harness_session(harness, _rows(path), session_id=identity, kept_in=path.parent.name)
+            rows = _rows(path) + ([{"type": "thread_name", "name": name}] if name else [])
+            found = harness_session(harness, rows, session_id=identity, kept_in=path.parent.name)
         except OSError:
             return None
         self._known.setdefault(harness, {})[path] = (version, found)
@@ -96,6 +133,9 @@ class StoredSessions:
 
     def open_now(self, harness: str) -> frozenset[str] | None:
         """The sessions that a terminal has open. ``None``: this harness does not tell."""
+        if harness == "codex":
+            return frozenset(path.stem for path in (codex_home() / "thread-writer-locks").glob("*.lock")
+                             if SESSION_ID.fullmatch(path.stem) and _held(path))
         if harness != "claude_code":
             return None
         entries = {}

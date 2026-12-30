@@ -2,7 +2,7 @@ import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {Check, Copy} from 'lucide-react';
 import {api} from '../api';
 import type {ConsoleHarness, HarnessSession} from '../agentConsoleApi';
-import {connectionId, MCP_CLIENTS, mcpCommand, type McpClient} from '../mcpConnection';
+import {connectionId, MCP_CLIENTS, mcpCommand, mcpInstruction, type McpClient} from '../mcpConnection';
 import {freshLook, type Look} from '../agentLook';
 import {HarnessIcon} from './AgentAvatar';
 import {AgentLookFields} from './AgentLookFields';
@@ -83,7 +83,7 @@ export function HarnessCommands({agentId, apiKey, startWith = 'claude', replaces
     <div role="tablist" aria-label="Client" className="flex flex-wrap gap-2">{MCP_CLIENTS.map(item => <button key={item.id} type="button" role="tab" aria-selected={client === item.id}
       className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 ${client === item.id ? 'border-accent-500 bg-accent-50 dark:bg-accent-900/40' : 'border-surface-300 dark:border-surface-600'}`}
       onClick={() => {setClient(item.id); setCopied(false);}}><HarnessIcon harness={{id: item.harness, label: item.label}} size={16}/>{item.label}</button>)}</div>
-    <p>{replaces && 'Remove the old okto-nexus entry of the harness first. '}{client === 'other' ? 'Add this to the MCP configuration of the client, and start it again.' : 'Run this in the project folder, and start the harness again.'}</p>
+    <p>{replaces && 'Remove the old okto-nexus entry of the harness first. '}{mcpInstruction(client)}</p>
     <div className="relative"><pre data-testid="mcp-command" className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-surface-100 p-3 pr-12 font-mono text-xs dark:bg-surface-800">{command}</pre>
       <button type="button" aria-label="Copy" title="Copy" className="absolute right-2 top-2 rounded-lg p-2 text-surface-500 hover:bg-surface-200 dark:hover:bg-surface-700"
         onClick={() => {void navigator.clipboard.writeText(command).then(() => setCopied(true));}}>{copied ? <Check size={15}/> : <Copy size={15}/>}</button></div>

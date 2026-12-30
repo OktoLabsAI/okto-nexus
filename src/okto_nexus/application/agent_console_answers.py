@@ -18,6 +18,7 @@ from ..domain.agent_console import (
     refusal,
     turn_answer,
     turn_prompt,
+    turn_session,
 )
 from ..domain.base import iso_plus
 from ..domain.approvals import OPERATOR_AGENT_ID
@@ -209,6 +210,7 @@ class AgentConsoleAnswers:
                       else handoff_prompt(work["payload"], sender=sender))
             output, code = await self._turns.run(command=launch.command, directory=launch.directory, prompt=prompt,
                                                  environment=launch.environment)
+            await self._console.learned(launch, turn_session(launch.harness, output))
             text = turn_answer(launch.harness, output, code)
             await self._console.confirm(launch.harness)
             await self._finish(turn, "answered", None if is_no_reply(text) else text)

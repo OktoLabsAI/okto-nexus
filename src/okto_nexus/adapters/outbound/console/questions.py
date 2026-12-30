@@ -27,16 +27,21 @@ class PosixHarnessQuestions:
             raise OktoNexusError(ErrorCode.CONFLICT, "The harness could not start on this machine.",
                                  {"reason": error.strerror}) from error
         answers: dict[str, dict] = {}
+        expected = {request.get("id") or request.get("request_id") for request in requests} - {None}
         try:
             async with asyncio.timeout(_SECONDS):
                 process.stdin.writelines(json.dumps(request).encode() + b"\n" for request in requests)
                 await process.stdin.drain()
-                while len(answers) < len(requests) and (line := await process.stdout.readline()):
+                while not expected <= answers.keys() and (line := await process.stdout.readline()):
                     try:
                         message = json.loads(line)
                     except ValueError:
                         continue
-                    if isinstance(message, dict) and message.get("type") in ("response", "control_response"):
+                    if not isinstance(message, dict):
+                        continue
+                    if "method" not in message and ("result" in message or "error" in message):  # JSON-RPC
+                        answers[message.get("id")] = message
+                    elif message.get("type") in ("response", "control_response"):
                         inner = message.get("response")
                         answers[message.get("id") or (inner or {}).get("request_id")] = message
         except (TimeoutError, OSError, ValueError):

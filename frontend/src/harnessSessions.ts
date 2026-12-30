@@ -25,7 +25,8 @@ export function matchingSessions(sessions: HarnessSession[], text: string): Harn
 /** Two terminals on one session split its history. A copy is safe when it is, or can be, open now. */
 export function copyAdvice(session: HarnessSession, label: string, now = Date.now()): {required: boolean; start: boolean; note: string} {
   if (session.open) return {required: true, start: true,
-    note: 'This session is open in another terminal, so Nexus continues in a copy. To continue the session itself, close it there and choose it again.'};
+    note: 'This session is open in another terminal, so Nexus continues in a copy. To continue the session itself, close it there and choose it again.'
+      + (label === 'Codex' ? ' Codex keeps a session for some time after its terminal closed.' : '')};
   if (session.open === null) return {required: false, start: now - Date.parse(session.used_at) < RECENT_MS,
     note: `${label} does not tell Nexus if this session is still open. Close it in your terminal first, or continue in a copy.`};
   return {required: false, start: false, note: 'The original session stays as it is. The copy has its whole history.'};

@@ -87,6 +87,40 @@ def _claude(rows: Iterable[dict], session_id: str, kept_in: str) -> HarnessSessi
                           mode if mode in PERMISSION_MODES["claude_code"] else None)
 
 
+def _codex(rows: Iterable[dict], session_id: str) -> HarnessSession | None:
+    folder, person, name, request, model, thinking, mode = None, False, None, None, None, None, None
+    for row in rows:
+        kind, data = row.get("type"), row.get("payload") if isinstance(row.get("payload"), dict) else {}
+        if kind == "session_meta" and folder is None:  # A copy also has this row of its original, further down.
+            folder = data.get("cwd")
+            # A program or another conversation of Codex started the others. No person had them open.
+            person = (isinstance(data.get("source"), str) and data["source"] not in ("exec", "mcp")
+                      and data.get("thread_source") in (None, "user"))
+        elif kind == "turn_context":
+            model = _accepted(validate_model, data.get("model")) or model
+            thinking = _accepted(validate_thinking, data.get("effort")) or thinking
+            mode = _codex_mode(data)
+        elif kind == "event_msg" and data.get("type") == "user_message":
+            request = typed_request(data.get("message")) or request
+        elif kind == "event_msg" and data.get("type") == "item_completed" and isinstance(data.get("item"), dict):
+            if data["item"].get("type") == "UserMessage":
+                request = typed_request(_text(data["item"].get("content"))) or request
+        elif kind == "thread_name":
+            name = first_line(row.get("name"))
+    if not person or request is None or not isinstance(folder, str):
+        return None
+    return HarnessSession(session_id, "codex", folder, name, request, model, thinking, mode)
+
+
+def _codex_mode(context: dict) -> str | None:
+    """The mode of Nexus with the same sandbox and the same questions, when there is one."""
+    sandbox = context.get("sandbox_policy")
+    chosen = (sandbox.get("type") if isinstance(sandbox, dict) else None, context.get("approval_policy"))
+    if chosen == ("workspace-write", "on-request"):
+        return "auto" if context.get("approvals_reviewer") == "auto_review" else "acceptEdits"
+    return {("read-only", "on-request"): "manual", ("read-only", "never"): "plan"}.get(chosen)
+
+
 def _pi(rows: Iterable[dict], session_id: str) -> HarnessSession | None:
     folder, name, request, model, thinking, asked = None, None, None, None, None, False
     for row in rows:
@@ -109,4 +143,6 @@ def _pi(rows: Iterable[dict], session_id: str) -> HarnessSession | None:
 
 def harness_session(harness: str, rows: Iterable[dict], *, session_id: str, kept_in: str) -> HarnessSession | None:
     """The session, or ``None`` when no person used it. ``kept_in`` is the name of its folder on the disk."""
-    return _claude(rows, session_id, kept_in) if harness == "claude_code" else _pi(rows, session_id)
+    if harness == "claude_code":
+        return _claude(rows, session_id, kept_in)
+    return (_codex if harness == "codex" else _pi)(rows, session_id)

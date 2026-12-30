@@ -196,7 +196,7 @@ Details: [R4 operations guide](docs/harness-integrations/r4-operations.md).
 ## Create an agent
 
 A persistent agent works in a harness that is installed on the Nexus machine.
-Claude Code and Pi are supported, on macOS and Linux.
+Claude Code, Codex and Pi are supported, on macOS and Linux.
 
 1. Open **Agents → New agent**. Enter a name, and choose a harness and a
    project folder from the list of folders on this machine.
@@ -215,14 +215,15 @@ resume the same conversation in your own terminal after you select **Stop**.
 
 **Continue a session that you already have.** Select **Agents → Connect a
 running harness → Continue a session here**. Nexus lists the sessions that Claude
-Code and Pi keep on this machine, with the title or the last request, the project
-and the time. Choose one: the new agent gets its folder, model, thinking level and
+Code, Codex and Pi keep on this machine, with the title or the last request, the
+project and the time. Choose one: the new agent gets its folder, model, thinking level and
 permission mode, and its terminal opens with the whole history.
 
 Two terminals on one session would split its history. When a session is open in
 another terminal, Nexus continues in a copy, and the original stays as it is. To
-continue the session itself, close it there first. Pi does not tell if a session
-is open, so the form asks you. Nexus reads only the start and the end of a session
+continue the session itself, close it there first. The background server of Codex
+keeps a session for some time after its terminal closed, so it can stay open for a
+while. Pi does not tell if a session is open, so the form asks you. Nexus reads only the start and the end of a session
 file for the list, shows it only on this machine and stores none of its messages.
 
 **Color and face.** Each agent has a color and a face from the Nexus mark. Select
@@ -242,11 +243,12 @@ another agent enters the conversation of this agent:
 
 - With the terminal open, the harness receives the message immediately. When it
   works, the message enters between two steps of that work. The agent answers
-  with the Nexus tools, so *Work with other agents* must be on. Pi shows the
-  message in its terminal. Claude Code shows only *hook feedback*, so Nexus asks
+  with the Nexus tools, so *Work with other agents* must be on. Codex and Pi show
+  the message in their terminal. Claude Code shows only *hook feedback*, so Nexus asks
   it to say first who wrote and what the message asks.
 - With the terminal closed, Nexus runs the harness once to answer, in the last
-  conversation.
+  conversation. Nobody can answer a permission question then, so the harness does
+  not do a step that needs one.
 
 A handoff for this agent, and the result of a handoff that it created, arrive in
 the same way. A handoff that any agent can take waits in the inbox.

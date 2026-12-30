@@ -6,9 +6,12 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
-_COMMANDS = {"claude_code": "claude", "pi": "pi"}
+_COMMANDS = {"claude_code": "claude", "codex": "codex", "pi": "pi"}
+#: The program of Nexus that starts the harness and works beside it.
+_COMPANIONS = {"codex": "codex.py"}
 #: Usual install folders. A Server started by the desktop or by a service often
 #: has a shorter PATH than the person's shell.
 _FOLDERS = ("~/.local/bin", "~/.claude/local", "~/.pi/agent/bin", "/opt/homebrew/bin",
@@ -25,6 +28,7 @@ _INHERITED = frozenset({
     "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_CHILD_NOTES_DIR",
     "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
     "CLAUDE_CODE_STARTER_READS_FOLDER_SETTINGS", "CLAUDE_CODE_SSE_PORT",
+    "CODEX_THREAD_ID", "CODEX_CI", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
 })
 
 
@@ -39,7 +43,7 @@ def terminal_environment(environment=None) -> dict[str, str]:
     """The person's environment, without Nexus settings or a parent session."""
     source = dict(os.environ if environment is None else environment)
     result = {name: value for name, value in source.items()
-              if not name.startswith(("OKTO_NEXUS_", "OKTO_CONSOLE_")) and name not in _INHERITED}
+              if not name.startswith(("OKTO_NEXUS_", "OKTO_CONSOLE_", "OKTO_COMPANION_")) and name not in _INHERITED}
     result.update(PATH=search_path(source), TERM="xterm-256color", COLORTERM="truecolor")
     if not any(source.get(name) for name in ("LC_ALL", "LC_CTYPE", "LANG")):
         result["LANG"] = "en_US.UTF-8"
@@ -48,6 +52,10 @@ def terminal_environment(environment=None) -> dict[str, str]:
 
 def claude_home() -> Path:
     return Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser()
+
+
+def codex_home() -> Path:
+    return Path(os.environ.get("CODEX_HOME") or "~/.codex").expanduser()
 
 
 def pi_sessions() -> Path:
@@ -62,6 +70,13 @@ class InstalledHarnesses:
 
     def executable(self, harness: str) -> str | None:
         return shutil.which(_COMMANDS[harness], path=search_path()) if harness in _COMMANDS else None
+
+    def command(self, harness: str, program: str) -> tuple[str, ...]:
+        """How to start the installed program for an agent."""
+        companion = _COMPANIONS.get(harness)
+        if companion is None:
+            return (program,)
+        return (sys.executable, "-I", "-S", str(Path(__file__).with_name("companions") / companion), program)
 
     def version(self, harness: str) -> str | None:
         """What the installed program prints. It runs again only after an update."""
@@ -108,6 +123,8 @@ class InstalledHarnesses:
     def has_history(self, harness: str, native_session_id: str, directory: str) -> bool:
         if harness == "claude_code":
             return any(self._has_messages(path) for path in self._claude_files(native_session_id))
+        if harness == "codex":
+            return any((codex_home() / "sessions").glob(f"*/*/*/rollout-*-{native_session_id}.jsonl"))
         if harness == "pi":
             root, name = pi_sessions(), f"*_{native_session_id}.jsonl"
             return any(root.glob("*/" + name)) or any(root.glob(name))

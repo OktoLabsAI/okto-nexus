@@ -25,6 +25,7 @@ from ..domain.agent_console import (
     PERMISSION_MODES,
     TESTED_VERSIONS,
     TURN_WINDOW_SECONDS,
+    WITH_COMPANION,
     ConsoleProfile,
     ConsoleTurn,
     agent_id_from_name,
@@ -142,9 +143,28 @@ class AgentConsoleService:
     async def _confirm_terminal(self, launch: ConsoleLaunch) -> None:
         """A harness that reports its conversation accepted what Nexus gave it."""
         while self._terminals.current(launch.agent_id) == launch.native_session_id:
-            if self._reports.read(launch.agent_id) is not None:
+            report = self._reports.read(launch.agent_id)
+            if report is not None:
+                if os.path.realpath(report[1]) == launch.directory:
+                    await asyncio.to_thread(self._learn, launch, report[0])
                 return await self.confirm(launch.harness)
             await asyncio.sleep(_CHECK_SECONDS)
+
+    async def learned(self, launch: ConsoleLaunch, identity: str | None) -> None:
+        """The harness gave this identity to the conversation of an answer."""
+        if identity is not None and launch.native_session_id is not None:
+            await asyncio.to_thread(self._learn, launch, identity)
+
+    def _learn(self, launch: ConsoleLaunch, identity: str) -> None:
+        with self._factory.unit_of_work() as uow:
+            self._adopt(uow, launch.harness, launch.native_session_id, identity)
+
+    def _adopt(self, uow, harness: str, chosen: str | None, identity: str) -> None:
+        """Nexus names a new conversation before it starts. Some harnesses then give it their own name."""
+        if harness in WITH_COMPANION and chosen != identity:
+            owners = self._repository.session_owners(uow)
+            if chosen in owners and identity not in owners and not self._harnesses.has_history(harness, chosen, ""):
+                self._repository.renew_session(uow, chosen, identity=identity, now=self._clock.now_iso())
 
     def harnesses(self) -> list[dict[str, Any]]:
         return [{"id": harness, "label": label,
@@ -161,6 +181,7 @@ class AgentConsoleService:
         if executable is None:
             raise OktoNexusError(ErrorCode.CONFLICT, f"{HARNESS_LABELS[harness]} was not found on this machine.", {})
         arguments, requests = model_questions(harness)
+        # The companion is only for an agent. A question goes to the program itself.
         answers = await self._questions.ask(command=(executable, *arguments), requests=requests)
         try:
             return harness_models(harness, answers)
@@ -305,7 +326,8 @@ class AgentConsoleService:
         # Two terminals on one session would split its history.
         if not copy and found.session_id in (self._stored.open_now(harness) or ()):
             raise OktoNexusError(ErrorCode.CONFLICT, "This session is open in another terminal. Close it there, or "
-                                 "continue in a copy.", {"open": True})
+                                 "continue in a copy." + (" Codex also keeps a session for some time after its terminal "
+                                                          "closed." if harness == "codex" else ""), {"open": True})
         return found
 
     def join(self, uow, profile: ConsoleProfile, session: HarnessSession, *, copy: bool) -> None:
@@ -348,6 +370,9 @@ class AgentConsoleService:
             # The person may have started another conversation inside the harness.
             report = self._reports.read(agent_id)
             if report is not None and os.path.realpath(report[1]) == folder:
+                opened = next(iter(self._repository.sessions(uow, agent_id)), None)
+                if opened is not None and opened.harness == profile.harness:
+                    self._adopt(uow, profile.harness, opened.native_session_id, report[0])
                 self._repository.report_session(uow, native_session_id=report[0], profile=profile, at=report[2])
             # A conversation belongs to one harness and one folder.
             sessions = [s for s in self._repository.sessions(uow, agent_id)
@@ -387,8 +412,8 @@ class AgentConsoleService:
             environment |= {"OKTO_CONSOLE_URL": self._mcp_url, "OKTO_CONSOLE_KEY": key}
             if not turn:
                 environment |= self._inboxes.prepare(profile.agent_id)
-        return ConsoleLaunch(profile.agent_id, native, (executable, *arguments), folder, profile.harness,
-                             environment, key)
+        return ConsoleLaunch(profile.agent_id, native, (*self._harnesses.command(profile.harness, executable), *arguments),
+                             folder, profile.harness, environment, key)
 
     def _current(self, agent_id: str) -> str | None:
         """The conversation in the live terminal. The person can change it there."""

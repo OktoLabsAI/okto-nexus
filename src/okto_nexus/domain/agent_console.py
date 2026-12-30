@@ -1,7 +1,8 @@
 """Persistent agents that a person drives in the harness's own terminal.
 
 The harness owns the conversation. Nexus chooses the session identity before
-the first start, so the same conversation can be resumed later.
+the first start, or learns it when the harness chooses, so the same conversation
+can be resumed later.
 """
 
 from __future__ import annotations
@@ -23,15 +24,16 @@ MAX_LIVE_BODY = 8_000
 MIN_COLUMNS, MAX_COLUMNS = 20, 500
 MIN_ROWS, MAX_ROWS = 5, 300
 
-#: Harnesses that accept a session identity chosen by the caller.
-HARNESS_LABELS = {"claude_code": "Claude Code", "pi": "Pi"}
+HARNESS_LABELS = {"claude_code": "Claude Code", "codex": "Codex", "pi": "Pi"}
+#: They give an identity to each session themselves. A small program of Nexus runs
+#: beside them, because they cannot do all of the work with arguments alone.
+WITH_COMPANION = frozenset({"codex"})
 #: Versions that were used with this Nexus version. Another version also works
 #: when it connects once on this machine. Until then the page shows a note.
-TESTED_VERSIONS = {"claude_code": frozenset({"2.1.358"}), "pi": frozenset({"1.12.0"})}
-PERMISSION_MODES = {
-    "claude_code": ("manual", "acceptEdits", "plan", "auto"),
-    "pi": (),
-}
+TESTED_VERSIONS = {"claude_code": frozenset({"2.1.358"}), "codex": frozenset({"0.180.0"}),
+                   "pi": frozenset({"1.12.0"})}
+_MODES = ("manual", "acceptEdits", "plan", "auto")
+PERMISSION_MODES = {"claude_code": _MODES, "codex": _MODES, "pi": ()}
 
 #: The harness connects to this Server under its own name, because the person may
 #: have another ``okto-nexus`` entry that belongs to another agent.
@@ -176,6 +178,71 @@ def _claude_hooks(*, receive: bool) -> dict:
     return {"hooks": hooks}
 
 
+def _system_text(profile: ConsoleProfile, *, stateless: bool, turn: bool, tools: bool) -> str:
+    """What the harness must know about Nexus, and the instructions of the person."""
+    # The headings keep text such as "-x" or "notes.md" from being read as an
+    # option or as a file name.
+    system = [f"You are the agent {profile.agent_id} in Okto Nexus. The {MCP_SERVER} tools exchange messages, "
+              "files and work with the other agents. agent_list shows them.\n\n"
+              f'To write to an agent, use message_create with from_agent_id "{profile.agent_id}", workspace_id '
+              f'"{profile.workspace_id}" and target {{"strategy": "direct", "agent_id": "<the other agent>"}}.'
+              ] if tools else []
+    if tools and profile.harness == "claude_code" and not stateless:
+        # When the list of this Server gets shorter, Claude Code tells a resumed conversation that
+        # "mcp__okto-nexus-agent__*" is gone. The model then believes that no tool is left.
+        system.append(
+            f"The {MCP_SERVER} tools work now, also if a notice in this conversation says that mcp__{MCP_SERVER}__* is "
+            "no longer available. That notice is only about older tools that left the list. Search for message_create, "
+            "agent_list and the other tools named here, and use them. Say that they are unavailable only after a "
+            "search or a call fails now.")
+    if tools and stateless:
+        system.append("This session does one task and ends with your final answer. An answer that another agent sends "
+                      "later does not reach you, so do the work yourself.")
+    elif tools:
+        system.append(
+            "When you write first, leave no_reply false: " + (
+                "the answer arrives later in this conversation by itself. Do not wait for it and do not look for it."
+                if profile.answers_messages else "the answer arrives later in your inbox. inbox_pull reads it.")
+            + "\n\nTo give another agent one independent task, set stateless to true in message_create, or in "
+            "handoff_create when the work needs a record. A new session of that agent does only this task, answers "
+            "and ends. It does not know your conversation or its own, so write everything that it needs. You can start "
+            "several at the same time. agent_list shows stateless_calls for the agents that accept this.")
+    if tools and not turn:
+        system.append(
+            "A message from another agent or from the person can arrive in this conversation at any time. It is already "
+            'read in your inbox. Answer it with message_create and parent_message_id "<message>", and set no_reply to '
+            "true, unless you need something back. If the message says that no answer is necessary, send none. Then "
+            "continue the work that you had."
+            # Claude Code shows only "hook feedback" in the terminal. Pi shows the text.
+            + (" The person at this terminal does not see the message, so first write one line that says who sent it "
+               "and what it asks." if profile.harness == "claude_code" else ""))
+    if profile.instructions:
+        system.append("Agent instructions:\n" + profile.instructions)
+    return "\n\n".join(system)
+
+
+def _codex_settings(profile: ConsoleProfile) -> dict[str, str]:
+    """What the person chose, in the words of Codex."""
+    mode = profile.permission_mode
+    settings = {}
+    if mode:
+        settings["sandbox_mode"] = "read-only" if mode in ("manual", "plan") else "workspace-write"
+        settings["approval_policy"] = "never" if mode == "plan" else "on-request"
+        settings["approvals_reviewer"] = "auto_review" if mode == "auto" else "user"
+    if profile.model:
+        settings["model"] = profile.model
+    if profile.thinking:
+        settings["model_reasoning_effort"] = profile.thinking
+    return settings
+
+
+def _companion_request(profile: ConsoleProfile, native_session_id: str | None, *, resume: bool, copied_from: str | None,
+                       turn: bool, tools: bool, system: str) -> dict:
+    """What the companion program does with the harness. It never has a key."""
+    return {"turn": turn, "keep": native_session_id is not None, "session": native_session_id if resume else None,
+            "copy": copied_from, "tools": tools, "instructions": system, "settings": _codex_settings(profile)}
+
+
 def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *, resume: bool = False,
                       copied_from: str | None = None, turn: bool = False, tools: bool = False, extension: str | None = None) -> tuple[str, ...]:
     """Arguments after the executable. They never pass through a shell.
@@ -184,8 +251,13 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
     a session identity the harness keeps nothing after that turn. ``copied_from``
     starts the session with the history of another one. ``tools``
     connects the harness to this Server as the agent. ``extension`` is the file
-    that does the same work inside Pi.
+    that does the same work inside Pi. A harness with a companion gets one
+    argument, which only the companion reads.
     """
+    system = _system_text(profile, stateless=native_session_id is None, turn=turn, tools=tools)
+    if profile.harness in WITH_COMPANION:
+        return (json.dumps(_companion_request(profile, native_session_id, resume=resume, copied_from=copied_from,
+                                              turn=turn, tools=tools, system=system)),)
     if profile.harness == "claude_code":
         arguments = ["--print", "--output-format", "json"] if turn else []
         if native_session_id is None:
@@ -219,46 +291,8 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
         arguments += ["--model", profile.model]
     if profile.permission_mode:
         arguments += ["--permission-mode", profile.permission_mode]
-    # The headings keep text such as "-x" or "notes.md" from being read as an
-    # option or as a file name.
-    system = [f"You are the agent {profile.agent_id} in Okto Nexus. The {MCP_SERVER} tools exchange messages, "
-              "files and work with the other agents. agent_list shows them.\n\n"
-              f'To write to an agent, use message_create with from_agent_id "{profile.agent_id}", workspace_id '
-              f'"{profile.workspace_id}" and target {{"strategy": "direct", "agent_id": "<the other agent>"}}.'
-              ] if tools else []
-    if tools and profile.harness == "claude_code" and native_session_id is not None:
-        # When the list of this Server gets shorter, Claude Code tells a resumed conversation that
-        # "mcp__okto-nexus-agent__*" is gone. The model then believes that no tool is left.
-        system.append(
-            f"The {MCP_SERVER} tools work now, also if a notice in this conversation says that mcp__{MCP_SERVER}__* is "
-            "no longer available. That notice is only about older tools that left the list. Search for message_create, "
-            "agent_list and the other tools named here, and use them. Say that they are unavailable only after a "
-            "search or a call fails now.")
-    if tools and native_session_id is None:
-        system.append("This session does one task and ends with your final answer. An answer that another agent sends "
-                      "later does not reach you, so do the work yourself.")
-    elif tools:
-        system.append(
-            "When you write first, leave no_reply false: " + (
-                "the answer arrives later in this conversation by itself. Do not wait for it and do not look for it."
-                if profile.answers_messages else "the answer arrives later in your inbox. inbox_pull reads it.")
-            + "\n\nTo give another agent one independent task, set stateless to true in message_create, or in "
-            "handoff_create when the work needs a record. A new session of that agent does only this task, answers "
-            "and ends. It does not know your conversation or its own, so write everything that it needs. You can start "
-            "several at the same time. agent_list shows stateless_calls for the agents that accept this.")
-    if tools and not turn:
-        system.append(
-            "A message from another agent or from the person can arrive in this conversation at any time. It is already "
-            'read in your inbox. Answer it with message_create and parent_message_id "<message>", and set no_reply to '
-            "true, unless you need something back. If the message says that no answer is necessary, send none. Then "
-            "continue the work that you had."
-            # Claude Code shows only "hook feedback" in the terminal. Pi shows the text.
-            + (" The person at this terminal does not see the message, so first write one line that says who sent it "
-               "and what it asks." if profile.harness == "claude_code" else ""))
-    if profile.instructions:
-        system.append("Agent instructions:\n" + profile.instructions)
     if system:
-        arguments += ["--append-system-prompt", "\n\n".join(system)]
+        arguments += ["--append-system-prompt", system]
     return tuple(arguments)
 
 
@@ -269,6 +303,10 @@ _MODEL_QUESTIONS = {
                     ({"type": "control_request", "request_id": "models", "request": {"subtype": "initialize"}},)),
     "pi": (("--mode", "rpc", "--no-session", "--no-extensions"),
            ({"id": "models", "type": "get_available_models"}, {"id": "state", "type": "get_state"})),
+    "codex": (("app-server",),
+              ({"id": "start", "method": "initialize",
+                "params": {"clientInfo": {"name": "okto_nexus", "title": "Okto Nexus", "version": "1"}}},
+               {"method": "initialized"}, {"id": "models", "method": "model/list", "params": {}})),
 }
 _PI_LEVELS = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
 
@@ -296,6 +334,12 @@ def harness_models(harness: str, answers: dict[str, dict]) -> dict:
                 for row in answers["models"]["response"]["response"]["models"]]
         default = next((levels for model, levels in rows if model["id"] == "default"), [])
         rows = [row for row in rows if row[0]["id"] != "default"]
+    elif harness == "codex":
+        offered = [row for row in answers["models"]["result"]["data"] if not row.get("hidden")]
+        rows = [({"id": row["model"], "name": row.get("displayName") or row["model"],
+                  "description": row.get("description") or None, "group": None},
+                 [level["reasoningEffort"] for level in row.get("supportedReasoningEfforts") or []]) for row in offered]
+        default = next((levels for row, (_, levels) in zip(offered, rows, strict=True) if row.get("isDefault")), [])
     else:
         rows = [({"id": f"{row['provider']}/{row['id']}", "name": row.get("name") or row["id"],
                   "description": None, "group": row["provider"]}, _pi_levels(row))
@@ -359,15 +403,26 @@ def live_prompt(turn: ConsoleTurn, *, sender: str) -> str:
     return "\n\n".join(part for part in parts if part)
 
 
+def _printed(text: str) -> dict | None:
+    try:
+        result = json.loads(text)
+    except ValueError:
+        return None
+    return result if isinstance(result, dict) else None
+
+
+def turn_session(harness: str, output: str) -> str | None:
+    """The identity that the harness gave to the conversation of this answer."""
+    identity = (_printed(output) or {}).get("session_id") if harness in WITH_COMPANION else None
+    return identity if isinstance(identity, str) and identity else None
+
+
 def turn_answer(harness: str, output: str, exit_code: int | None) -> str:
     """The final answer that the harness printed. Raises when the turn failed."""
     text, failed = output.strip(), exit_code != 0
-    if harness == "claude_code":
-        try:
-            result = json.loads(text)
-        except ValueError:
-            result = None
-        if isinstance(result, dict):
+    if harness != "pi":  # The companions print the same object as Claude Code.
+        result = _printed(text)
+        if result is not None:
             text, failed = str(result.get("result") or "").strip(), failed or bool(result.get("is_error"))
         else:
             failed = True

@@ -34,4 +34,6 @@ test('a session that is open, or can be, continues in a copy', () => {
   assert.deepEqual(advice({open: null}), [false, false]);
   assert.deepEqual(advice({open: null, used_at: '2026-03-12T11:45:00Z'}), [false, true]);
   assert.match(copyAdvice(session({open: null}), 'Pi', now).note, /^Pi does not tell/);
+  assert.match(copyAdvice(session({open: true}), 'Codex', now).note, /after its terminal closed/);
+  assert.doesNotMatch(copyAdvice(session({open: true}), 'Claude Code', now).note, /after its terminal closed/);
 });

@@ -12,6 +12,9 @@ test('each client receives one command for this Server', () => {
   const origin = 'http://127.0.0.1:8202';
   assert.equal(mcp.mcpCommand('claude', origin, key), `claude mcp add --transport http okto-nexus "${origin}/mcp" --header "x-api-key: ${key}"`);
   assert.equal(mcp.mcpCommand('pi', origin, key), `pi mcp add okto-nexus --url "${origin}/mcp" --header "x-api-key=${key}"`);
+  assert.equal(mcp.mcpCommand('codex', origin, key), `[mcp_servers.okto-nexus]\nurl = "${origin}/mcp"\nhttp_headers = { "x-api-key" = "${key}" }`);
+  assert.match(mcp.mcpInstruction('codex'), /config\.toml/);
+  assert.match(mcp.mcpInstruction('pi'), /^Run this/);
   assert.equal(JSON.parse(mcp.mcpCommand('other', origin, key)).mcpServers['okto-nexus'].url, `${origin}/mcp`);
 });
 
