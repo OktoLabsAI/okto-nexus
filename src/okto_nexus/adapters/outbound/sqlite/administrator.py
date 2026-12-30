@@ -19,15 +19,15 @@ def _action(row) -> AdministratorAction:
 
 class SqliteAdministratorRepository:
     def get(self, uow) -> Administrator | None:
-        row = uow.connection.execute("SELECT harness, model, thinking, conversation FROM administrator").fetchone()
+        row = uow.connection.execute("SELECT harness, model, conversation FROM administrator").fetchone()
         return Administrator(*row) if row is not None else None
 
     def save(self, uow, administrator: Administrator, *, now: str) -> None:
         uow.connection.execute(
-            "INSERT INTO administrator (administrator_id, harness, model, thinking, conversation, updated_at) "
-            "VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT(administrator_id) DO UPDATE SET harness=excluded.harness, "
-            "model=excluded.model, thinking=excluded.thinking, conversation=excluded.conversation, updated_at=excluded.updated_at",
-            (administrator.harness, administrator.model, administrator.thinking, administrator.conversation, now))
+            "INSERT INTO administrator (administrator_id, harness, model, conversation, updated_at) "
+            "VALUES (1, ?, ?, ?, ?) ON CONFLICT(administrator_id) DO UPDATE SET harness=excluded.harness, "
+            "model=excluded.model, conversation=excluded.conversation, updated_at=excluded.updated_at",
+            (administrator.harness, administrator.model, administrator.conversation, now))
 
     # -- the chat --------------------------------------------------------
 

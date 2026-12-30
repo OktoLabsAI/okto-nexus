@@ -21,7 +21,6 @@ class ChoiceBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     harness: str = Field(min_length=1, max_length=40)
     model: str | None = Field(default=None, max_length=128)
-    thinking: str | None = Field(default=None, max_length=32)
 
 
 class RequestBody(BaseModel):
@@ -53,9 +52,10 @@ def build_router() -> APIRouter:
             if not await _allowed(request):
                 return _ok({"allowed": False, "harnesses": [], "administrator": None, "working": False, "messages": []})
             console = request.app.state.agent_console
-            console.look_up_versions()
-            harnesses = await anyio.to_thread.run_sync(console.harnesses)
             found = await anyio.to_thread.run_sync(request.app.state.administrator.describe)
+            if not found["working"]:  # The page asks often while it works.
+                console.look_up_versions()
+            harnesses = await anyio.to_thread.run_sync(console.harnesses)
         except OktoNexusError as error:
             return _map_error(error)
         return _ok(found | {"allowed": True, "harnesses": [

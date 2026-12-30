@@ -37,6 +37,7 @@ the derived `shared.md` view live outside that database.
 - [Install](#install)
 - [Start the hub](#start-the-hub)
 - [Create an agent](#create-an-agent)
+- [Let the Administrator set up Nexus](#let-the-administrator-set-up-nexus)
 - [Use the harnesses of another computer](#use-the-harnesses-of-another-computer)
 - [Connect an MCP client](#connect-an-mcp-client)
 - [Agent pre-flight](#agent-pre-flight)
@@ -305,6 +306,41 @@ that version connects once on this machine.
 machine. To allow another machine, set `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED=true`,
 use HTTPS and sign in as an operator.
 
+## Let the Administrator set up Nexus
+
+Open **Administrator**, choose a harness (Claude Code, Codex or Pi) and a model, and
+write what you want. For example: "Create an agent that reviews code in my shop
+project" or "No agent may write to all the others at once".
+
+It can create and change agents, permissions, tags, capabilities, policies,
+guardrails, communication styles, settings and computers. Each change appears in the
+chat. A change that deletes something, gives more freedom or changes the settings waits
+for **Allow** or **Refuse**. Nexus writes the text of that question, not the model, and
+does exactly what it says.
+
+Details that can matter:
+
+- the Administrator is not an agent. It is not in any list, and it cannot send or
+  receive messages or work;
+- its tools are at `/administration/mcp`, which accepts only a key that Nexus creates
+  for one request and removes after it. Agent keys, the operator key and the access of
+  this machine do not open it;
+- its harness starts without a terminal, files, your instructions, skills or other MCP
+  servers. Antigravity cannot start this way, so it is not in the list. With Codex, the
+  `AGENTS.md` of your Codex folder still applies;
+- it cannot read conversations, see or create keys, answer approvals, connect a new
+  computer or erase the database. You do this in the dashboard;
+- its chat opens only where terminals open. Everything that it did is in the chat and in
+  the operator audit;
+- it uses your account of the harness. Each request, and each answer to its questions,
+  is one run.
+
+An ordinary agent can get one single tool, to create other agents: select **Create other
+agents** in its form. A new agent works in the same folder of the same computer and gets
+the permissions, policies, tags, capabilities and groups of its creator. It cannot
+create agents, and it cannot ask you less often than its creator. One agent can have up
+to 10.
+
 ## Use the harnesses of another computer
 
 An agent can work on another computer that you use, with macOS or Linux. You see
@@ -506,6 +542,7 @@ Important boundaries:
 | SPA shell/assets, `/healthz`, info, license | Public | Public |
 | Dashboard REST data/control plane | Keyless operator trust | Human operator session |
 | MCP `/mcp` | Active `nxs_` key required | Active `nxs_` key required |
+| MCP `/administration/mcp` | Key of the present request of the Administrator | Refused |
 | EPT monitor endpoints | Scoped `nxsept_` accepted | Scoped `nxsept_` accepted |
 
 MCP-over-HTTP connections always represent an agent. The dashboard/REST loopback trust path represents

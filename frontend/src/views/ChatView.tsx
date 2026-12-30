@@ -13,6 +13,7 @@ import {NativeQuestions} from '../components/NativeQuestions';
 import {agentColor} from '../graph/agentColor';
 import {mcpActivity} from '../mcpConnection';
 import {wordsWithFiles} from '../messageFiles';
+import {useFollowEnd} from '../hooks/useFollowEnd';
 
 const PAGE = 30;
 /** Not an agent: the person writes to several agents at once. */
@@ -97,24 +98,7 @@ function useMessages(agentId: string, liveTick: number, onError: (message: strin
 function Log({messages, more, empty, children, contact, who, onFiles, onChanged}: {
   messages: MessageRow[] | null; more: (() => void) | null; empty: string; children?: ReactNode; contact: Contact | null; who: Who; onFiles: (artifactId: string) => void; onChanged: () => void;
 }) {
-  const box = useRef<HTMLDivElement>(null), content = useRef<HTMLDivElement>(null);
-  const reading = useRef({atEnd: true, top: 0});
-  const last = messages?.[messages.length - 1]?.message_id;
-  const toEnd = () => {if (box.current) box.current.scrollTop = box.current.scrollHeight;};
-  useEffect(() => {reading.current.atEnd = true; toEnd();}, [last]);
-  // The end also moves without a new message: "is working…", a picture, a larger field to write in.
-  useEffect(() => {
-    const observer = new ResizeObserver(() => {if (reading.current.atEnd) toEnd();});
-    observer.observe(box.current!); observer.observe(content.current!);
-    return () => observer.disconnect();
-  }, []);
-  const scrolled = () => {
-    const {scrollTop, scrollHeight, clientHeight} = box.current!;
-    // Only the person moves up. When the end moves away, the list follows it.
-    if (scrollHeight - scrollTop - clientHeight < 40) reading.current.atEnd = true;
-    else if (scrollTop < reading.current.top) reading.current.atEnd = false;
-    reading.current.top = scrollTop;
-  };
+  const {box, content, scrolled} = useFollowEnd(messages?.[messages.length - 1]?.message_id);
   return <div ref={box} onScroll={scrolled} className="min-h-0 flex-1 overflow-y-auto px-4 py-4" role="log" aria-label="Messages"><div ref={content} className="space-y-3">
     {more && <p className="text-center"><button className="btn btn-secondary" onClick={more}>Show earlier messages</button></p>}
     {messages?.length === 0 && <p className="pt-10 text-center text-sm text-surface-500">{empty}</p>}
@@ -310,7 +294,7 @@ function Allow({agent, allowed, onChanged}: {agent: ConsoleAgent; allowed: boole
   const allow = () => {
     setBusy(true); setError(null);
     agentConsoleApi.save(agent.agent_id, {harness: agent.harness, project_root: agent.project, model: agent.model, instructions: agent.instructions,
-      permission_mode: agent.permission_mode, thinking: agent.thinking, nexus_tools: agent.nexus_tools, accepts_calls: agent.accepts_calls, machine_id: agent.machine?.id ?? null, answers_messages: true})
+      permission_mode: agent.permission_mode, thinking: agent.thinking, nexus_tools: agent.nexus_tools, accepts_calls: agent.accepts_calls, creates_agents: agent.creates_agents, machine_id: agent.machine?.id ?? null, answers_messages: true})
       .then(onChanged).catch(reason => setError((reason as Error).message)).finally(() => setBusy(false));
   };
   return <><button type="button" className="underline" disabled={busy || !allowed} onClick={allow}

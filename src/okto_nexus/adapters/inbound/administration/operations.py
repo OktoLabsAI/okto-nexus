@@ -101,9 +101,21 @@ def _shown(value: Any) -> str:
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
 
 
+#: The words of the agent form.
+_WORDS = {"project_root": "Folder", "permission_mode": "Permissions", "answers_messages": "Receive messages at once",
+          "accepts_calls": "Accept tasks in a separate session", "creates_agents": "Create other agents"}
+_MODES = {None: "Harness default", "manual": "Ask before each change", "acceptEdits": "Edit files without asking",
+          "plan": "Plan only, no changes", "auto": "Decide automatically"}
+
+
+def _word(name: str) -> str:
+    return _WORDS.get(name) or name.replace("_", " ").capitalize()
+
+
 def _facts(**values: Any) -> tuple[tuple[str, str], ...]:
     """Lines for the person. ``None`` leaves a line out."""
-    return tuple((name.replace("_", " ").capitalize(), _shown(value)) for name, value in values.items() if value is not None)
+    return tuple((_word(name), _MODES[value] if name == "permission_mode" and value in _MODES else _shown(value))
+                 for name, value in values.items() if value is not None)
 
 
 def _reasons(*reasons: str | None) -> str | None:
@@ -287,9 +299,13 @@ async def agent_update(nexus, given):
     body = after | {"machine_id": machine_id} | {name: sent[name] for name in _LOOK if name in sent}
     changed = {name: value for name, value in (after | {name: sent[name] for name in _LOOK if name in sent}).items()
                if name in _LOOK or value != before[name]}
-    lines = tuple((name, f"{_shown(before[key])} → {_shown(value)}" if key in ("model", "thinking", "permission_mode", "harness",
-                                                                              "project_root") else _shown(value))
-                  for key, value in changed.items() for name in (key.replace("_", " ").capitalize(),))
+    def line(key, value):
+        if key == "permission_mode":
+            return f"{_MODES[before[key]]} → {_MODES[value]}"
+        default = "default" if key in ("model", "thinking") else "nothing"
+        return f"{before[key] or default} → {value or default}" if key in ("model", "thinking", "harness", "project_root") else _shown(value)
+
+    lines = tuple((_word(key), line(key, value)) for key, value in changed.items())
     return Plan(f"Change the agent “{_called(found)}”", (("PUT", f"/consoles/{path}/profile", body),), lines,
                 _reasons(_freedom(after, before),
                          "The agent can then work in another folder." if moves or after["project_root"] != before["project_root"] else None))
@@ -711,8 +727,11 @@ async def settings_set(nexus, given):
     before = {item["key"]: item["value"] for item in (await nexus("GET", "/settings"))["items"] if item["editable"]}
     if unknown := sorted(set(given["values"]) - set(before)):
         raise _wrong(f"These settings do not exist: {', '.join(unknown)}.")
-    return Plan("Change the settings of Nexus", (("PATCH", "/settings", given["values"]),),
-                tuple((key, f"{_shown(before[key])} → {_shown(value)}") for key, value in given["values"].items()), EVERYBODY)
+    changed = {key: value for key, value in given["values"].items() if value != before[key]}
+    if not changed:
+        raise _wrong("Nexus already has these values.")
+    return Plan("Change the settings of Nexus", (("PATCH", "/settings", changed),),
+                tuple((key, f"{_shown(before[key])} → {_shown(value)}") for key, value in changed.items()), EVERYBODY)
 
 
 @_operation("List the other computers that are connected to Nexus.", reads=True)

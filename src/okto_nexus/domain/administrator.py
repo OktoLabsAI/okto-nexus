@@ -27,7 +27,6 @@ CAREFUL_MODES = frozenset({None, "manual", "plan"})
 class Administrator:
     harness: str
     model: str | None = None
-    thinking: str | None = None
     conversation: int = 1
 
 

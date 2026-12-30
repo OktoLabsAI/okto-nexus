@@ -1,10 +1,9 @@
 -- The Administrator of Nexus is not one of the agents. The person chooses only its
--- harness, its model and how much it thinks.
+-- harness and its model.
 CREATE TABLE administrator (
     administrator_id INTEGER PRIMARY KEY CHECK (administrator_id = 1),
     harness TEXT NOT NULL,
     model TEXT,
-    thinking TEXT,
     -- The chat that is open now. The earlier ones stay as a record.
     conversation INTEGER NOT NULL DEFAULT 1,
     updated_at TEXT NOT NULL

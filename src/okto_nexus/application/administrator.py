@@ -23,7 +23,6 @@ from nexus_connector_core.console.harness import (
     Launch,
     validate_harness,
     validate_model,
-    validate_thinking,
 )
 
 from ..domain.administrator import (
@@ -98,7 +97,7 @@ class AdministratorService:
             by_message.setdefault(action.message_id, []).append(self._shown(action))
         return {
             "administrator": {"harness": chosen.harness, "harness_label": HARNESS_LABELS.get(chosen.harness, chosen.harness),
-                              "model": chosen.model, "thinking": chosen.thinking},
+                              "model": chosen.model},
             "working": any(message.state == "working" for message in messages),
             "messages": [{"id": message.message_id, "author": message.author, "state": message.state, "text": message.body,
                           "created_at": message.created_at, "actions": by_message.get(message.message_id, [])}
@@ -111,10 +110,10 @@ class AdministratorService:
                 # The result of a change that worked is for the model.
                 "problem": action.result if action.state == "failed" else None}
 
-    async def choose(self, *, harness, model=None, thinking=None) -> None:
+    async def choose(self, *, harness, model=None) -> None:
         with console_errors():
             harness = validate_harness(harness)
-            chosen = Administrator(harness, validate_model(model), validate_thinking(thinking))
+            chosen = Administrator(harness, validate_model(model))
         if harness not in ONLY_NEXUS:
             raise OktoNexusError(ErrorCode.VALIDATION_ERROR, f"{HARNESS_LABELS[harness]} cannot work with the Nexus tools "
                                  "alone, so it cannot be the Administrator.", {"supported": sorted(ONLY_NEXUS)})
@@ -172,7 +171,7 @@ class AdministratorService:
         try:
             with console_errors():
                 launch = Launch(agent_id=ADMINISTRATOR_ID, harness=chosen.harness, folder=self._folder, session=None, turn=True,
-                                tools=True, model=chosen.model, thinking=chosen.thinking, system=SYSTEM, only_nexus=True)
+                                tools=True, model=chosen.model, system=SYSTEM, only_nexus=True)
                 result = await self._machine.run_turn(launch, prompt)
             if "answer" in result:
                 state, body = "done", result["answer"]

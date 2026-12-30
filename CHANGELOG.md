@@ -4,6 +4,21 @@ All notable changes to Okto Nexus are documented in this file.
 
 ## Unreleased
 
+### 0.6.0
+
+Migration 199 adds the Administrator. Core is 0.0.19.
+
+- Say what you want in **Administrator**, and it sets up Nexus: agents, permissions, tags,
+  capabilities, policies, guardrails, communication styles, settings and computers. You
+  choose only its harness (Claude Code, Codex or Pi) and its model.
+- It shows each change. It asks you before it deletes something, gives more freedom or
+  changes the settings, and Nexus then does exactly what it showed.
+- Its tools have their own address, which accepts only the key of its present request. No
+  agent can see or call them. It has no terminal and no files, and it does not exchange
+  messages with agents.
+- Let an agent create other agents with **Create other agents** in its form. The option is
+  off. The new agents work in the same folder with the same access, up to 10 for each agent.
+
 ### 0.5.0
 
 Migration 198 adds the computers that you connect. Core is 0.0.18 and Connector is 0.0.17.

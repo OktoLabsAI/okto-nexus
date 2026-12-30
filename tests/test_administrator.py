@@ -282,6 +282,7 @@ def test_guardrails_tags_styles_and_settings(world):
                      ("settings_set", {"values": {"nothing": 1}}))
     assert [item["state"] for item in more["actions"]] == ["waiting"] * 4
     assert "do not exist" in world.harness.results[-1]["error"]["message"]
+    assert {"name": "max_relay_depth", "value": "4 → 3"} in more["actions"][1]["details"]
     world.decide(more["actions"])
     assert {item["key"]: item["value"] for item in world.go("GET", "/settings")["items"]}["max_relay_depth"] == 3
     assert world.go("GET", "/agents/shop")["tags"] == {"team": ["core"]}

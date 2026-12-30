@@ -87,7 +87,8 @@ export function ConsolesView({projects, open, onOpened, onMessage}: {
           <AgentAvatar agent={identity} size={48} working={isWorking(agent)} className={`mr-1.5 ${agent.active ? '' : 'opacity-50 grayscale'}`}/>
           <div className="mr-auto min-w-0 self-center"><h2 className="truncate font-semibold">{agent.name}</h2>
             <p className="flex min-w-0" title={agent.project}><HarnessTag identity={identity} always><span className="truncate">· {folderName(agent.project)}</span></HarnessTag></p>
-            {agent.machine?.name && <p className="flex items-center gap-1 text-xs text-surface-500"><Laptop size={13} className="shrink-0" aria-hidden="true"/><span className="truncate">{agent.machine.name}</span></p>}</div>
+            {agent.machine?.name && <p className="flex items-center gap-1 text-xs text-surface-500"><Laptop size={13} className="shrink-0" aria-hidden="true"/><span className="truncate">{agent.machine.name}</span></p>}
+            {agent.created_by && <p className="truncate text-xs text-surface-500">Created by {items.find(item => item.agent_id === agent.created_by)?.name ?? agent.created_by}</p>}</div>
           {data?.allowed && <><button className="rounded-lg p-1.5 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-700" aria-label={`Edit ${agent.name}`} title="Edit"
             onClick={() => setPanel({kind: 'form', agent})}><Pencil size={15}/></button>
           <button className="rounded-lg p-1.5 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-700" aria-label={`Delete ${agent.name}`} title="Delete"

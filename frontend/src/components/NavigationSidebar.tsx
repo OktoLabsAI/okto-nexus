@@ -1,7 +1,7 @@
-import {Files, House, MessagesSquare, SlidersHorizontal, SquareTerminal} from 'lucide-react';
+import {Files, House, MessagesSquare, SlidersHorizontal, SquareTerminal, UserCog} from 'lucide-react';
 import {PRIMARY_NAVIGATION, SECONDARY_NAVIGATION, getNavigationSectionId, isNavigationVisible, type ViewId} from '../navigationRegistry';
 
-const icons = {Home: House, Consoles: SquareTerminal, Chat: MessagesSquare, Artifacts: Files, Advanced: SlidersHorizontal};
+const icons = {Home: House, Consoles: SquareTerminal, Chat: MessagesSquare, Artifacts: Files, Administrator: UserCog, Advanced: SlidersHorizontal};
 export function NavigationSidebar({view, onNavigate, unread, team = false}: {
   view: ViewId; onNavigate: (id: ViewId) => void; unread: number; team?: boolean;
 }) {
