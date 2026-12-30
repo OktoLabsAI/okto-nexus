@@ -97,16 +97,30 @@ function useMessages(agentId: string, liveTick: number, onError: (message: strin
 function Log({messages, more, empty, children, contact, who, onFiles, onChanged}: {
   messages: MessageRow[] | null; more: (() => void) | null; empty: string; children?: ReactNode; contact: Contact | null; who: Who; onFiles: (artifactId: string) => void; onChanged: () => void;
 }) {
-  const end = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null), content = useRef<HTMLDivElement>(null);
+  const reading = useRef({atEnd: true, top: 0});
   const last = messages?.[messages.length - 1]?.message_id;
-  useEffect(() => {end.current?.scrollIntoView({block: 'end'});}, [last]);
-  return <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4" role="log" aria-label="Messages">
+  const toEnd = () => {if (box.current) box.current.scrollTop = box.current.scrollHeight;};
+  useEffect(() => {reading.current.atEnd = true; toEnd();}, [last]);
+  // The end also moves without a new message: "is working…", a picture, a larger field to write in.
+  useEffect(() => {
+    const observer = new ResizeObserver(() => {if (reading.current.atEnd) toEnd();});
+    observer.observe(box.current!); observer.observe(content.current!);
+    return () => observer.disconnect();
+  }, []);
+  const scrolled = () => {
+    const {scrollTop, scrollHeight, clientHeight} = box.current!;
+    // Only the person moves up. When the end moves away, the list follows it.
+    if (scrollHeight - scrollTop - clientHeight < 40) reading.current.atEnd = true;
+    else if (scrollTop < reading.current.top) reading.current.atEnd = false;
+    reading.current.top = scrollTop;
+  };
+  return <div ref={box} onScroll={scrolled} className="min-h-0 flex-1 overflow-y-auto px-4 py-4" role="log" aria-label="Messages"><div ref={content} className="space-y-3">
     {more && <p className="text-center"><button className="btn btn-secondary" onClick={more}>Show earlier messages</button></p>}
     {messages?.length === 0 && <p className="pt-10 text-center text-sm text-surface-500">{empty}</p>}
     {messages?.map((message, index) => <Message key={message.message_id} message={message} contact={contact} who={who} follows={continues(messages[index - 1], message)} onFiles={onFiles} onChanged={onChanged}/>)}
     {children}
-    <div ref={end}/>
-  </div>;
+  </div></div>;
 }
 
 function Composer({label, placeholder, busy, ready, attachments, onSend, children}: {
