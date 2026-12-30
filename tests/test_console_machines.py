@@ -11,6 +11,7 @@ import pytest
 from console_computer import Computer
 from test_agent_console import ORIGIN, read_until
 from test_agent_console_answers import World, item, world  # noqa: F401
+from test_agent_console_calls import hand, handoff
 from test_message_files import ask, path_in, upload
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="A console needs a POSIX terminal.")
@@ -186,6 +187,23 @@ def test_an_answer_runs_once_across_a_lost_connection(lan, monkeypatch):
         computer.back()
         lan.wait(lambda: len(lan.answers("asker")) == 2)
         assert [text for text, _ in lan.answers("asker")] == ["Answer 1 to: First", "Answer 2 to: Second, take a moment"]
+
+
+def test_a_separate_session_runs_there_and_survives_a_lost_connection(lan):
+    with lan.client() as client:
+        computer, machine_id = joined(lan, client)
+        agent = remote_agent(lan, client, machine_id, answers_messages=False, accepts_calls=True)
+        client.post("/api/v1/agents", json={"agent_id": "asker"})
+        asked = lan.send("asker", agent, "Is this safe?", stateless=True)
+        lan.wait(lambda: lan.answers("asker") == [("Answer 0 to: Is this safe?", asked)])
+        work = hand(lan, "asker", agent, "Check the cart, take a moment.")
+        lan.wait(lambda: item(client, agent)["calls"] == 1)
+        computer.cut()
+        time.sleep(1.5)
+        computer.back()
+        lan.wait(lambda: handoff(lan, work)["status"] == "COMPLETED")
+        assert handoff(lan, work)["result"] == "Answer 0 to: Check the cart, take a moment."
+        assert item(client, agent)["conversations"] == []
 
 
 def test_a_new_nexus_finds_the_terminal_and_the_answer(lan):
