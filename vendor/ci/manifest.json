@@ -2,11 +2,11 @@
   "artifacts": [
     {
       "path": "vendor/wheels/okto_nexus_connector_core-0.0.18-py3-none-any.whl",
-      "sha256": "a357d3c885956e71c679c775a1d5f65cc54f30c196832d94b17a21e201861f9c"
+      "sha256": "2edf5340ceb674197f725b38bfef87b5998f18f21464c372f9ce9e64fe529115"
     },
     {
       "path": "vendor/ci/okto_nexus_connector-0.0.17-py3-none-any.whl",
-      "sha256": "58eabe7b5e5e5c824081844b4f8bdb7521a39323f6e399d59c11b0919741f9f4"
+      "sha256": "5af359e779fd9228bfb70b40f566712c9a338074dfadf2070fea713342816973"
     }
   ]
 }

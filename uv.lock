@@ -1119,6 +1119,7 @@ dependencies = [
     { name = "jsonschema" },
     { name = "mcp" },
     { name = "rfc8785" },
+    { name = "websockets" },
 ]
 wheels = [
     { path = "okto_nexus_connector_core-0.0.18-py3-none-any.whl" },
