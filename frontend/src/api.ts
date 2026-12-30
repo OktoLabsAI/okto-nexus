@@ -523,19 +523,6 @@ export interface CommPresetVersion {
   published_at: string;
 }
 
-// A named preset HEADER. `latest_version` is 0 until a version is published.
-// create/get/patch also return the full `versions` history (ascending); the
-// list endpoint returns headers only.
-export interface CommPresetRecord {
-  preset_id: string;
-  name: string;
-  description: string | null;
-  created_at: string;
-  updated_at: string | null;
-  latest_version: number;
-  versions?: CommPresetVersion[];
-}
-
 // A SINGLE-SOURCE global reference on an agent (inline content XOR this — never
 // both, the deliberate divergence from policy's AND composition). `mode` picks
 // the applied version: "latest" follows the highest, "pinned" freezes on
@@ -561,13 +548,6 @@ export interface AgentCommunication {
   inline: CommContent | null;
   global: CommGlobalRef | null;
   communication: CommResolvedBlock | null;
-}
-
-// The 409 COMM_PRESET_IN_USE details payload: the agents that still bind the
-// preset (delete is refused until they detach, so no pin is orphaned).
-export interface CommPresetInUseDetails {
-  preset_id: string;
-  agents: string[];
 }
 
 // HITL approvals (spec 2948b2a2): operator-only queue behind the Approvals
@@ -727,10 +707,6 @@ export type MetaHarnessSession = import('./runtimeApi').RuntimeSession & {
   open_error?: string | null;
   contained_at?: string | null;
 }
-export interface MetaHarnessSessions {
-  items: MetaHarnessSession[]; total: number; active_count: number; page: number; has_more: boolean;
-}
-
 // Why a runtime did not finish a delivery, in words for the operator.
 export interface FailureReason { code: string; reason: string; repair: string }
 export interface RuntimeFailure extends FailureReason {
@@ -749,6 +725,8 @@ export interface MessageRow {
   target?: RoutingTarget | null;
   preview: string;
   body?: string; // full body, present only with include_body=true
+  // The work that a handoff notice is about, and its present state.
+  handoff?: {handoff_id: string; status: string; text: string};
   artifacts?: string[];
   // Trajectory correlation (R-I1): non-null only when the feature stamped one.
   trace_id?: string | null;
@@ -1264,12 +1242,6 @@ export const api = {
       action: 'dismiss', operation_id: failure.operation_id, expected_state: failure.state,
       expected_attempt_id: failure.attempt_id, expected_owner_epoch: failure.owner_epoch,
       idempotency_key: `dismiss_${failure.operation_id}`, reason})}),
-  metaHarnessSessions: (workspace: string, agent: string, page: number, signal?: AbortSignal) => {
-    const params = new URLSearchParams({page: String(page)});
-    if (workspace && workspace !== 'all') params.set('workspace', workspace);
-    if (agent) params.set('agent', agent);
-    return call<MetaHarnessSessions>(`/api/v1/meta-harness/runtime-sessions?${params}`, {signal});
-  },
   operatorStatus: () => call<OperatorStatus>("/api/v1/operator-auth/status"),
   operatorLogin: (username: string, password: string) => call("/api/v1/operator-auth/login", {
     method: "POST", body: JSON.stringify({username, password}),
@@ -1762,53 +1734,6 @@ export const api = {
       next_cursor: number;
       s6_behavior: string;
     }>(`/api/v1/guardrails/denials?${new URLSearchParams(params)}`),
-  // Communication presets (spec 6f961722, migration 023): operator CRUD over
-  // preset headers + append-only version publishing + the SINGLE-SOURCE per-
-  // agent binding. Pure STAGING — nothing surfaces until an agent binds a preset
-  // (its whoami then carries the resolved style). Operator-only; NOT MCP tools
-  // (stdio/http parity intact). The envelope is unwrapped by call<T>;
-  // POST/GET/PATCH bring the version history, list() returns headers only.
-  commPresets: () =>
-    call<{ items: CommPresetRecord[] }>("/api/v1/comm-presets"),
-  commPreset: (presetId: string) =>
-    call<CommPresetRecord>(
-      `/api/v1/comm-presets/${encodeURIComponent(presetId)}`,
-    ),
-  // Unknown fields -> 422 VALIDATION_ERROR; a duplicate name -> 422.
-  createCommPreset: (body: { name: string; description?: string }) =>
-    call<CommPresetRecord>("/api/v1/comm-presets", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  updateCommPreset: (
-    presetId: string,
-    body: { name?: string; description?: string },
-  ) =>
-    call<CommPresetRecord>(
-      `/api/v1/comm-presets/${encodeURIComponent(presetId)}`,
-      { method: "PATCH", body: JSON.stringify(body) },
-    ),
-  // 409 COMM_PRESET_IN_USE (details: {preset_id, agents}) while any agent binds it.
-  deleteCommPreset: (presetId: string) =>
-    call<{ deleted: boolean; preset_id: string }>(
-      `/api/v1/comm-presets/${encodeURIComponent(presetId)}`,
-      { method: "DELETE" },
-    ),
-  // Publish the next immutable version (MAX+1, append-only). An empty body {} is
-  // valid (a version with no directing content). `content` is the closed
-  // dimension dict ({tone, format, ...}); empty/whitespace dimensions are dropped.
-  publishCommPresetVersion: (
-    presetId: string,
-    body: { content?: CommContent },
-  ) =>
-    call<CommPresetVersion>(
-      `/api/v1/comm-presets/${encodeURIComponent(presetId)}/versions`,
-      { method: "POST", body: JSON.stringify(body) },
-    ),
-  commPresetVersions: (presetId: string) =>
-    call<{ items: CommPresetVersion[] }>(
-      `/api/v1/comm-presets/${encodeURIComponent(presetId)}/versions`,
-    ),
   // Read an agent's CURRENT single binding, reshaped into the same
   // {inline, global} shape the PUT accepts (round-trip-stable) plus the resolved
   // block so the editor pre-populates and previews. Operator-only; unknown
@@ -1862,23 +1787,6 @@ export const api = {
         ),
       },
     ),
-  // Direct message sent AS the reserved "operator" identity. Empty subject
-  // is omitted so the server default ("Operator steering") applies.
-  steerMessage: (
-    workspace: string,
-    toAgentId: string,
-    subject: string,
-    body: string,
-  ) =>
-    call<SteeringResult>("/api/v1/steering/messages", {
-      method: "POST",
-      body: JSON.stringify({
-        workspace,
-        to_agent_id: toAgentId,
-        subject: subject || undefined,
-        body,
-      }),
-    }),
   metaHarnessSend: (body: {
     workspace: string;
     kind: MetaHarnessKind;
@@ -1892,6 +1800,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  messageAgents: (agentIds: string[], text: string) =>
+    call<{message_ids: string[]; approval_required: boolean}>("/api/v1/messages/group", {
+      method: "POST", body: JSON.stringify({agent_ids: agentIds, text})}),
   regenerateKey: (agentId: string) =>
     call<{ agent_id: string; api_key: string; rotated_at: string }>(
       `/api/v1/agents/${encodeURIComponent(agentId)}/regenerate-key`,

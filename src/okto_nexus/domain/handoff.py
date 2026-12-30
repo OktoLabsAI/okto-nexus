@@ -51,6 +51,7 @@ live here too; id EXISTENCE (same workspace) is the application layer's gate.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from typing import Any
 
@@ -113,6 +114,7 @@ __all__ = [
     "is_eligible_verifier",
     "static_verifier_for",
     "is_degenerate_self_claim",
+    "work_text",
 ]
 
 
@@ -576,3 +578,21 @@ def dependencies_satisfied(statuses: Iterable[str]) -> bool:
     nothing is ever materialised on the dependent's row.
     """
     return all(status in DEPENDENCY_SATISFYING_STATUSES for status in statuses)
+
+
+#: Fields of a structured payload that people and agents use for the work itself.
+_WORK_FIELDS = ("title", "subject", "body", "task", "description", "instructions", "text")
+
+
+def work_text(payload: str | None, limit: int) -> str:
+    """The work of a handoff in words, for a person who reads it on a page."""
+    text = (payload or "").strip()
+    if text.startswith("{"):
+        try:
+            fields = json.loads(text)
+        except ValueError:
+            fields = None
+        if isinstance(fields, dict):
+            values = [value.strip() for name in _WORK_FIELDS if isinstance(value := fields.get(name), str)]
+            text = "\n\n".join(dict.fromkeys(filter(None, values))) or text
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "\u2026"

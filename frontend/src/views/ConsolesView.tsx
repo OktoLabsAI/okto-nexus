@@ -5,6 +5,7 @@ import {api, type AgentRow} from '../api';
 import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
 import {agentActivity, folderName} from '../agentConsolePresentation';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from '../components/AgentActionModal';
+import {AgentAccess} from '../components/AgentAccess';
 import {AgentAvatar, HarnessTag} from '../components/AgentAvatar';
 import {AgentConsole} from '../components/AgentConsole';
 import {AgentDefinitionForm} from '../components/AgentDefinitionForm';
@@ -12,7 +13,7 @@ import {AgentIdentityForm} from '../components/AgentIdentityForm';
 import {ConnectHarness} from '../components/ConnectHarness';
 import {mcpActivity} from '../mcpConnection';
 
-type Panel = {kind: 'connect'} | {kind: 'form'; agent: ConsoleAgent | null} | {kind: 'identity'; agent: AgentRow} | {kind: 'console' | 'remove'; agentId: string} | null;
+type Panel = {kind: 'connect'} | {kind: 'form'; agent: ConsoleAgent | null} | {kind: 'identity'; agent: AgentRow} | {kind: 'console' | 'remove' | 'access'; agentId: string} | null;
 
 /** Agents that work in this machine's harnesses and keep their conversations there. */
 export function ConsolesView({projects, open, onOpened, onMessage}: {
@@ -94,9 +95,10 @@ export function ConsolesView({projects, open, onOpened, onMessage}: {
           <button className="btn btn-secondary" onClick={() => onMessage(agent.agent_id)}><MessageSquare size={15}/>Message</button></li>;})}</ul></section>}
     {panel?.kind === 'connect' && <ConnectHarness others={everyone} onClose={() => {setPanel(null); void load();}} onChanged={load}/>}
     {panel?.kind === 'form' && data && <AgentDefinitionForm agent={panel.agent} others={everyone} harnesses={data.harnesses}
-      projects={[...new Set([...items.map(item => item.project), ...projects])]} onClose={() => setPanel(null)}
+      projects={[...new Set([...items.map(item => item.project), ...projects])]} onClose={() => setPanel(null)} onAccess={agentId => setPanel({kind: 'access', agentId})}
       onSaved={agentId => {const created = !panel.agent; void load().then(() => setPanel(created ? {kind: 'console', agentId} : null));}}/>}
-    {panel?.kind === 'identity' && <AgentIdentityForm agent={panel.agent} onClose={() => setPanel(null)} onSaved={() => {setPanel(null); void load();}}/>}
+    {panel?.kind === 'identity' && <AgentIdentityForm agent={panel.agent} onClose={() => setPanel(null)} onAccess={() => setPanel({kind: 'access', agentId: panel.agent.agent_id})} onSaved={() => {setPanel(null); void load();}}/>}
+    {panel?.kind === 'access' && <AgentAccess agentId={panel.agentId} persistent={!!active} onClose={() => setPanel(null)} onChanged={() => void load()}/>}
     {panel?.kind === 'console' && active && <AgentConsole agent={active} onClose={() => setPanel(null)} onChanged={() => void load()}/>}
     {panel?.kind === 'remove' && active && <RemoveAgent agent={active} onClose={() => setPanel(null)} onRemoved={() => {setPanel(null); void load();}}/>}
   </div>;

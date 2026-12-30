@@ -18,7 +18,7 @@ pytestmark = pytest.mark.skipif(os.environ.get("OKTO_NEXUS_UI_CAMPAIGN") != "1",
 
 
 def open_view(page):
-    open_advanced(page, "Runtime administration")
+    open_advanced(page, "Remote machines and Codex", "Diagnostics")
 
 
 @pytest.mark.parametrize("version,disabled,expected", [("99.0.0", (), "Unavailable"), ("0.156.1", ("managed_work",), "Available")])

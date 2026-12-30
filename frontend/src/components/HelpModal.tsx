@@ -12,7 +12,6 @@ import {
   FolderOpen,
   KanbanSquare,
   KeyRound,
-  MessageSquare,
   MessagesSquare,
   Rocket,
   Settings,
@@ -74,8 +73,13 @@ const SECTIONS: Section[] = [
           agents, and their answers, do the same when <b>Receive messages at
           once</b> is on for the agent that receives them. The history of each
           agent also shows these messages, with the face, the color and the
-          harness of the sender. Select <b>Ask outside its
-          conversation</b> for an answer that does not change it.
+          harness of the sender.
+        </P>
+        <P>
+          Select <b>Ask outside its conversation</b> for an answer that does not
+          change it: a new session does only that, answers and ends. Select{" "}
+          <b>Follow as work</b> to see the state and the result of a task.{" "}
+          <b>All agents</b> sends one message to the agents that you choose.
         </P>
         <H>3. Connect a harness that already runs</H>
         <P>
@@ -90,53 +94,50 @@ const SECTIONS: Section[] = [
         </P>
         <H>More detail</H>
         <P>
-          <b>Advanced</b> has the graph, the handoffs, the workspace statistics,
-          the history and the administration. The other topics of this help
-          explain them.
+          <b>Advanced</b> has the graph, the handoffs, the history, the rules,
+          other machines and the settings. The other topics of this help explain
+          them.
         </P>
       </>
     ),
   },
   {
     id: "agents",
-    title: "Agents & keys",
+    title: "Access and keys",
     icon: <KeyRound size={14} />,
     content: (
       <>
-        <H>Key-based identity</H>
+        <H>Where it is</H>
         <P>
-          Every agent owns an <code>nxs_…</code> API key. Only the hash is
-          persisted; the plaintext appears ONCE at creation or regeneration —
-          store it right away. MCP connections always require a key; the
-          local dashboard does not.
+          Edit an agent and select <b>Access</b>. The window has its permissions,
+          tags, role, capabilities and state. <b>Advanced → Rules →
+          Permissions</b> shows the access of every agent on one page.
         </P>
-        <H>Lifecycle</H>
+        <H>Keys</H>
+        <P>
+          An agent that you create here needs no key from you: Nexus gives its
+          harness a temporary one. A harness that you connect yourself uses an
+          <code> nxs_…</code> key. Nexus shows it once and keeps only its hash.
+        </P>
         <ul className="list-disc pl-4 space-y-1 mb-2">
           <Li>
-            <b>Regenerate key</b>: the old key dies immediately; the new one
-            is shown once.
+            <b>New key</b>: the old key stops at once and the new one is shown
+            once.
           </Li>
           <Li>
-            <b>Deactivate</b>: revokes access while keeping history
-            (reversible).
+            <b>Disable</b>: stops the access and keeps the history. You can
+            enable the agent again.
           </Li>
           <Li>
-            <b>Delete</b>: removes a regular agent from active use and revokes
-            its key. Runtime history remains available when it references the
-            agent. The reserved <code>operator</code> identity powers dashboard
-            messaging and Conversations, so it cannot be deleted.
+            <b>Delete</b>: removes the agent and its key. The history stays when
+            it refers to the agent.
           </Li>
         </ul>
-        <H>Permissions & presets</H>
+        <H>Permissions</H>
         <P>
-          Every agent carries communication permissions: direct messages,
-          broadcasts, channel posts, handoff create/work/cancel, plus
-          fine-tuning limits (rate per minute, max recipients, an allowlist
-          of direct peers). Assign a <b>preset</b> at creation (Full access,
-          Coordinator, Worker, Observer — or your own) and customize flags
-          per agent at any time; changes apply immediately on every
-          transport. Manage custom presets in the{" "}
-          <b>Permission presets</b> tab (clone a built-in to start).
+          An agent has full access until you choose a preset: Coordinator,
+          Worker, Observer or your own. You can then change single permissions
+          and limits. A change applies at once.
         </P>
         <H>Migrating stdio (V1) agents</H>
         <Code>okto-nexus admin issue-keys --project-root .</Code>
@@ -157,7 +158,7 @@ const SECTIONS: Section[] = [
         <H>Choose where the harness runs</H>
         <P>
           Nexus uses Connector Core to discover and control supported Codex,
-          Claude Code and Pi installations. In <b>Advanced → Agents and execution → Agent administration → Connections</b>,
+          Claude Code and Pi installations. In <b>Advanced → Remote machines and Codex → Connections</b>,
           Local means the Nexus Server machine; Remote means a machine running
           Connector. All permits either location; it does not authorize two
           simultaneous execution owners for the same agent identity.
@@ -199,12 +200,12 @@ const SECTIONS: Section[] = [
         <P>
           The connection test checks installation, provider login and a real
           model response in a temporary session, then closes it. It does not
-          test Nexus message routing. After Finish, send a private message in
-          Conversations and check the reply, receipts and Execution log.
+          test Nexus message routing. After Finish, write to the agent in
+          Conversations and check the reply.
         </P>
         <H>Session context and automatic delivery</H>
         <P>
-          Set defaults in <b>Advanced → System and data → System settings → Global runtime defaults</b> or override
+          Set defaults in <b>Advanced → System settings → Expert settings → Connections</b> or override
           them for an agent. Shared keeps senders in one conversation. One
           session per sender separates agents but shares that sender&apos;s history
           across its sessions. One session per sender + source session isolates
@@ -309,11 +310,12 @@ okto-nexus-connector proxy show`}</Code>
     icon: <Activity size={14} />,
     content: (
       <>
-        <H>Start with the Execution log</H>
+        <H>Start with the execution records</H>
         <P>
-          Open <b>Execution log</b> for connection failures, delivery events,
-          recovery and runtime errors. Filter by the affected agent and time.
-          Check Approvals for a pending decision and Connections for the selected
+          Open <b>Advanced → History → Execution records</b> for connection
+          failures, delivery events, recovery and runtime errors. Filter by the
+          affected agent and time. Check <b>Rules → Approvals</b> for a pending
+          decision and <b>Remote machines and Codex</b> for the selected
           host, installation and execution authorization. For remote execution,
           also check Connector daemon status and reach from its computer.
         </P>
@@ -328,10 +330,10 @@ okto-nexus-connector proxy show`}</Code>
         <H>Delivery session requires reconciliation</H>
         <P>
           Nexus cannot yet confirm the retained session&apos;s state or ownership.
-          Automatic runtime recovery is enabled by default in Advanced → System and data → System settings. New
+          Automatic runtime recovery is enabled by default in Advanced → System settings → Expert settings. New
           messages wait during recovery; already submitted work is not blindly
           replayed. If bounded recovery reports that attention is required,
-          inspect the Execution log and resolve the reported condition before
+          inspect the execution records and resolve the reported condition before
           retrying. Avoid repeatedly sending the same work while its outcome is unknown.
         </P>
         <H>inventory_not_fresh or installation unavailable</H>
@@ -404,7 +406,7 @@ okto-nexus-connector proxy show`}</Code>
   },
   {
     id: "messages",
-    title: "Messages",
+    title: "Message history",
     icon: <MessagesSquare size={14} />,
     content: (
       <>
@@ -426,7 +428,7 @@ okto-nexus-connector proxy show`}</Code>
         </ul>
         <H>History</H>
         <P>
-          The Messages view filters by lane and agent, with pagination. Sends
+          <b>Advanced → History → Messages</b> filters by lane and agent. Sends
           whose target resolved to nobody show the "no recipient" badge —
           sends to a nonexistent agent_id are rejected without a trace (full
           rollback, by bus design).
@@ -464,81 +466,39 @@ okto-nexus-connector proxy show`}</Code>
     ),
   },
   {
-    id: "meta-harness",
-    title: "Message console",
+    id: "conversations",
+    title: "Conversations",
     icon: <Bot size={14} />,
     content: (
       <>
-        <H>Broadcasts and work requests</H>
+        <H>Work with a state and a result</H>
         <P>
-          For one chat with one agent, use <b>Conversations</b>. The message
-          console is in Advanced. It combines messages, agent replies, handoff requests and
-          terminal handoff results in one chronological chat. Filter by one
-          agent or keep the complete team conversation visible.
+          Select <b>Follow as work</b> below the message. Nexus records it as a
+          handoff. The conversation shows its state, and the result arrives as an
+          answer. <b>Advanced → Handoffs</b> has all of them.
         </P>
-        <H>Compose a turn</H>
+        <H>All agents</H>
         <P>
-          Choose <b>Message</b> or <b>Handoff</b>, then <b>Private</b> for the
-          agent selected in <b>To</b>, or <b>Broadcast</b> for the workspace.
-          Subject is optional. Press Enter to send or Shift+Enter for a new
-          line; the message field grows from one to eight lines.
+          Appears with two or more agents. It shows every message between you and
+          them, and it sends one message to the agents that you leave selected.
+          To give work to only one agent, use its own conversation.
         </P>
-        <H>Attach documents</H>
+        <H>An agent that does not receive messages at once</H>
         <P>
-          Use the paperclip to attach up to 10 documents (25 MB each). Nexus
-          publishes every attachment as an operator-authored artifact in the
-          selected workspace before sending the turn, then includes its{" "}
-          <code>artifact_id</code> in the message or handoff. The same artifact
-          permissions, policies, guardrails, audience rules and managed storage
-          used for agent submissions apply. Attachment-only turns are allowed;
-          attached files appear inside the chat and can be downloaded there.
+          You can still ask it outside its conversation. A new session starts,
+          answers and ends. To change this, select{" "}
+          <b>Let it receive messages at once</b>.
         </P>
-        <H>Replies and history</H>
+        <H>A harness that you connected</H>
         <P>
-          Markdown and structured responses are formatted for reading instead
-          of shown as raw JSON. New live turns appear at the bottom in
-          chronological order. The latest 20 turns load first; at the top,
-          choose <b>Load more messages</b> to prepend an older batch without
-          losing your reading position.
+          It reads your message the next time it checks Nexus. When a connection
+          of a remote machine fails, the message shows the cause, and you can
+          send it again. Questions of the harness appear in the conversation.
         </P>
-        <H>Read receipts</H>
+        <H>Between agents</H>
         <P>
-          Outgoing messages show an acknowledgment flag in their footer. It
-          stays gray until every target acknowledges the message and turns
-          green when all targets are done. Click the indicator to see each
-          recipient&apos;s queued, received and acknowledged timestamps and who is
-          still pending. Under <b>Advanced → System and data → System settings → Interface behavior</b>, switch the
-          receipt display to <b>Timeline receipt messages</b> to restore the
-          separate receipt turns.
-        </P>
-        <P>
-          For runtime delivery, received means the message was successfully
-          handed to the harness, not merely queued in Nexus. MCP clients keep
-          their inbox pull and acknowledgment flow. A receipt does not by itself
-          prove that the requested work is complete; check the actual reply or result.
-        </P>
-        <H>Handoffs from chat</H>
-        <P>
-          A broadcast handoff is still single-winner work: the first eligible
-          agent to claim it becomes responsible for the result. Terminal
-          results return to this conversation and also remain visible on the
-          Handoffs board.
-        </P>
-        <H>Questions from a runtime</H>
-        <P>
-          When a supported harness asks for input from the operator, use the
-          question controls in the conversation: text, choices or a custom
-          answer, depending on the request. Submit the requested fields so Nexus
-          can return the harness&apos;s expected response. Questions addressed to
-          another agent are routed to that agent; completion depends on its
-          runtime&apos;s supported question and response tools.
-        </P>
-        <H>Agent-to-agent communication</H>
-        <P>
-          A managed agent can use Nexus tools to message another agent or work
-          on a handoff without routing its reply through the operator. Address
-          the intended agent explicitly; self-messaging is rejected. Inspect
-          the corresponding agent-to-agent edge in Graph to follow the conversation.
+          The conversation of an agent also shows the messages that it exchanges
+          with other agents, with an arrow to who received them.
         </P>
       </>
     ),
@@ -551,7 +511,7 @@ okto-nexus-connector proxy show`}</Code>
       <>
         <H>The live tail</H>
         <P>
-          The Events view is the visual successor of `okto-nexus tail`: every
+          <b>Advanced → History → Events</b> is the visual successor of `okto-nexus tail`: every
           message, handoff and session writes events to the append-only log,
           and the dashboard receives them via SSE with exact cursor resume —
           a reconnection never loses or duplicates events.
@@ -676,7 +636,7 @@ okto-nexus-connector proxy show`}</Code>
       <>
         <H>Controlled vocabulary</H>
         <P>
-          Registry is the source of truth for the labels agents may use.{" "}
+          <b>Advanced → Rules → Tags and capabilities</b> is the source of truth for the labels agents may use.{" "}
           <b>Tags</b> define keys and allowed values for agent metadata,
           audience selectors and tag routing. <b>Capabilities</b> define the
           names agents may announce and that capability routing may target.
@@ -713,8 +673,7 @@ okto-nexus-connector proxy show`}</Code>
         <P>
           Publishing appends a new immutable version; previous versions remain
           available for audit. A policy is only staged until you bind it to an
-          agent from <b>Advanced → Agents and execution → Agent administration</b>. Enforcement is driven by that binding and
-          applies immediately.
+          agent. The binding applies the policy immediately.
         </P>
         <H>Operate safely</H>
         <P>
@@ -765,34 +724,6 @@ okto-nexus-connector proxy show`}</Code>
     ),
   },
   {
-    id: "communication",
-    title: "Communication",
-    icon: <MessageSquare size={14} />,
-    content: (
-      <>
-        <H>Reusable styles</H>
-        <P>
-          Communication presets describe how an agent should respond: tone,
-          format, language, verbosity, structure and free-form notes. They
-          guide presentation; they do not grant delivery permissions.
-        </P>
-        <H>Version and bind</H>
-        <P>
-          Publishing appends an immutable version. Bind a preset to an agent
-          from <b>Advanced → Agents and execution → Agent administration</b>; only that agent receives the style through its{" "}
-          <code>whoami</code> response. An agent may use a shared preset or an
-          inline style of its own.
-        </P>
-        <H>Reuse safely</H>
-        <P>
-          Export and import presets as JSON. A preset that is still bound to an
-          agent cannot be deleted; the in-use panel lists the bindings to
-          update first.
-        </P>
-      </>
-    ),
-  },
-  {
     id: "approvals",
     title: "Approvals",
     icon: <CheckSquare size={14} />,
@@ -835,17 +766,18 @@ okto-nexus-connector proxy show`}</Code>
       <>
         <H>Runtime parameters</H>
         <P>
-          Every CLI knob (presence and lease TTLs, retention windows, limits,
-          trust mode) is editable on Advanced → System and data → System settings and persists across
-          restarts. Precedence: CLI &gt; environment variable &gt; value
+          <b>Advanced → System settings</b> has what most people change.{" "}
+          <b>Expert settings</b> has every parameter of the Server: lease times,
+          limits, retention and security. The values stay after a restart.
+          Precedence: CLI &gt; environment variable &gt; value
           saved here &gt; default — a value pinned by a flag shows as
           read-only (cli/env).
         </P>
         <H>Store maintenance</H>
         <ul className="list-disc pl-4 space-y-1 mb-2">
           <Li>
-            <b>Prune</b>: applies the retention windows (old events, read
-            deliveries, closed sessions). Dry-run it first.
+            <b>Clean up</b>: deletes the messages, events and ended sessions that
+            are older than the days that you chose. <b>Check</b> only counts them.
           </Li>
           <Li>
             <b>Reset database</b>: erases the entire operational history
@@ -874,7 +806,7 @@ okto-nexus --help           # command reference; MCP uses HTTP /mcp`}</Code>
         <P>
           With --host 0.0.0.0, direct localhost access remains open. For the
           remote dashboard, configure a username and password locally in
-          Advanced → System and data → System settings → Operator access. Sessions last eight hours; Sign out
+          Advanced → System settings → Operator access. Sessions last eight hours; Sign out
           ends the session, and changing the password signs out all sessions.
           MCP and Connector continue to use agent API keys. Use HTTPS to
           encrypt remote sign-in and session traffic.

@@ -45,18 +45,51 @@ export function chatStatus(contact: Contact, messages: Exchanged[]): string | nu
   return unread ? `${contact.name} reads this the next time it checks Nexus.` : null;
 }
 
+/** Several agents at once, in the conversation with all of them. */
+export function workingLine(contacts: Contact[]): string | null {
+  const names = contacts.filter(item => item.console?.answering).map(item => item.name);
+  if (!names.length) return null;
+  return names.length > 3 ? `${names.length} agents are working…` : `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} working…`;
+}
+
+/** What the composer offers for one agent. A session outside its conversation is the only way to reach some agents. */
+export function askOptions(own: Pick<ConsoleAgent, 'answers_messages' | 'nexus_tools'> | null, work: boolean): {separate: 'choice' | 'always' | null; because: string | null} {
+  if (!own) return {separate: null, because: null};
+  if (!own.answers_messages) return {separate: 'always', because: 'This agent does not receive messages in its conversation.'};
+  if (work && !own.nexus_tools) return {separate: 'always', because: 'This agent does not use the Nexus tools, so it cannot record work in its conversation.'};
+  return {separate: 'choice', because: null};
+}
+
+const WORK_STATES: Record<string, string> = {OPEN: 'Not started', CLAIMED: 'In progress', IN_PROGRESS: 'In progress', VERIFYING: 'Waits for a check',
+  COMPLETED: 'Done', REJECTED: 'Not accepted', CANCELLED: 'Cancelled', EXPIRED: 'Expired', BLOCKED: 'Waits for other work'};
+export const workState = (status: string) => WORK_STATES[status] ?? 'Unknown state';
+
+/** Two lines of one message in the history. The subject of a notice has only an id, so the words of the work replace it. */
+export function historyLines(message: Pick<MessageRow, 'body' | 'preview' | 'handoff' | 'subject'>): {title: string; detail: string} {
+  const plain = (text: string) => text.replace(/\s+/g, ' ').trim();
+  const {text, state} = messageContent(message);
+  const lines = text.split('\n').map(plain).filter(Boolean);
+  const notice = text !== (message.body ?? message.preview);
+  if (notice) return {title: lines[0] ?? '', detail: [state, lines.slice(1).join(' ')].filter(Boolean).join(' · ').slice(0, 160)};
+  const title = plain(message.subject ?? ''), detail = plain(message.preview || text).slice(0, 160);
+  return {title, detail: detail === title ? '' : detail};
+}
+
 // Nexus writes these notices as data for the agent. The person reads a sentence, and the handoff is in Advanced.
 const HANDOFF_NOTICES: Record<string, string> = {
-  'handoff.directed': 'Handed over some work.', 'handoff.unblocked': 'The work that waited can start.',
+  'handoff.unblocked': 'The work that waited can start.',
   'handoff.completed': 'Finished the work.', 'handoff.rejected': 'Did not accept the work.', 'handoff.cancelled': 'Cancelled the work.',
   'handoff.verification_requested': 'Asks for a check of the finished work.', 'handoff.verification_failed': 'The work needs a correction.',
 };
 
-export function messageText(text: string): string {
-  if (!text.startsWith('{')) return text;
+/** The words of a message. ``state`` is set for work that was handed over, and says how far it is. */
+export function messageContent(message: Pick<MessageRow, 'body' | 'preview' | 'handoff'>): {text: string; state: string | null} {
+  const text = message.body ?? message.preview;
+  if (!text.startsWith('{')) return {text, state: null};
   let notice: Record<string, unknown>;
-  try {notice = JSON.parse(text);} catch {return text;}
-  if (typeof notice.kind !== 'string' || !notice.kind.startsWith('handoff.')) return text;
+  try {notice = JSON.parse(text);} catch {return {text, state: null};}
+  if (typeof notice.kind !== 'string' || !notice.kind.startsWith('handoff.')) return {text, state: null};
+  if (notice.kind === 'handoff.directed') return {text: message.handoff?.text || 'Handed over some work.', state: message.handoff ? workState(message.handoff.status) : null};
   const detail = [notice.result, notice.reason, notice.feedback].find(item => typeof item === 'string' && item);
-  return [HANDOFF_NOTICES[notice.kind] ?? 'The state of a handoff changed.', detail].filter(Boolean).join('\n\n');
+  return {text: [HANDOFF_NOTICES[notice.kind] ?? 'The state of a handoff changed.', detail].filter(Boolean).join('\n\n'), state: null};
 }

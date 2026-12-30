@@ -3,7 +3,7 @@ import json
 import os
 
 import pytest
-from dashboard_navigation import open_advanced
+from dashboard_navigation import open_connections
 from test_pr34_remediation import runtime as runtime_fixture
 from test_runtime_input_dashboard import dashboard as dashboard_fixture
 from test_runtime_input_dashboard import dashboard_build as build_fixture
@@ -18,7 +18,7 @@ def test_agent_connection_policy_issue_copy_and_revoke(runtime, dashboard):
     from playwright.sync_api import expect
 
     page = dashboard
-    open_advanced(page, 'Agent administration')
+    open_connections(page)
     panel = page.get_by_test_id('agent-connections-worker')
     page.get_by_test_id('connections-worker').click()
     panel.get_by_text('Legacy connection policy and records', exact=True).click()
@@ -58,7 +58,7 @@ def test_empty_agent_can_configure_endpoint_and_execute_copied_command(runtime, 
     with deps.connection_factory.unit_of_work() as uow:
         key = AgentKeyAuthService(deps.repos.agents, deps.clock).issue_key(uow, agent_id='empty-worker')
     page = dashboard
-    open_advanced(page, 'Agent administration')
+    open_connections(page)
     page.get_by_test_id('connections-empty-worker').click()
     panel = page.get_by_test_id('agent-connections-empty-worker')
     panel.get_by_text('Legacy connection policy and records', exact=True).click()

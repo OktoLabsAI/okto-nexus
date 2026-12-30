@@ -48,7 +48,7 @@ COMMUNICATE - choose by intent:
 IMPORTANT: a message broadcast fans information out to many recipients; a broadcast-target handoff is a claim pool for ONE executor.
 HOW YOU RECEIVE: messages addressed to you land in your GLOBAL inbox - inbox_count -> inbox_pull -> inbox_ack. event_get/event_wait are OBSERVABILITY, not message delivery. Channels are organizational labels, not ACLs and not delivery - the message TARGET decides who receives it. Full detail (channels, delivery/read receipts, reception loop): okto-nexus://reference/communication. Monitoring/listener patterns, including EPT remote pollers that do not carry the permanent key: okto-nexus://reference/monitoring.
 
-PERMISSIONS. The operator may restrict your identity (messaging, handoffs, channel/artifact writes, event/health reads, workspace listing/paths, shared.md render, self profile/capability updates, experimental memory, rate limits). A blocked call returns ok:false with code PERMISSION_DENIED and details.required_permission. Do NOT retry or work around it - adapt or report that the operator must grant the flag (dashboard Agents -> Permissions).
+PERMISSIONS. The operator may restrict your identity (messaging, handoffs, channel/artifact writes, event/health reads, workspace listing/paths, shared.md render, self profile/capability updates, experimental memory, rate limits). A blocked call returns ok:false with code PERMISSION_DENIED and details.required_permission. Do NOT retry or work around it - adapt or report that the operator must grant the flag (dashboard Advanced -> Rules -> Permissions).
 
 ERRORS & RETRIES. Every tool answers {ok:true,data} or {ok:false,error:{code,message,...}}. A DB_ERROR with retryable=true is transient - retry the SAME call after a short backoff (~0.5-2s). A MIGRATED error means the tool was replaced; the message names the exact replacement - switch to it, do NOT retry the old call. PERMISSION_DENIED is a policy decision, not a retryable error.
 """
@@ -385,7 +385,8 @@ ERRORS & RETRIES. Every tool answers {ok:true,data} or {ok:false,error:{code,mes
 # 66 adds bounded coordination request receipts and authenticated metadata recovery.
 # 67 adds passive canonical observation with logical workspace selectors.
 # 68 adds passive, provenance-qualified direct replies to message_status.
-SURFACE_REVISION = 68
+# 69 adds stateless to message_create and handoff_create: one task in a new session of the recipient.
+SURFACE_REVISION = 69
 
 
 # Tool modules whose publication is controlled by a config flag. These gates

@@ -4,6 +4,7 @@
 // Live-aware (debounced refetch on SSE ticks), keyboard navigable. Semantic
 // search (Frente 3) ranks by cosine and degrades gracefully when off.
 
+import { historyLines } from "../chatPresentation";
 import { AgentFace } from "../components/AgentAvatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -55,15 +56,6 @@ function recipientsKey(m: MessageRow): string {
   return `${m.from_agent_id} → ${to.length ? to.join(", ") : "(no recipient)"}`;
 }
 
-const PREVIEW_CHARS = 120;
-
-// Body preview line: the preview field when the API sends one, else the
-// first 120 characters of the body.
-function previewText(m: MessageRow): string {
-  const text = m.preview || (m.body ?? "").slice(0, PREVIEW_CHARS);
-  return text.replace(/\s+/g, " ").trim();
-}
-
 function MessageRowItem({
   m,
   agents,
@@ -75,6 +67,7 @@ function MessageRowItem({
   active: boolean;
   onClick: () => void;
 }) {
+  const content = historyLines(m);
   return (
     <button
       onClick={onClick}
@@ -114,14 +107,14 @@ function MessageRowItem({
         </span>
       </div>
       <div className="text-surface-700 dark:text-surface-300 mt-1 truncate text-xs font-medium">
-        {m.subject ?? ""}
+        {content.title}
       </div>
-      {previewText(m) && (
+      {content.detail && (
         <div
           className="text-surface-500 dark:text-surface-400 truncate text-xs"
           data-testid="message-preview"
         >
-          {previewText(m)}
+          {content.detail}
         </div>
       )}
     </button>

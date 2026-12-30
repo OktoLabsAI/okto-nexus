@@ -344,6 +344,13 @@ class MetaHarnessSendBody(BaseModel):
     artifact_ids: list[str] = Field(default_factory=list)
 
 
+class GroupMessageBody(BaseModel):
+    """One message from the person to several agents."""
+
+    agent_ids: list[str] = Field(min_length=1, max_length=100)
+    text: str = Field(min_length=1, max_length=200_000)
+
+
 class VerifyHandoffBody(BaseModel):
     # Grammar (pass|fail lowercase, feedback only with fail, <=2000 chars) is
     # the domain's validate_verdict - the route just forwards; violations map
@@ -3486,7 +3493,7 @@ def build_router() -> APIRouter:
                 result = _build_message_service(deps).create_message(
                     workspace_id=ws.workspace_id,
                     from_agent_id=OPERATOR_AGENT_ID,
-                    subject=body.subject or "Meta-harness message",
+                    subject=body.subject or None,
                     body=body.body,
                     target=target,
                     artifacts=artifact_refs,
@@ -3501,7 +3508,7 @@ def build_router() -> APIRouter:
                     ),
                     payload={
                         "kind": "meta_harness.request",
-                        "subject": body.subject or "Meta-harness handoff",
+                        **({"subject": body.subject} if body.subject else {}),
                         "body": body.body,
                         "artifacts": artifact_refs,
                     },
@@ -3518,6 +3525,32 @@ def build_router() -> APIRouter:
         except OktoNexusError as exc:
             return _map_error(exc)
         return _ok(result)
+
+    @router.post("/messages/group")
+    async def message_several_agents(request: Request, body: GroupMessageBody) -> JSONResponse:
+        """Send the same message to several agents. Each one answers by itself."""
+        deps = request.app.state.deps
+
+        def _send():
+            from ....application.meta_harness_workspaces import group_workspaces
+            with deps.connection_factory.unit_of_work(write=False) as uow:
+                missing = [name for name in body.agent_ids
+                           if name == OPERATOR_AGENT_ID or deps.repos.agents.get(uow, name) is None]
+                if missing:
+                    raise OktoNexusError(ErrorCode.NOT_FOUND, "Nexus does not have one of these agents.", {"agent_ids": missing})
+                groups = group_workspaces(uow, body.agent_ids, runtime_available=deps.config.feature_harness_integrations)
+            sent = [_build_message_service(deps).create_message(
+                workspace_id=workspace_id, from_agent_id=OPERATOR_AGENT_ID, body=body.text,
+                target={"strategy": "mixed", "rules": [{"strategy": "direct", "agent_id": name} for name in names]})
+                for workspace_id, names in groups.items()]
+            return {"message_ids": [item["message_id"] for item in sent if "message_id" in item],
+                    "approval_required": any("message_id" not in item for item in sent)}
+
+        try:
+            _require_operator()
+            return _ok(await anyio.to_thread.run_sync(_send))
+        except OktoNexusError as exc:
+            return _map_error(exc)
 
     # ------------------------------------------------------------------ #
     # Admin actions (FR6 of spec S2 - confirmed in the UI before calling)

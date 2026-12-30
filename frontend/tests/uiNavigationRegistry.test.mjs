@@ -7,50 +7,42 @@ const source = await readFile(new URL('../src/navigationRegistry.ts', import.met
 const compiled = ts.transpileModule(source, {compilerOptions: {module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022}}).outputText;
 const nav = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 
-test('every legacy destination keeps its ID and resolves independently of its public label', () => {
-  const legacy = ['Home','Attention','Graph','Messages','Handoffs','Meta-harness','Events','Artifacts','Memory','Workspaces','Agents','Registry','Policies','Guardrails','Communication','Approvals','Runtimes','Execution log','Settings'];
-  assert.equal(new Set(nav.NAVIGATION_REGISTRY.map(x => x.id)).size, 22);
-  assert.deepEqual([...nav.VIEW_IDS].sort(), [...legacy, 'Advanced', 'Consoles', 'Chat'].sort());
-  for (const id of legacy) assert.equal(nav.resolveNavigationId(id), id);
-  assert.equal(nav.resolveNavigationId('Conversations'), 'Chat');
-  assert.equal(nav.resolveNavigationId('Message history'), 'Messages');
-  assert.equal(nav.resolveNavigationId('Runtime administration'), 'Runtimes');
-  assert.notEqual(nav.resolveNavigationId('Conversations'), 'Messages');
-  for (const input of ['Harnesses','Sessions','Executions','Monitoring','__proto__','',null,{},42]) assert.equal(nav.resolveNavigationId(input), null);
+test('every page and every earlier page name opens the page that has its content now', () => {
+  assert.deepEqual(nav.NAVIGATION_REGISTRY.map(x => x.id).sort(), [...nav.VIEW_IDS].sort());
+  for (const id of nav.VIEW_IDS) assert.deepEqual(nav.resolveDestination(id), {id});
+  assert.deepEqual(nav.resolveDestination('Conversations'), {id: 'Chat'});
+  assert.deepEqual(nav.resolveDestination('Shared memory'), {id: 'Memory'});
+  const moved = {Messages: ['History', 'Messages'], 'Message history': ['History', 'Messages'], Events: ['History', 'Events'], 'Execution log': ['History', 'Execution records'],
+    Policies: ['Rules', 'Policies'], Guardrails: ['Rules', 'Guardrails'], Approvals: ['Rules', 'Approvals'], Registry: ['Rules', 'Tags and capabilities'],
+    Runtimes: ['Remote', 'Diagnostics'], 'Meta-harness': ['Chat'], 'Agent administration': ['Consoles']};
+  for (const [name, [id, tab]] of Object.entries(moved)) assert.deepEqual(nav.resolveDestination(name), tab ? {id, tab} : {id}, name);
+  for (const input of ['Harnesses','Sessions','Executions','Monitoring','__proto__','constructor','',null,{},42]) assert.equal(nav.resolveDestination(input), null);
+});
+
+test('a page name that moved always leads to a tab that exists', () => {
+  for (const name of ['Messages','Message history','Events','Execution log','Execution records','Policies','Guardrails','Approvals','Approval history','Registry','Tags and capabilities','Runtimes','Runtime administration','Home','Work overview']) {
+    const {id, tab} = nav.resolveDestination(name);
+    if (tab) assert.ok(nav.getNavigationEntry(id).tabs.includes(tab), name);
+  }
 });
 
 test('sidebar has three everyday destinations and Advanced; Attention is utility', () => {
   assert.deepEqual(nav.PRIMARY_NAVIGATION.map(x => [x.id,x.label]), [['Consoles','Agents'],['Chat','Conversations'],['Artifacts','Files']]);
   assert.deepEqual(nav.SECONDARY_NAVIGATION.map(x => [x.id,x.label]), [['Advanced','Advanced']]);
   assert.equal(nav.getNavigationEntry('Attention').section, 'utility');
-  assert.equal(nav.getNavigationEntry('Attention').group, undefined);
-  assert.ok(!nav.PRIMARY_NAVIGATION.some(x => x.id === 'Attention'));
 });
 
-test('four purpose groups cover every advanced destination exactly once without utility duplication', () => {
-  const groups = nav.getAdvancedGroups({memoryEnabled:true});
-  assert.deepEqual(groups.map(x => x.id), ['history-diagnostics','agents-execution','policies-control','system-data']);
-  assert.deepEqual(groups.map(x => x.entries.map(e => e.id)), [
-    ['Graph','Handoffs','Workspaces','Home','Meta-harness','Messages','Events','Execution log'],
-    ['Agents','Runtimes','Registry','Communication'], ['Policies','Guardrails','Approvals'], ['Memory','Settings'],
-  ]);
+test('Advanced is one short list, and shared memory appears only when it is on', () => {
+  const ids = memoryEnabled => nav.getAdvancedEntries({memoryEnabled}).map(x => x.id);
+  assert.deepEqual(ids(true).filter(id => !ids(false).includes(id)), ['Memory']);
+  assert.ok(ids(false).length <= 7);
   for (const entry of nav.NAVIGATION_REGISTRY) assert.ok(entry.description.length > 10);
-});
-
-test('Memory visibility follows feature state without removing its legacy ID or enabling authorization', () => {
-  const off = nav.getAdvancedGroups({memoryEnabled:false}).flatMap(x => x.entries);
-  const on = nav.getAdvancedGroups({memoryEnabled:true}).flatMap(x => x.entries);
-  assert.ok(!off.some(x => x.id === 'Memory'));
-  assert.ok(on.some(x => x.id === 'Memory'));
-  assert.equal(nav.resolveNavigationId('Memory'), 'Memory');
-  assert.equal(nav.resolveNavigationId('Shared memory'), 'Memory');
-  assert.equal(nav.isNavigationVisible(nav.getNavigationEntry('Approvals'), {memoryEnabled:false}), true);
-  assert.equal(nav.getNavigationEntry('Memory').feature, 'memory');
+  assert.equal(nav.isNavigationVisible(nav.getNavigationEntry('Rules'), {memoryEnabled:false}), true);
 });
 
 test('breadcrumb and selected sidebar section retain exact destination and public label', () => {
-  assert.deepEqual(nav.getNavigationBreadcrumb('Runtimes'), [{id:'Advanced',label:'Advanced'},{id:'Advanced',label:'Agents and execution'},{id:'Runtimes',label:'Runtime administration'}]);
-  assert.equal(nav.getNavigationSectionId('Runtimes'), 'Advanced');
+  assert.deepEqual(nav.getNavigationBreadcrumb('Remote'), [{id:'Advanced',label:'Advanced'},{id:'Remote',label:'Remote machines and Codex'}]);
+  assert.equal(nav.getNavigationSectionId('Remote'), 'Advanced');
   assert.deepEqual(nav.getNavigationBreadcrumb('Chat'), [{id:'Chat',label:'Conversations'}]);
   assert.equal(nav.getNavigationSectionId('Chat'), 'Chat');
   assert.equal(nav.getNavigationSectionId('Attention'), 'Attention');

@@ -564,6 +564,9 @@ def create_http_mcp_server(deps: Deps, *, host: str = "127.0.0.1", port: int | N
     register_tools(server, deps)
     register_meta_tools(server, deps)
     register_resources(server)
+    # A persistent agent is already set up by Nexus, so it reads much less.
+    from ..mcp.console_surface import tailor
+    tailor(server, lambda: console_credential.get() is not None)
     return server
 
 

@@ -167,13 +167,16 @@ class AgentConsoleService:
         """The harness of every persistent agent, for the lists that show all agents."""
         return {profile.agent_id: profile.harness for profile, _ in self._repository.profiles(uow)}
 
-    def answering_workspace(self, agent_id: str, *, stateless: bool = False) -> str:
+    def answering_workspace(self, agent_id: str, *, stateless: bool = False, work: bool = False) -> str:
         with self._factory.unit_of_work(write=False) as uow:
             profile = self._repository.profile(uow, agent_id)
         if profile is None:
             raise OktoNexusError(ErrorCode.NOT_FOUND, "This agent has no console.", {})
         if not (profile.answers_messages or stateless):
             raise OktoNexusError(ErrorCode.CONFLICT, "Let this agent answer messages before you ask it.", {})
+        if work and not (profile.nexus_tools or stateless):
+            raise OktoNexusError(ErrorCode.CONFLICT, "This agent works without the Nexus tools, so it can do recorded "
+                                 "work only outside its conversation.", {})
         return profile.workspace_id
 
     def answer(self, agent_id: str, message_id: str) -> dict[str, Any]:

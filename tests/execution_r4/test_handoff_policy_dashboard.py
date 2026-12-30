@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 import pytest
-from dashboard_navigation import open_advanced
+from dashboard_navigation import open_connection
 from test_local_realization import local_setup
 from test_embedded_preparation_dashboard import local_browser
 from test_runtime_selection_dashboard import assets
@@ -17,6 +17,8 @@ def test_global_auto_claim_and_agent_override(local_setup, local_browser):
     page, _ = local_browser
     page.get_by_test_id('header-menu').click()
     page.get_by_role('button', name='Settings', exact=True).click()
+    page.get_by_test_id('settings-expert').click()
+    page.get_by_role('tab', name='Connections', exact=True).click()
     policy = page.get_by_role('region', name='Global runtime defaults', exact=True)
     choice = policy.get_by_label('Automatically claim broadcast handoffs', exact=True)
     expect(choice).to_have_value('false')
@@ -29,8 +31,7 @@ def test_global_auto_claim_and_agent_override(local_setup, local_browser):
     target = Path('output/playwright/auto-claim-policy')
     target.mkdir(parents=True, exist_ok=True)
     policy.screenshot(path=str(target / 'global-defaults.png'))
-    open_advanced(page, 'Agent administration')
-    page.get_by_test_id('connections-subject').click()
+    open_connection(page, 'subject')
     panel = page.get_by_test_id('agent-action-subject')
     choice = panel.get_by_label('Automatically claim broadcast handoffs', exact=True)
     expect(choice).to_have_value('inherit')
@@ -41,7 +42,7 @@ def test_global_auto_claim_and_agent_override(local_setup, local_browser):
         assert uow.connection.execute('SELECT COUNT(*) FROM agent_runtime_overrides').fetchone()[0] == 0
     panel.get_by_role('button', name='Finish', exact=True).click()
     expect(panel).to_have_count(0)
-    page.get_by_test_id('connections-subject').click()
+    open_connection(page, 'subject')
     panel = page.get_by_test_id('agent-action-subject')
     expect(panel.get_by_label('Automatically claim broadcast handoffs', exact=True)).to_have_value('false')
     panel.get_by_label('Automatically claim broadcast handoffs', exact=True).select_option('inherit')
@@ -60,8 +61,7 @@ def test_import_cannot_rebase_stale_automation_policy(local_setup, local_browser
     from playwright.sync_api import expect
     from test_runtime_policy_defaults import save
     page, _ = local_browser
-    open_advanced(page, 'Agent administration')
-    page.get_by_test_id('connections-subject').click()
+    open_connection(page, 'subject')
     panel = page.get_by_test_id('agent-action-subject')
     choice = panel.get_by_label('Automatically claim broadcast handoffs', exact=True)
     expect(choice).to_have_value('inherit')

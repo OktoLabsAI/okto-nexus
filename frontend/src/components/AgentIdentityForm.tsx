@@ -3,10 +3,11 @@ import {api, type AgentRow} from '../api';
 import {agentIdentity} from '../agentIdentity';
 import type {Look} from '../agentLook';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from './AgentActionModal';
+import {AccessButton} from './AgentAccess';
 import {AgentLookFields} from './AgentLookFields';
 
 /** Name and look of a harness that runs in the person's own terminal. */
-export function AgentIdentityForm({agent, onClose, onSaved}: {agent: AgentRow; onClose: () => void; onSaved: () => void}) {
+export function AgentIdentityForm({agent, onClose, onSaved, onAccess}: {agent: AgentRow; onClose: () => void; onSaved: () => void; onAccess: () => void}) {
   const [name, setName] = useState(agentIdentity(agent).name);
   const [look, setLook] = useState<Look>({color: agent.color, avatar: agent.avatar});
   const [busy, setBusy] = useState(false);
@@ -22,7 +23,7 @@ export function AgentIdentityForm({agent, onClose, onSaved}: {agent: AgentRow; o
       <AgentLookFields id={agent.agent_id} name={name} look={look} onName={setName} onLook={setLook} startOpen/>
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}</p>}
     </form>
-    <AgentModalFooter><ModalCancelButton onClose={onClose}/>
+    <AgentModalFooter><AccessButton onClick={onAccess}/><ModalCancelButton onClose={onClose}/>
       <button type="submit" form="agent-identity-form" className="btn btn-primary" disabled={busy || !name.trim()}>Save</button></AgentModalFooter>
   </AgentActionModal>;
 }

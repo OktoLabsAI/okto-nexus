@@ -36,8 +36,9 @@ export const agentConsoleApi = {
     send<{agent_id: string}>(path(agentId, 'profile'), 'PUT', definition),
   open: (agentId: string, conversation: string, columns: number, rows: number) =>
     send<{conversation: string}>(path(agentId, 'open'), 'POST', {conversation, columns, rows}),
-  ask: (agentId: string, text: string, stateless: boolean) =>
-    send<{message_id: string | null; approval_required: boolean}>(path(agentId, 'ask'), 'POST', {text, stateless}),
+  /** ``work`` records a handoff with a state and a result. */
+  ask: (agentId: string, text: string, {stateless = false, work = false} = {}) =>
+    send<{message_id: string | null; handoff_id: string | null; approval_required: boolean}>(path(agentId, 'ask'), 'POST', {text, stateless, work}),
   answer: (agentId: string, messageId: string, signal?: AbortSignal) =>
     call<ConsoleAnswer>(path(agentId, `answers/${encodeURIComponent(messageId)}`), {signal}),
   end: (agentId: string) => send<{ended: boolean}>(path(agentId, 'end'), 'POST'),

@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-from dashboard_navigation import open_advanced
+from dashboard_navigation import open_connection
 from test_binding_operator import onboarding
 from test_runtime_selection_dashboard import assets
 
@@ -57,8 +57,7 @@ def test_local_refresh_survives_lost_reply_selection_and_reload(onboarding, asse
         page = context.new_page()
         page.set_default_timeout(15000)
         def open_panel():
-            open_advanced(page, 'Agent administration')
-            page.get_by_test_id('connections-subject').click()
+            open_connection(page, 'subject')
             from test_embedded_preparation_dashboard import configure_local_integration
             configure_local_integration(page)
             return page.get_by_test_id('runtime-selection')

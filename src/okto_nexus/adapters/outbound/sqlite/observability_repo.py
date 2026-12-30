@@ -18,6 +18,7 @@ from ....domain.handoff import (
     EVENT_COMPLETED,
     EVENT_CREATED,
     EVENT_REJECTED,
+    work_text,
 )
 from ....domain.messages import READ_RECEIPT_KIND
 from ....errors import OktoNexusError, db_error_from_exception
@@ -31,6 +32,8 @@ MAX_CHANNELS = 500
 
 #: Characters of the body that the messages list shows under the subject.
 MESSAGE_PREVIEW_CHARS = 120
+#: Characters of the work that a handoff notice shows in a conversation.
+HANDOFF_TEXT_CHARS = 2000
 
 
 def _is_receipt_sql(body: str) -> str:
@@ -597,6 +600,17 @@ class SqliteObservabilityQueries:
                     f'SELECT publication_message_id,delivery_outcome,output_truncated,relay_state,relay_reason FROM runtime_results '
                     f'WHERE publication_message_id IN ({placeholders})',
                     tuple(row['message_id'] for row in rows)).fetchall()}
+            # A handoff notice names the work only by its id. The person reads
+            # the work itself and its present state.
+            handoffs = {}
+            if rows:
+                handoffs = {r[0]: r for r in uow.connection.execute(
+                    f"""SELECT m.message_id, h.handoff_id, h.status, h.payload
+                    FROM messages m JOIN handoffs h ON h.workspace_id = m.workspace_id AND h.handoff_id =
+                        CASE WHEN json_valid(m.body) AND json_extract(m.body, '$.kind') LIKE 'handoff.%'
+                             THEN json_extract(m.body, '$.handoff_id') END
+                    WHERE m.message_id IN ({placeholders})""",
+                    tuple(row['message_id'] for row in rows))}
             items: list[dict[str, Any]] = []
             for row in rows:
                 deliveries = uow.connection.execute(
@@ -623,8 +637,13 @@ class SqliteObservabilityQueries:
                     "preview": body[:MESSAGE_PREVIEW_CHARS],
                     "deliveries": [_delivery_row(uow.connection, d) for d in deliveries],
                 }
-                if include_body:
+                work = handoffs.get(row["message_id"])
+                # A preview that cuts the data of a notice cannot be read.
+                if include_body or work is not None:
                     item["body"] = body
+                    if work is not None:
+                        item["handoff"] = {"handoff_id": work[1], "status": work[2],
+                                           "text": work_text(work[3], HANDOFF_TEXT_CHARS)}
                 result = runtime_results.get(row['message_id'])
                 if result is not None:
                     item['runtime_result'] = {

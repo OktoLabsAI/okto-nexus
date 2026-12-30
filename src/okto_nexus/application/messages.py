@@ -1375,6 +1375,12 @@ class MessageService:
                           AND t.revoked_at IS NULL AND t.expires_at>?)))
         """, (workspace_id, now, now, now)):
             present_ids.add(row[0])
+        # Nexus runs the persistent agents of the project itself, so they have
+        # no session. Each one that can read a message belongs to the audience.
+        present_ids.update(row[0] for row in uow.connection.execute(
+            "SELECT p.agent_id FROM agent_console_profiles p JOIN agents a USING (agent_id) "
+            "WHERE p.workspace_id = ? AND a.is_active = 1 AND (p.answers_messages = 1 OR p.nexus_tools = 1)",
+            (workspace_id,)))
         # Enrich the present agents with their registry profile (role /
         # capabilities / tags) so attribute-based targets - notably 'tag'
         # selectors - can evaluate against the LIVE audience. A present agent

@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 import pytest
-from dashboard_navigation import open_advanced
+from dashboard_navigation import open_connection
 from test_local_realization import local_setup
 from test_embedded_preparation_dashboard import local_browser
 from test_runtime_selection_dashboard import assets
@@ -14,8 +14,7 @@ pytestmark = pytest.mark.skipif(os.environ.get('OKTO_NEXUS_UI_CAMPAIGN') != '1',
 def test_remote_command_uses_http_address_and_explains_required_key(local_setup, local_browser):
     from playwright.sync_api import expect
     page, _ = local_browser
-    open_advanced(page, 'Agent administration')
-    page.get_by_test_id('connections-subject').click()
+    open_connection(page, 'subject')
     panel = page.get_by_test_id('agent-connections-subject')
     panel.get_by_label('Execution access', exact=True).select_option('remote')
     remote = panel.get_by_role('region', name='Remote Connector setup')
@@ -36,11 +35,7 @@ def test_agent_connections_has_original_mcp_policy_and_local_configuration(local
     from playwright.sync_api import expect
     deps, app, client, headers, *_ = local_setup
     page, trace = local_browser
-    open_advanced(page, 'Agent administration')
-    button = page.get_by_test_id('connections-subject')
-    expect(button).to_have_attribute('title', 'Connections')
-    expect(button).to_have_text('')
-    button.click()
+    open_connection(page, 'subject')
     panel = page.get_by_test_id('agent-connections-subject')
     expect(panel).to_contain_text('http://nexus.test/mcp')
     expect(panel).to_contain_text("existing API key")
@@ -90,8 +85,7 @@ def test_keyless_dashboard_can_select_and_save_local_configuration(local_setup, 
     from test_embedded_preparation_dashboard import select_local, fill_preparation
     deps, _, _, _, _, _, root = local_setup
     page, trace = local_browser
-    open_advanced(page, 'Agent administration')
-    page.get_by_test_id('connections-subject').click()
+    open_connection(page, 'subject')
     connections = page.get_by_test_id('agent-connections-subject')
     connections.get_by_test_id('local-runtime-codex_app_server').click()
     # Fill options before a separate policy save: preparation saves the draft.

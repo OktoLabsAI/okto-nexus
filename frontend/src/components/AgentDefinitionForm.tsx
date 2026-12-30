@@ -5,15 +5,16 @@ import {permissionLabel} from '../agentConsolePresentation';
 import {freshLook, type Look} from '../agentLook';
 import {harnessId} from '../harnessIdentity';
 import {HarnessIcon} from './AgentAvatar';
+import {AccessButton} from './AgentAccess';
 import {AgentLookFields} from './AgentLookFields';
 import {ModelChoice} from './ModelChoice';
 
 const FIELD = 'mt-1 w-full rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-surface-600 dark:bg-surface-800';
 
 /** One form for everything that defines an agent. */
-export function AgentDefinitionForm({agent, others, harnesses, projects, onClose, onSaved}: {
+export function AgentDefinitionForm({agent, others, harnesses, projects, onClose, onSaved, onAccess}: {
   agent: ConsoleAgent | null; others: Parameters<typeof freshLook>[0]; harnesses: ConsoleHarness[]; projects: string[];
-  onClose: () => void; onSaved: (agentId: string) => void;
+  onClose: () => void; onSaved: (agentId: string) => void; onAccess: (agentId: string) => void;
 }) {
   const [name, setName] = useState(agent?.name ?? '');
   const [look, setLook] = useState<Look>(() => agent ? {color: agent.color, avatar: agent.avatar} : freshLook(others));
@@ -75,7 +76,7 @@ export function AgentDefinitionForm({agent, others, harnesses, projects, onClose
       {agent?.open_conversation && <p className="text-xs text-surface-500">The harness is running now. Stop it and open it again to use the changes.</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}</p>}
     </form>
-    <AgentModalFooter><ModalCancelButton onClose={onClose}/>
+    <AgentModalFooter>{agent && <AccessButton onClick={() => onAccess(agent.agent_id)}/>}<ModalCancelButton onClose={onClose}/>
       <button type="submit" form="agent-definition-form" className="btn btn-primary" disabled={busy || !name.trim() || !selected?.available}>
         {agent ? 'Save' : 'Create and open'}</button></AgentModalFooter>
   </AgentActionModal>;

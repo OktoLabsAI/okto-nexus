@@ -51,10 +51,51 @@ test('the history says who receives a message between agents and shows a sender 
 });
 
 test('a handoff notice is a sentence and any other text stays as it is', () => {
-  const notice = extra => chat.messageText(JSON.stringify({kind: 'handoff.directed', handoff_id: 'hof_1', next_step: 'handoff_claim', ...extra}));
+  const read = message => chat.messageContent({preview: '', ...message});
+  const notice = extra => read({body: JSON.stringify({kind: 'handoff.directed', handoff_id: 'hof_1', next_step: 'handoff_claim', ...extra})}).text;
   assert.equal(notice({}), 'Handed over some work.');
   assert.equal(notice({kind: 'handoff.completed', result: 'The notes are ready.'}), 'Finished the work.\n\nThe notes are ready.');
   assert.equal(notice({kind: 'handoff.rejected', reason: 'No access.'}), 'Did not accept the work.\n\nNo access.');
   assert.equal(notice({kind: 'handoff.new_state'}), 'The state of a handoff changed.');
-  for (const text of ['Hello', '{ not json', '{"kind":"note"}', '{"a":1}']) assert.equal(chat.messageText(text), text);
+  for (const text of ['Hello', '{ not json', '{"kind":"note"}', '{"a":1}']) assert.deepEqual(read({body: text}), {text, state: null});
+  assert.equal(read({preview: 'only a preview'}).text, 'only a preview');
+});
+
+test('work that was handed over shows its words and its present state', () => {
+  const body = JSON.stringify({kind: 'handoff.directed', handoff_id: 'hof_1'});
+  const read = (status, text = 'Review the cart.') => chat.messageContent({body, preview: '', handoff: {handoff_id: 'hof_1', status, text}});
+  assert.deepEqual(read('OPEN'), {text: 'Review the cart.', state: 'Not started'});
+  assert.equal(read('CLAIMED').state, 'In progress');
+  assert.equal(read('COMPLETED').state, 'Done');
+  assert.equal(read('NEW_STATE').state, 'Unknown state');
+  assert.equal(read('OPEN', '').text, 'Handed over some work.');
+  // The result is a message of its own, so it does not repeat the state.
+  assert.equal(chat.messageContent({body: JSON.stringify({kind: 'handoff.completed', result: 'Done.'}), preview: '', handoff: {handoff_id: 'h', status: 'COMPLETED', text: 'x'}}).state, null);
+});
+
+test('the composer offers only the ways that reach the agent', () => {
+  assert.deepEqual(chat.askOptions(null, true), {separate: null, because: null});
+  assert.equal(chat.askOptions({answers_messages: true, nexus_tools: true}, true).separate, 'choice');
+  assert.equal(chat.askOptions({answers_messages: true, nexus_tools: false}, false).separate, 'choice');
+  assert.equal(chat.askOptions({answers_messages: true, nexus_tools: false}, true).separate, 'always');
+  const silent = chat.askOptions({answers_messages: false, nexus_tools: true}, false);
+  assert.equal(silent.separate, 'always'); assert.match(silent.because, /does not receive messages/);
+});
+
+test('the history reads as words and does not repeat a line', () => {
+  const lines = message => chat.historyLines({subject: null, preview: '', ...message});
+  assert.deepEqual(lines({subject: 'One question.', preview: 'One question.'}), {title: 'One question.', detail: ''});
+  assert.deepEqual(lines({subject: 'Plan', preview: 'First\n second'}), {title: 'Plan', detail: 'First second'});
+  const body = JSON.stringify({kind: 'handoff.directed', handoff_id: 'hof_1'});
+  const work = lines({subject: 'handoff hof_1 directed to you', body, handoff: {handoff_id: 'hof_1', status: 'CLAIMED', text: 'Review the cart.\nWrite notes.'}});
+  assert.deepEqual(work, {title: 'Review the cart.', detail: 'In progress · Write notes.'});
+  assert.deepEqual(lines({subject: 'x', body: '{"kind":"handoff.completed","result":"All good."}'}), {title: 'Finished the work.', detail: 'All good.'});
+});
+
+test('the conversation with all agents says who works', () => {
+  const person = (name, answering) => ({name, console: answering === null ? null : own({answering})});
+  assert.equal(chat.workingLine([person('Ana', false), person('Laptop', null)]), null);
+  assert.equal(chat.workingLine([person('Ana', true), person('Bo', false)]), 'Ana is working…');
+  assert.equal(chat.workingLine([person('Ana', true), person('Bo', true)]), 'Ana, Bo are working…');
+  assert.equal(chat.workingLine(['a', 'b', 'c', 'd'].map(name => person(name, true))), '4 agents are working…');
 });

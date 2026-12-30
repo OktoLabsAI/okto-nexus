@@ -104,7 +104,7 @@ function AgentObservationInstances({ agentId, workspace }: { agentId: string; wo
   </div>;
 }
 
-/** Receives the single batched summary owned by AgentsView; reads details only after expansion. */
+/** Receives the single batched summary of its owner; reads details only after expansion. */
 export function ExternalAgentActivity({ agentId, workspace, summary }: {
   agentId: string; workspace: string; summary: ObservationReadState<ObservationSummary>;
 }) {

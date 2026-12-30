@@ -53,7 +53,7 @@ def test_approval_status_tabs_filters_and_full_history(decision_state, native_br
 
 
 def open_approvals(page):
-    open_advanced(page, 'Approval history')
+    open_advanced(page, 'Rules', 'Approvals')
 
 
 @pytest.fixture

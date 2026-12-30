@@ -1,21 +1,25 @@
-import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent} from 'react';
-import {ArrowRight, MessagesSquare, SendHorizontal, SquareTerminal} from 'lucide-react';
-import {api, type AgentRow, type ConversationPeer, type MessageRow} from '../api';
+import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode} from 'react';
+import {ArrowRight, ClipboardList, Files, MessagesSquare, SendHorizontal, SquareTerminal, Users} from 'lucide-react';
+import {api, type AgentRow, type ConversationPeer, type MessageRow, type RuntimeFailure} from '../api';
 import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
 import {agentActivity, conversationLabel} from '../agentConsolePresentation';
 import {identities, type AgentIdentity} from '../agentIdentity';
-import {chatStatus, contactList, continues, messageText, otherRecipients, type Contact} from '../chatPresentation';
+import {askOptions, chatStatus, contactList, continues, messageContent, otherRecipients, workingLine, type Contact} from '../chatPresentation';
 import {AgentAvatar, HarnessTag} from '../components/AgentAvatar';
+import {DeliveryFailure} from '../components/DeliveryFailure';
 import {Markdown} from '../components/Markdown';
+import {NativeQuestions} from '../components/NativeQuestions';
 import {agentColor} from '../graph/agentColor';
 import {mcpActivity} from '../mcpConnection';
 
 const PAGE = 30;
+/** Not an agent: the person writes to several agents at once. */
+const EVERYONE = '*';
 
-/** One conversation with one agent. Other ways to send are in Advanced. */
-export function ChatView({selected, onSelect, liveTick, onOpenTerminal, onAgents}: {
+/** The conversation with one agent, or with all of them. */
+export function ChatView({selected, onSelect, liveTick, onOpenTerminal, onAgents, onFiles}: {
   selected: string | null; onSelect: (agentId: string) => void; liveTick: number;
-  onOpenTerminal: (agentId: string) => void; onAgents: () => void;
+  onOpenTerminal: (agentId: string) => void; onAgents: () => void; onFiles: () => void;
 }) {
   const [consoles, setConsoles] = useState<ConsoleList | null>(null);
   const [agents, setAgents] = useState<AgentRow[] | null>(null);
@@ -39,6 +43,7 @@ export function ChatView({selected, onSelect, liveTick, onOpenTerminal, onAgents
   }, [load]);
   const contacts = useMemo(() => contactList(consoles?.items ?? [], agents ?? [], peers), [consoles, agents, peers]);
   const who = useMemo(() => identities(agents ?? [], consoles?.items), [consoles, agents]);
+  const everyone = selected === EVERYONE && contacts.length > 1;
   const current = contacts.find(item => item.id === selected) ?? contacts[0];
   if (!agents && !error) return <p className="p-6 text-sm text-surface-500">Loading…</p>;
   if (!current) return <div className="p-6" data-testid="chat-view">
@@ -50,47 +55,107 @@ export function ChatView({selected, onSelect, liveTick, onOpenTerminal, onAgents
   </div>;
   return <div className="flex h-full min-h-0 flex-col md:flex-row" data-testid="chat-view">
     <nav aria-label="Agents" className="flex shrink-0 gap-1 overflow-x-auto border-b border-surface-200 p-2 dark:border-surface-700 md:w-60 md:flex-col md:overflow-y-auto md:border-b-0 md:border-r">
+      {contacts.length > 1 && <button type="button" aria-current={everyone ? 'true' : undefined} onClick={() => onSelect(EVERYONE)} className={contactStyle(everyone)}>
+        <span className="mr-1 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-200 text-surface-600 dark:bg-surface-700 dark:text-surface-300"><Users size={17} aria-hidden="true"/></span>
+        <span className="font-medium">All agents</span></button>}
       {contacts.map(item => {
-        const state = status(item);
-        return <button key={item.id} type="button" aria-current={item.id === current.id ? 'true' : undefined} onClick={() => onSelect(item.id)}
-          className={`flex min-w-40 items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${item.id === current.id ? 'bg-accent-50 dark:bg-accent-900/40' : 'hover:bg-surface-100 dark:hover:bg-surface-800'}`}>
+        const state = status(item), here = !everyone && item.id === current.id;
+        return <button key={item.id} type="button" aria-current={here ? 'true' : undefined} onClick={() => onSelect(item.id)} className={contactStyle(here)}>
           <AgentAvatar agent={item.identity} size={36} badge live={state.live} className="mr-1"/>
           <span className="min-w-0"><span className="block truncate font-medium">{item.name}</span>
             <span className="block truncate text-xs text-surface-500">{item.lastAt ? conversationLabel(item.lastAt) : state.text}</span></span></button>;
       })}</nav>
-    <Thread key={current.id} contact={current} who={who} allowed={!!consoles?.allowed} liveTick={liveTick} onChanged={load} onOpenTerminal={onOpenTerminal}/>
+    {everyone ? <Everyone contacts={contacts} who={who} liveTick={liveTick} onChanged={load} onFiles={onFiles}/>
+      : <Thread key={current.id} contact={current} who={who} allowed={!!consoles?.allowed} liveTick={liveTick} onChanged={load} onOpenTerminal={onOpenTerminal} onFiles={onFiles}/>}
   </div>;
 }
 
+const contactStyle = (selected: boolean) =>
+  `flex min-w-40 items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${selected ? 'bg-accent-50 dark:bg-accent-900/40' : 'hover:bg-surface-100 dark:hover:bg-surface-800'}`;
 const status = (contact: Contact) => contact.console ? agentActivity(contact.console) : mcpActivity(contact.agent);
+type Who = (agentId: string) => AgentIdentity;
 
-function Thread({contact, who, allowed, liveTick, onChanged, onOpenTerminal}: {
-  contact: Contact; who: (agentId: string) => AgentIdentity; allowed: boolean; liveTick: number; onChanged: () => Promise<unknown>; onOpenTerminal: (agentId: string) => void;
-}) {
+/** The messages of one agent, or of the person, from the oldest to the newest. */
+function useMessages(agentId: string, liveTick: number, onError: (message: string) => void) {
   const [messages, setMessages] = useState<MessageRow[] | null>(null);
   const [total, setTotal] = useState(0);
   const [size, setSize] = useState(PAGE);
-  const [text, setText] = useState('');
-  const [separate, setSeparate] = useState(false);
-  const [projects, setProjects] = useState<{workspace_id: string; display_name: string | null}[]>([]);
-  const [project, setProject] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const end = useRef<HTMLDivElement>(null);
-  const own = contact.console;
-  const read = useCallback((signal?: AbortSignal) => api.messages({agent: contact.id, include_body: 'true',
-    page_size: String(size)}, signal).then(result => {
+  const read = useCallback((signal?: AbortSignal) => api.messages({agent: agentId, include_body: 'true', page_size: String(size)}, signal).then(result => {
     setTotal(result.total);
     setMessages([...result.items].sort((a, b) => a.created_at.localeCompare(b.created_at)));
-  }).catch(reason => {if (!signal?.aborted) setError((reason as Error).message);}), [contact.id, size]);
+  }).catch(reason => {if (!signal?.aborted) onError((reason as Error).message);}), [agentId, size, onError]);
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(() => void read(controller.signal), messages ? 200 : 0);
     return () => {window.clearTimeout(timer); controller.abort();};
   }, [read, liveTick]);
+  return {messages, read, more: messages && total > messages.length ? () => setSize(value => value + PAGE * 2) : null};
+}
+
+function Log({messages, more, empty, children, contact, who, onFiles, onChanged}: {
+  messages: MessageRow[] | null; more: (() => void) | null; empty: string; children?: ReactNode; contact: Contact | null; who: Who; onFiles: () => void; onChanged: () => void;
+}) {
+  const end = useRef<HTMLDivElement>(null);
   const last = messages?.[messages.length - 1]?.message_id;
   useEffect(() => {end.current?.scrollIntoView({block: 'end'});}, [last]);
+  return <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4" role="log" aria-label="Messages">
+    {more && <p className="text-center"><button className="btn btn-secondary" onClick={more}>Show earlier messages</button></p>}
+    {messages?.length === 0 && <p className="pt-10 text-center text-sm text-surface-500">{empty}</p>}
+    {messages?.map((message, index) => <Message key={message.message_id} message={message} contact={contact} who={who} follows={continues(messages[index - 1], message)} onFiles={onFiles} onChanged={onChanged}/>)}
+    {children}
+    <div ref={end}/>
+  </div>;
+}
+
+function Composer({label, placeholder, busy, ready, onSend, children}: {
+  label: string; placeholder: string; busy: boolean; ready: boolean; onSend: (text: string) => Promise<boolean>; children?: ReactNode;
+}) {
+  const [text, setText] = useState('');
+  const submit = (event?: FormEvent) => {
+    event?.preventDefault();
+    const body = text.trim();
+    if (!body || busy || !ready) return;
+    setText('');
+    void onSend(body).then(sent => {if (!sent) setText(value => value || body);});
+  };
+  return <form onSubmit={submit}>
+    <div className="flex items-end gap-2">
+      <textarea aria-label={label} rows={2} value={text} onChange={event => setText(event.target.value)} placeholder={placeholder}
+        onKeyDown={event => {if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {event.preventDefault(); submit();}}}
+        className="max-h-48 min-h-11 flex-1 resize-y rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-surface-600 dark:bg-surface-800"/>
+      <button className="btn btn-primary" disabled={busy || !text.trim() || !ready}><SendHorizontal size={15}/>Send</button></div>
+    {children && <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-surface-500">{children}</div>}
+  </form>;
+}
+
+/** Sends once at a time, and says what happened. */
+function useSending() {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const send = (job: Promise<{approval_required: boolean}>, after: () => void) => {
+    setBusy(true); setError(null); setNotice(null);
+    return job.then(result => {
+      setNotice(result.approval_required ? 'This needs an approval before it is sent.' : null);
+      after();
+      return true;
+    }).catch(reason => {setError((reason as Error).message); return false;}).finally(() => setBusy(false));
+  };
+  const lines = <>{error && <p role="alert" className="mb-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
+    {notice && <p role="status" className="mb-2 text-sm text-surface-500">{notice}</p>}</>;
+  return {busy, send, setError, lines};
+}
+
+function Thread({contact, who, allowed, liveTick, onChanged, onOpenTerminal, onFiles}: {
+  contact: Contact; who: Who; allowed: boolean; liveTick: number; onChanged: () => Promise<unknown>; onOpenTerminal: (agentId: string) => void; onFiles: () => void;
+}) {
+  const [separate, setSeparate] = useState(false);
+  const [work, setWork] = useState(false);
+  const [projects, setProjects] = useState<{workspace_id: string; display_name: string | null}[]>([]);
+  const [project, setProject] = useState('');
+  const {busy, send, setError, lines} = useSending();
+  const own = contact.console;
+  const {messages, read, more} = useMessages(contact.id, liveTick, setError);
   useEffect(() => {
     if (own) return;
     const controller = new AbortController();
@@ -99,20 +164,10 @@ function Thread({contact, who, allowed, liveTick, onChanged, onOpenTerminal}: {
     }).catch(reason => {if (!controller.signal.aborted) setError((reason as Error).message);});
     return () => controller.abort();
   }, [contact.id, !own]);
-  const ready = own ? allowed : !!project;
-  const submit = (event?: FormEvent) => {
-    event?.preventDefault();
-    const body = text.trim();
-    if (!body || busy || !ready) return;
-    setBusy(true); setText(''); setError(null); setNotice(null);
-    const sent = own ? agentConsoleApi.ask(contact.id, body, separate).then(result => result.approval_required)
-      : api.metaHarnessSend({workspace: project, kind: 'message', audience: 'private', to_agent_id: contact.id, body}).then(() => false);
-    sent.then(approval => {
-      setNotice(approval ? 'This message needs an approval before it is sent.' : null);
-      void read(); void onChanged();
-    }).catch(reason => {setError((reason as Error).message); setText(value => value || body);}).finally(() => setBusy(false));
-  };
-  const silent = own && !own.answers_messages;
+  const {separate: option, because} = askOptions(own, work);
+  const refresh = () => {void read(); void onChanged();};
+  const submit = (body: string) => send(own ? agentConsoleApi.ask(contact.id, body, {stateless: option === 'always' || separate, work})
+    : api.metaHarnessSend({workspace: project, kind: work ? 'handoff' : 'message', audience: 'private', to_agent_id: contact.id, body}).then(() => ({approval_required: false})), refresh);
   const state = status(contact);
   const waiting = chatStatus(contact, messages ?? []);
   return <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={`Conversation with ${contact.name}`}>
@@ -122,54 +177,105 @@ function Thread({contact, who, allowed, liveTick, onChanged, onOpenTerminal}: {
         <p className="flex min-w-0"><HarnessTag identity={contact.identity} always><span className="truncate">{contact.identity.harness.label ? '· ' : ''}{state.text}</span></HarnessTag></p></div>
       {own && <button className="btn btn-secondary" disabled={!allowed || !own.active} onClick={() => onOpenTerminal(contact.id)}><SquareTerminal size={15}/>Open terminal</button>}
     </header>
-    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4" role="log" aria-label="Messages">
-      {messages && total > messages.length && <p className="text-center"><button className="btn btn-secondary" onClick={() => setSize(value => value + PAGE * 2)}>Show earlier messages</button></p>}
-      {messages?.length === 0 && <p className="pt-10 text-center text-sm text-surface-500">Write the first message to {contact.name}.</p>}
-      {messages?.map((message, index) => <Message key={message.message_id} message={message} contact={contact} who={who} follows={continues(messages[index - 1], message)}/>)}
+    <Log messages={messages} more={more} empty={`Write the first message to ${contact.name}.`} contact={contact} who={who} onFiles={onFiles} onChanged={refresh}>
+      {!own && <NativeQuestions workspace="all" agent={contact.id}/>}
       {waiting && <p role="status" className="flex items-center gap-3 text-sm text-surface-500">{own?.answering && <AgentAvatar agent={contact.identity} size={32} working/>}{waiting}</p>}
-      <div ref={end}/>
-    </div>
+    </Log>
     <div className="border-t border-surface-200 p-3 dark:border-surface-700">
-      {error && <p role="alert" className="mb-2 text-sm text-red-700 dark:text-red-300">{error}</p>}
-      {notice && <p role="status" className="mb-2 text-sm text-surface-500">{notice}</p>}
-      {silent ? <Silent agent={own} allowed={allowed} onChanged={onChanged}/> : <form onSubmit={submit}>
-        <div className="flex items-end gap-2">
-          <textarea aria-label={`Message to ${contact.name}`} rows={2} value={text} onChange={event => setText(event.target.value)} placeholder={`Write to ${contact.name}…`}
-            onKeyDown={event => {if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {event.preventDefault(); submit();}}}
-            className="max-h-48 min-h-11 flex-1 resize-y rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-surface-600 dark:bg-surface-800"/>
-          <button className="btn btn-primary" disabled={busy || !text.trim() || !ready}><SendHorizontal size={15}/>Send</button></div>
-        {own ? <label className="mt-2 inline-flex items-center gap-2 text-xs text-surface-500" title="The agent answers without its conversation, and nothing is added to it.">
-          <input type="checkbox" checked={separate} onChange={event => setSeparate(event.target.checked)}/>Ask outside its conversation</label>
-          : projects.length > 1 ? <label className="mt-2 inline-flex items-center gap-2 text-xs text-surface-500">Project
-            <select value={project} onChange={event => setProject(event.target.value)} className="rounded border border-surface-300 bg-white px-1 py-0.5 dark:border-surface-600 dark:bg-surface-800">
-              {projects.map((item, index) => <option key={item.workspace_id} value={item.workspace_id}>{item.display_name || `Project ${index + 1}`}</option>)}</select></label> : null}
-      </form>}
+      {lines}
+      <Composer label={`Message to ${contact.name}`} placeholder={work ? `Describe the work for ${contact.name}…` : `Write to ${contact.name}…`} busy={busy} ready={own ? allowed : !!project} onSend={submit}>
+        <label className="inline-flex items-center gap-2" title="Nexus records it as a handoff, with a state and a result.">
+          <input type="checkbox" checked={work} onChange={event => setWork(event.target.checked)}/>Follow as work</label>
+        {option && <label className="inline-flex items-center gap-2" title={because ?? 'A new session does only this, answers and ends. Nothing is added to the conversation of the agent.'}>
+          <input type="checkbox" checked={option === 'always' || separate} disabled={option === 'always'} onChange={event => setSeparate(event.target.checked)}/>Ask outside its conversation</label>}
+        {own && !own.answers_messages && <Allow agent={own} allowed={allowed} onChanged={onChanged}/>}
+        {!own && projects.length > 1 && <label className="inline-flex items-center gap-2">Project
+          <select value={project} onChange={event => setProject(event.target.value)} className="rounded border border-surface-300 bg-white px-1 py-0.5 dark:border-surface-600 dark:bg-surface-800">
+            {projects.map((item, index) => <option key={item.workspace_id} value={item.workspace_id}>{item.display_name || `Project ${index + 1}`}</option>)}</select></label>}
+      </Composer>
+    </div>
+  </section>;
+}
+
+/** Everything between the person and the agents, and one message to several of them. */
+function Everyone({contacts, who, liveTick, onChanged, onFiles}: {
+  contacts: Contact[]; who: Who; liveTick: number; onChanged: () => Promise<unknown>; onFiles: () => void;
+}) {
+  const {busy, send, setError, lines} = useSending();
+  const {messages, read, more} = useMessages('operator', liveTick, setError);
+  const active = contacts.filter(item => item.agent.is_active);
+  const [without, setWithout] = useState<ReadonlySet<string>>(new Set());
+  const chosen = active.filter(item => !without.has(item.id));
+  const toggle = (id: string) => setWithout(current => {const next = new Set(current); if (!next.delete(id)) next.add(id); return next;});
+  const refresh = () => {void read(); void onChanged();};
+  const working = workingLine(contacts);
+  return <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Conversation with all agents">
+    <header className="border-b border-surface-200 px-4 py-3 dark:border-surface-700"><h1 className="font-semibold">All agents</h1>
+      <p className="text-xs text-surface-500">Your messages and every answer to you.</p></header>
+    <Log messages={messages} more={more} empty="Write the first message to your agents." contact={null} who={who} onFiles={onFiles} onChanged={refresh}>
+      {working && <p role="status" className="text-sm text-surface-500">{working}</p>}</Log>
+    <div className="border-t border-surface-200 p-3 dark:border-surface-700">
+      {lines}
+      <Composer label="Message to several agents" placeholder={`Write to ${chosen.length === 1 ? chosen[0].name : `${chosen.length} agents`}…`} busy={busy} ready={chosen.length > 0}
+        onSend={text => send(api.messageAgents(chosen.map(item => item.id), text), refresh)}>
+        <span>To</span>
+        <span role="group" aria-label="Recipients" className="flex flex-wrap gap-1.5">{active.map(item => {
+          const on = !without.has(item.id);
+          return <button key={item.id} type="button" aria-pressed={on} onClick={() => toggle(item.id)}
+            className={`inline-flex items-center gap-1.5 rounded-full border py-0.5 pl-1 pr-2.5 ${on ? 'border-accent-400 bg-accent-50 text-surface-800 dark:bg-accent-900/40 dark:text-surface-100' : 'border-surface-300 opacity-60 dark:border-surface-600'}`}>
+            <AgentAvatar agent={item.identity} size={18}/>{item.name}</button>;
+        })}</span>
+      </Composer>
     </div>
   </section>;
 }
 
 /** The person is on the right. Every agent is on the left with its own face and harness. */
-function Message({message, contact, who, follows}: {message: MessageRow; contact: Contact; who: (agentId: string) => AgentIdentity; follows: boolean}) {
-  const text = messageText(message.body ?? message.preview), time = <p className="mt-1 text-[11px] text-surface-500 dark:text-surface-400">{conversationLabel(message.created_at)}</p>;
-  if (message.from_agent_id === 'operator') return <article className="flex justify-end">
-    <div className="max-w-[85%] rounded-2xl bg-accent-50 px-4 py-2 text-sm dark:bg-accent-900/40 md:max-w-[70%]"><p className="whitespace-pre-wrap break-words">{text}</p>{time}</div></article>;
-  const sender = who(message.from_agent_id), visitor = sender.id !== contact.id, to = otherRecipients(contact, message);
+function Message({message, contact, who, follows, onFiles, onChanged}: {
+  message: MessageRow; contact: Contact | null; who: Who; follows: boolean; onFiles: () => void; onChanged: () => void;
+}) {
+  const {text, state} = messageContent(message);
+  const recipients = message.deliveries.map(item => item.recipient_agent_id), files = message.artifacts?.length ?? 0;
+  const extra = <>{state && <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-full bg-surface-900/5 px-2 py-0.5 text-xs font-medium dark:bg-white/10"><ClipboardList size={12} aria-hidden="true"/>Work · {state}</p>}
+    {message.runtime_result?.partial && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">This answer is not complete.</p>}
+    {files > 0 && <p className="mt-1"><button type="button" className="inline-flex items-center gap-1.5 text-xs underline" onClick={onFiles}><Files size={12}/>{files === 1 ? '1 file' : `${files} files`}</button></p>}
+    <p className="mt-1 text-[11px] text-surface-500 dark:text-surface-400">{conversationLabel(message.created_at)}</p></>;
+  if (message.from_agent_id === 'operator') return <article className="flex flex-col items-end">
+    {(!contact || recipients.length > 1) && <p className="mb-1 flex flex-wrap items-center justify-end gap-1.5 text-xs"><ArrowRight size={12} className="text-surface-400" aria-label="to"/><Recipients ids={recipients} who={who}/></p>}
+    <div className="max-w-[85%] rounded-2xl bg-accent-50 px-4 py-2 text-sm dark:bg-accent-900/40 md:max-w-[70%]"><p className="whitespace-pre-wrap break-words">{text}</p>{extra}</div>
+    {message.deliveries.map(item => item.runtime_failure && <div key={item.delivery_id} className="max-w-[85%] md:max-w-[70%]">
+      <Failure message={message} agentId={item.recipient_agent_id} name={who(item.recipient_agent_id).name} failure={item.runtime_failure} onChanged={onChanged}/></div>)}</article>;
+  const sender = who(message.from_agent_id), visitor = !!contact && sender.id !== contact.id, to = contact && otherRecipients(contact, message);
   return <article className={`flex gap-3 ${follows ? '!mt-1.5' : ''}`} data-sender={sender.id}>
     <div className="w-8 shrink-0">{!follows && <AgentAvatar agent={sender} size={32}/>}</div>
     <div className="min-w-0 max-w-[85%] md:max-w-[70%]">
       {!follows && <p className="mb-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs"><span className="font-semibold">{sender.name}</span><HarnessTag identity={sender}/>
         {to && <><ArrowRight size={12} className="text-surface-400" aria-label="to"/><Recipients ids={to} who={who}/></>}</p>}
       <div className={`w-fit max-w-full rounded-2xl rounded-tl-md px-4 py-2 text-sm ${visitor ? 'agent-visit' : to ? 'border border-surface-200 dark:border-surface-700' : 'bg-surface-100 dark:bg-surface-800'}`}
-        style={visitor ? {'--agent': agentColor(sender.id, sender.color)} as CSSProperties : undefined}><Markdown text={text}/>{time}</div></div></article>;
+        style={visitor ? {'--agent': agentColor(sender.id, sender.color)} as CSSProperties : undefined}><Markdown text={text}/>{extra}</div></div></article>;
 }
 
-function Recipients({ids, who}: {ids: string[]; who: (agentId: string) => AgentIdentity}) {
+/** A connection that Nexus manages did not deliver the message. */
+function Failure({message, agentId, name, failure, onChanged}: {message: MessageRow; agentId: string; name: string; failure: RuntimeFailure; onChanged: () => void}) {
+  const repeated = useRef(false);
+  const dismiss = (reason: string) => api.dismissDelivery(failure, reason).then(onChanged);
+  return <DeliveryFailure agentId={name} failure={failure} onDismiss={() => dismiss('Dismissed in the dashboard')} onSendAgain={async () => {
+    // A second click after a failed dismissal must not send a second copy.
+    if (!repeated.current) await api.metaHarnessSend({workspace: message.workspace_id, kind: 'message', audience: 'private', to_agent_id: agentId,
+      subject: message.subject || undefined, body: message.body ?? message.preview, artifact_ids: message.artifacts});
+    repeated.current = true;
+    await dismiss('Sent again from the dashboard');
+  }}/>;
+}
+
+function Recipients({ids, who}: {ids: string[]; who: Who}) {
   if (ids.length === 0) return <span className="text-surface-500">Not delivered</span>;
-  if (ids.length > 2) return <span className="text-surface-500">{ids.length} agents</span>;
+  if (ids.length > 2) return <span className="text-surface-500" title={ids.map(who).map(item => item.name).join(', ')}>{ids.length} agents</span>;
   return <>{ids.map(who).map(item => <span key={item.id} className="inline-flex items-center gap-1 font-medium"><AgentAvatar agent={item} size={18}/>{item.name}</span>)}</>;
 }
 
-function Silent({agent, allowed, onChanged}: {agent: ConsoleAgent; allowed: boolean; onChanged: () => Promise<unknown>}) {
+/** The choice of the edit form, at the place where the person misses it. */
+function Allow({agent, allowed, onChanged}: {agent: ConsoleAgent; allowed: boolean; onChanged: () => Promise<unknown>}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const allow = () => {
@@ -178,8 +284,7 @@ function Silent({agent, allowed, onChanged}: {agent: ConsoleAgent; allowed: bool
       permission_mode: agent.permission_mode, thinking: agent.thinking, nexus_tools: agent.nexus_tools, accepts_calls: agent.accepts_calls, answers_messages: true})
       .then(onChanged).catch(reason => setError((reason as Error).message)).finally(() => setBusy(false));
   };
-  return <div className="flex flex-wrap items-center gap-3 text-sm">
-    <p className="mr-auto text-surface-500">{agent.name} does not receive messages at once. If you allow it, each message enters its conversation and uses your account.</p>
-    {error && <p role="alert" className="text-red-700 dark:text-red-300">{error}</p>}
-    <button className="btn btn-primary" disabled={busy || !allowed} onClick={allow}>Allow messages</button></div>;
+  return <><button type="button" className="underline" disabled={busy || !allowed} onClick={allow}
+    title={`Each message then enters the conversation of ${agent.name} and uses your account.`}>Let it receive messages at once</button>
+    {error && <span role="alert" className="text-red-700 dark:text-red-300">{error}</span>}</>;
 }

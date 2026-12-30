@@ -40,3 +40,29 @@ def validate_recipient_workspace(uow, agent_id, workspace_id, *, runtime_availab
             'The selected agent has no approved runtime connection in this namespace. Select one of its available namespaces.',
             {'reason': 'AGENT_WORKSPACE_MISMATCH', 'agent_id': agent_id,
              'available_workspaces': result['items']})
+
+
+def group_workspaces(uow, agent_ids, *, runtime_available=True):
+    """``{workspace_id: [agent ids]}`` for one message to several agents.
+
+    A persistent agent and an inbox receive it from any project, so together
+    they need one message. A managed connection works only in its own project.
+    """
+    groups, anywhere, projects = {}, [], ([], [])
+    for agent_id in dict.fromkeys(agent_ids):
+        own = uow.connection.execute('SELECT workspace_id FROM agent_console_profiles WHERE agent_id=?', (agent_id,)).fetchone()
+        found = None if own else recipient_workspaces(uow, agent_id, runtime_available=runtime_available)
+        if found and found['runtime']:
+            if not found['items']:
+                raise OktoNexusError(ErrorCode.CONFLICT, f'{agent_id} has no approved connection in any project.', {'agent_id': agent_id})
+            groups.setdefault(found['items'][0]['workspace_id'], []).append(agent_id)
+        else:
+            anywhere.append(agent_id)
+            projects[0].extend(own or ())
+            projects[1].extend(item['workspace_id'] for item in (found['items'][:1] if found else ()))
+    if anywhere:
+        common = next(iter((*projects[0], *groups, *projects[1])), None)
+        if common is None:
+            raise OktoNexusError(ErrorCode.NOT_FOUND, 'Nexus knows no project yet. Create an agent first.', {})
+        groups.setdefault(common, []).extend(anywhere)
+    return groups

@@ -2,7 +2,7 @@
 
 Requires Nexus 0.2.2, Connector Core 0.0.3 and, for remote hosts, Connector 0.0.2.
 
-In Settings → Global runtime defaults, enable **Include global harness MCPs** to
+In Settings → Expert settings → Connections, enable **Include global harness MCPs** to
 use MCPs already configured in the runtime host's approved harness directory.
 The default is disabled. In Agents → Connections → Harness settings, choose
 **Inherit agent/global policy**, **enabled** or **disabled**. The inherited value

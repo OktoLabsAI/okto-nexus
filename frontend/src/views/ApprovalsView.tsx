@@ -437,10 +437,9 @@ export function ApprovalsView({
             className="text-amber-600 dark:text-amber-400 shrink-0"
           />
           <p className="text-xs text-amber-700 dark:text-amber-300">
-            <b>Interception disabled</b> — the{" "}
-            <code className="font-mono">feature_hitl</code> flag is off, so no
-            new actions are being intercepted. Pending items below remain
-            decidable. Enable it under Settings &rsaquo; Features.
+            <b>Approvals are off.</b> New actions do not wait for you. You can
+            still decide what waits below. To turn them on, select{" "}
+            <b>Ask for my approval</b> in System settings.
           </p>
         </div>
       )}

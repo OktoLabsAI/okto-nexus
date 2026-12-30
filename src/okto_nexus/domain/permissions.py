@@ -284,7 +284,7 @@ class PermissionSet:
         return OktoNexusError(
             ErrorCode.PERMISSION_DENIED,
             f"Agent does not have the '{path}' permission. "
-            "An operator can grant it on the dashboard (Agents -> Permissions).",
+            "An operator can grant it on the dashboard (Advanced -> Rules -> Permissions).",
             {"required_permission": path},
         )
 

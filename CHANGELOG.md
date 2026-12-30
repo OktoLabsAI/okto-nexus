@@ -29,6 +29,9 @@ Persistent agents
 - Let agents hand work to each other. A handoff for one agent and its result
   also arrive at once.
 - Connect each agent to the Nexus tools with a key that ends with its process.
+- Give persistent agents a short list of 20 Nexus tools and short instructions.
+  They read about half of the text at each start. Permissions do not change.
+- Deliver a message to all agents of a project also to its persistent agents.
 - Accept every installed harness version, with a note until an untested version
   connects once.
 - Open terminals only from the Nexus machine. `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED`
@@ -37,8 +40,22 @@ Persistent agents
 Dashboard
 
 - Reduce the menu to Agents, Conversations, Files and Advanced. Conversations is
-  one chat with each agent, and it also shows the messages between agents. The
-  graph, handoffs, statistics, history and administration are in Advanced.
+  one chat with each agent, and it also shows the messages between agents.
+- Send one message to several agents with **All agents**, and record a request as
+  work with **Follow as work**. A handoff in a conversation shows the work and
+  its state. A failed delivery to a remote agent shows its cause there.
+- Reduce Advanced. **History** has messages, events and execution records.
+  **Rules** has permissions, policies, guardrails, approvals, tags and
+  capabilities. **Remote machines and Codex** has the connections that Nexus
+  manages. Earlier page names open the new page.
+- Replace Agent administration with **Access** in the edit window of each agent.
+- Show on one page the settings that a person changes, and move the parameters of the
+  Server to **Expert settings**.
+- Remove the message console, the communication style editor and the participant
+  guide. The API of communication styles stays, and an agent that has a style
+  keeps it until you remove it in **Access**.
+- Ring the bell only for something that waits for a person. A result that nobody
+  opened stays in the list.
 - Give each agent a color and a face from the Nexus mark, or a symbol for its
   job, and let the operator change them and the name. Conversations, terminals,
   the graph and the message history show the face and the icon of the harness.

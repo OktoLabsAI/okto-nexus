@@ -35,3 +35,10 @@ test('returned label is trimmed', () => {
   assert.equal(handoffLabel({handoff_id: 'h1', payload: {title: '  trimmed  '}}), 'trimmed');
   assert.equal(handoffLabel({handoff_id: 'h1', payload: {subject: '\nsubject\t'}}), 'subject');
 });
+
+test('work that is plain text shows its first line', () => {
+  assert.equal(handoffLabel({handoff_id: 'h1', payload: '\n Review the cart.\nThen write notes.'}), 'Review the cart.');
+  assert.equal(handoffLabel({handoff_id: 'h1', payload: '   '}), 'h1');
+  const long = handoffLabel({handoff_id: 'h1', payload: 'a'.repeat(300)});
+  assert.equal(long.length, 120); assert.ok(long.endsWith('…'));
+});

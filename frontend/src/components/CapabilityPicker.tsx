@@ -2,7 +2,7 @@
 // selected capability names + a "+ capability" dropdown listing ONLY names
 // registered in the central capability catalog — no free-form input, so the
 // fail-closed existence gate on POST/PATCH can only trip on registry races.
-// Used by the AgentsView create form and identity editor in place of the
+// Used by the editor of an agent in place of the
 // old comma-separated text input.
 
 import { X } from "lucide-react";

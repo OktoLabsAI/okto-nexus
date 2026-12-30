@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-from dashboard_navigation import open_advanced
+from dashboard_navigation import open_advanced, open_connection
 from test_local_realization import local_setup
 from test_runtime_selection_dashboard import assets
 
@@ -88,8 +88,7 @@ def local_browser(local_setup, assets, request):
 def select_local(page, setup):
     from playwright.sync_api import expect
     _, app, _, _, body, _, _ = setup
-    open_advanced(page, 'Agent administration')
-    page.get_by_test_id('connections-subject').click()
+    open_connection(page, 'subject')
     configure_local_integration(page, body['adapter_id'])
     panel = page.get_by_test_id('runtime-selection')
     expect(panel.get_by_label('Execution host', exact=True)).to_have_count(0)
@@ -118,7 +117,7 @@ def open_message_runtime(page, client, headers, workspace_id):
         response = client.post('/api/v1/steering/messages', headers=headers['operator'], json=dict(
             workspace=workspace_id, to_agent_id='subject', subject=subject, body='Review this work in its message workspace.'))
         assert response.status_code == 200, response.text
-    open_advanced(page, 'Message history')
+    open_advanced(page, 'History', 'Messages')
     page.get_by_test_id('message-row').filter(has_text=subject).first.click()
     recipient = page.get_by_label('Execution recipient', exact=True)
     expect(recipient).to_be_visible()

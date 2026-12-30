@@ -61,6 +61,8 @@ class CreateBody(ProfileBody):
 class AskBody(BaseModel):
     text: str = Field(min_length=1, max_length=200_000)
     stateless: bool = False
+    #: Record it as a handoff, with a state and a result.
+    work: bool = False
 
 
 class OpenBody(BaseModel):
@@ -227,11 +229,15 @@ def build_router() -> APIRouter:
     @router.post("/consoles/{agent_id}/ask")
     async def ask_agent(request: Request, agent_id: str, body: AskBody):
         """Send one message from the operator. The answer arrives in Conversations."""
-        from .routes import _build_message_service
+        from .routes import _build_handoff_service, _build_message_service
         deps, service = request.app.state.deps, request.app.state.agent_console
 
         def ask():
-            workspace_id = service.answering_workspace(agent_id, stateless=body.stateless)
+            workspace_id = service.answering_workspace(agent_id, stateless=body.stateless, work=body.work)
+            if body.work:
+                return _build_handoff_service(deps).handoff_create(
+                    workspace_id=workspace_id, from_agent_id="operator", payload=body.text, visibility="private",
+                    target={"strategy": "direct", "agent_id": agent_id}, stateless=body.stateless)
             return _build_message_service(deps).create_message(
                 workspace_id=workspace_id, from_agent_id="operator", body=body.text,
                 target={"strategy": "direct", "agent_id": agent_id}, stateless=body.stateless)
@@ -241,7 +247,8 @@ def build_router() -> APIRouter:
             result = await anyio.to_thread.run_sync(ask)
         except OktoNexusError as error:
             return _map_error(error)
-        return _ok({"message_id": result.get("message_id"), "approval_required": "message_id" not in result})
+        sent = result.get("message_id"), result.get("handoff_id")
+        return _ok({"message_id": sent[0], "handoff_id": sent[1], "approval_required": not any(sent)})
 
     @router.get("/consoles/{agent_id}/answers/{message_id}")
     async def read_answer(request: Request, agent_id: str, message_id: str):

@@ -253,8 +253,14 @@ An agent makes the call with `stateless=true` in `message_create`, or in
 the result. When the agent does not accept calls, the sender knows it at once.
 You can do the same in **Conversations** with *Ask outside its conversation*.
 
+**Work.** In **Conversations**, *Follow as work* records what you ask as a
+handoff, with a state and a result. **All agents** sends one message to several
+agents. A message to every agent of a project also reaches its persistent agents.
+
 **Nexus tools.** With *Work with other agents*, the harness connects to Nexus
 as this agent. Nexus gives it a key that is valid only while its process runs.
+A persistent agent reads a short list of 20 tools, about half of the text of the
+complete list. A harness that you connect reads the complete list.
 
 **Versions.** Nexus accepts each installed version of the harness. The Agents
 page shows a note for a version that was not tested. The note goes away when
@@ -271,11 +277,9 @@ and copy the command, or the configuration, that the window shows. The window
 tells you when the harness connects. Then the harness is in **Conversations**.
 It reads a message the next time that it checks Nexus.
 
-To configure a client by hand, create an identity in **Advanced → Agent
-administration** and copy its `nxs_...` key immediately: Nexus stores only the
-hash. Capability and tag values must first exist in **Advanced → Tags and
-capabilities**.
-
+To configure a client by hand, copy the address and the `nxs_...` key from the
+same window: Nexus shows the key once and stores only its hash. Capability and
+tag values must first exist in **Advanced → Rules → Tags and capabilities**.
 
 Configure the selected MCP client to use this streamable-HTTP endpoint:
 
@@ -453,44 +457,38 @@ Three pages are enough for everyday use:
 
 - **Agents** — create an agent, open its terminal, and connect a running
   harness;
-- **Conversations** — one chat with each agent;
+- **Conversations** — one chat with each agent, and **All agents** to write to
+  several at once;
 - **Files** — the files that agents shared, with a preview and a download.
 
 The bell appears on these pages when something waits for you. **Advanced** has
-all other pages. It does not change access permissions.
+seven more pages. It does not change access permissions.
 
-- **Graph** — toggle between detailed agent cards and compact activity-sized
-  circles, with profile colours, live presence status badges, recent
-  message flow, unread traffic, open handoffs, and claimed relationships;
-- **Message history** — inbox lanes, peer conversations, undelivered targeting
-  outcomes, receipts, and optional semantic search;
+- **Graph** — detailed agent cards or compact circles, with message flow, open
+  handoffs, and claimed relationships;
+- **Workspace statistics** — sessions, analytics, and coordination health;
 - **Handoffs** — a six-column Kanban including `VERIFYING`, claim details,
   dependency state, verification, cancellation, and results;
-- **Message console** (the existing `Meta-harness` view identity) — private or broadcast messages
-  and handoffs, with agent filtering, aggregated acknowledgement flags, and
-  replies/results in one timeline;
-- **Events** — filtered event history, trace navigation, and live SSE updates;
-- **Memory** — durable memory browse/search/curation when `feature_memory` is
-  enabled;
-- **Workspace statistics** — sessions, analytics, and coordination health;
-- **Work overview** — requested work and the state of each connection;
-- **Agent administration** — identities, keys, activation, roles, capabilities, metadata,
-  colors, permissions, tags, inbound/outbound audiences, communication style,
-  and steering;
-- **Tags and capabilities** — operator-managed capability and tag vocabularies;
-- **Policies** — versioned policies and per-agent bindings;
-- **Guardrails** — groups, versioned content rules, assignments, and scrubbed
-  denial audit;
-- **Communication styles** — versioned communication presets and bindings;
-- **Approval history** — pending, decided, and archived human-in-the-loop actions.
-  Use **Archive** to dismiss a stale or expired request and remove it from the
-  pending badge. The **Archived** tab retains the original request, decision,
-  result, archive time, and operator. Archiving does not grant permission,
-  send a native answer, cancel an already submitted action, or resume a waiting
-  harness. New decisions on archived requests are blocked. The operator-only
+- **History** — every message with its delivery state and optional semantic
+  search, the event log with trace navigation, and the execution records;
+- **Rules** — the permissions of each agent and the permission presets, versioned
+  policies, guardrails, approvals, and the vocabulary of tags and capabilities.
+  Under **Approvals**, use **Archive** to dismiss a stale or expired request. The
+  **Archived** tab retains the original request, decision, result, archive time,
+  and operator. Archiving does not grant permission, send a native answer, cancel
+  an already submitted action, or resume a waiting harness. New decisions on
+  archived requests are blocked. The operator-only
   `POST /api/v1/approvals/{approval_id}/archive` endpoint is idempotent;
-- **Settings** — runtime-manageable settings, feature flags, retention, and
-  database maintenance; metrics use their own header-menu panel.
+- **Remote machines and Codex** — agents that Nexus starts through a connection,
+  their work, and the runtime diagnostics;
+- **Shared memory** — browse, search, and curation when `feature_memory` is
+  enabled;
+- **System settings** — appearance, notifications, access, approvals, and the
+  data that Nexus keeps. **Expert settings** has every parameter of the Server.
+  Metrics use their own header-menu panel.
+
+To change the permissions, tags, role, or state of one agent, edit it in
+**Agents** and select **Access**.
 
 Semantic search requires `embedding_mode=stub` or `local`. `off` returns
 `EMBEDDINGS_UNAVAILABLE` on the REST search endpoint. The `local` provider
@@ -985,7 +983,7 @@ embeddings. Handoffs and other non-message live rows are not age-pruned.
 | `OKTO_NEXUS_METRICS_BEACON_URL` | `--metrics-beacon-url` | `https://nexus-metrics.oktolabs.ai` | Used only in beacon mode |
 | `OKTO_NEXUS_TRANSPORT_SECURITY` | `--transport-security` | `http_https` | `http_https`: HTTP/HTTPS and WS/WSS; `https_only`: HTTPS/WSS only |
 
-**Settings → Transport security** controls the same global policy for the UI,
+**Settings → Expert settings → Security → Transport security** controls the same global policy for the UI,
 HTTP APIs, MCP, and runtime WebSocket links. HTTP and WS are allowed over LAN
 by default; credentials and binding approvals are still required. `https_only`
 rejects plaintext requests, including loopback, with `TLS_REQUIRED` (HTTP 403).
@@ -1181,7 +1179,7 @@ describes the early coordination migrations; it is not the complete R4 schema:
 - **022–026:** versioned attachable policies, communication presets, display
   colors, groups/guardrails, and ephemeral poll tokens.
 
-Automatic runtime recovery is enabled by default under **Settings → Global runtime defaults**.
+Automatic runtime recovery is enabled by default under **Settings → Expert settings → Connections**.
 Recovery scheduling and delivery defaults come from Core's `RuntimeAutomation`
 API, also used by Connector CLI. Nexus retains its transactional inbox and
 authorization checks; the embedded host does not maintain a separate retry policy.
@@ -1603,7 +1601,7 @@ and platform; current Core still evaluates runtime support and containment.
 
 Remote approvals are scoped to the agent and its registered Connector machine
 identity (`connector_id` / `executor_id`), not its hostname or IP address.
-**Settings → Remote machine policy** defaults to **Require approval** when
+**Settings → Expert settings → Security → Remote machine policy** defaults to **Require approval** when
 another machine requests the same agent. The operator can select **Deny another
 machine** or **Accept and revoke previous machine** instead. The first machine
 always requires approval. A reviewed replacement revokes the previous machine's

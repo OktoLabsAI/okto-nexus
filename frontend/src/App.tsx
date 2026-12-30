@@ -46,15 +46,15 @@ import {
 } from "./operatorUnread";
 import { useTheme } from "./hooks/useTheme";
 import { GraphView } from "./views/GraphView";
-import { HomeView } from "./views/HomeView";
 import {clearHomeContinuationRequests} from "./components/home/continuation";
 import {OperationalHome} from "./components/home/OperationalHome";
 import type {HomeAttentionReturn} from "./homeEntryInspection";
-import { AgentsView } from "./views/AgentsView";
 import {ConsolesView} from './views/ConsolesView';
+import {PermissionsView} from './views/PermissionsView';
+import {RemoteConnectionsView} from './views/RemoteConnectionsView';
+import {TabbedPage} from './components/TabbedPage';
 import { MessagesView } from "./views/MessagesView";
 import { HandoffsView } from "./views/HandoffsView";
-import { MetaHarnessView } from "./views/MetaHarnessView";
 import { ChatView } from './views/ChatView';
 import { EventsView } from "./views/EventsView";
 import { MemoryView } from "./views/MemoryView";
@@ -63,7 +63,6 @@ import { WorkspacesView } from "./views/WorkspacesView";
 import { RegistryView } from "./views/RegistryView";
 import { PoliciesView } from "./views/PoliciesView";
 import { GuardrailsView } from "./views/GuardrailsView";
-import { CommunicationView } from "./views/CommunicationView";
 import { ApprovalsView } from "./views/ApprovalsView";
 import { RuntimesView } from "./views/RuntimesView";
 import { ExecutionLogView } from "./views/ExecutionLogView";
@@ -199,18 +198,14 @@ function Dashboard({
   const mayLeaveSettings = () => mayLeavePanel() && (!settingsPending.current || window.confirm('Discard unsaved settings and leave this page?'));
   const viewRef = useRef<View>(view);
   viewRef.current = view;
-  // Operator notifications (#78). visitBaseline is the "seen" marker from
-  // before the operator opened Messages or Meta-harness. Meta-harness uses it
-  // for the "new since your last visit" divider.
-  const [visitBaseline, setVisitBaseline] = useState<string | null>(null);
-  const setView = useCallback((next: View) => {
+  // The open tab of each page that has several. A page remembers its tab.
+  const [tabs, setTabs] = useState<Partial<Record<View, string>>>({});
+  const setView = useCallback((next: View, tab?: string) => {
     if (!mayLeavePanel()) return;
     if (!settingsPending.current || window.confirm('Discard unsaved settings and leave this page?')) {
       settingsPending.current = false;
-      if (OPERATOR_VIEWS.includes(next) && !OPERATOR_VIEWS.includes(viewRef.current)) {
-        setVisitBaseline(readSeenMarker());
-      }
       setViewState(next);
+      if (tab) setTabs(current => ({...current, [next]: tab}));
       setMobileMenuOpen(false);
     }
   }, []);
@@ -221,6 +216,10 @@ function Dashboard({
   const openChat = useCallback((agentId: string) => {setChatAgent(agentId); setView('Chat');}, [setView]);
   const [info, setInfo] = useState<NexusInfo | null>(null);
   const homeEnabled = info?.features?.feature_home !== false;
+  const pageTabs = (getNavigationEntry(view).tabs ?? []).filter(name => homeEnabled || view !== 'Remote' || name !== 'Work');
+  const tab = pageTabs.find(name => name === tabs[view]) ?? pageTabs[0];
+  // The project does not change what these pages show, or the page has its own selector.
+  const everyProject = ['Advanced', 'Settings', 'Remote'].includes(view) || ['Permissions', 'Tags and capabilities'].includes(tab);
   const [sidebarOpen, setSidebarOpen] = useState(
     () => localStorage.getItem("okto-nexus-sidebar") !== "closed",
   );
@@ -293,7 +292,7 @@ function Dashboard({
   const [eventTrace, setEventTrace] = useState("");
   const openTrace = useCallback((traceId: string) => {
     setEventTrace(traceId);
-    setView("Events");
+    setView("History", "Events");
   }, []);
   const [refreshTick, setRefreshTick] = useState(0);
   useEffect(() => {
@@ -332,7 +331,7 @@ function Dashboard({
       setWorkspaceNotice('Keep or close the current draft before changing projects.');return;
     }
     if(next.openContext){if(next.target)setConnectionTarget(next.target);}
-    else setView('Home');
+    else setView('Remote', 'Work');
   };
   useEffect(()=>{
     // The owning modal must unmount before the existing navigation guard can
@@ -445,7 +444,7 @@ function Dashboard({
 
   // Unread messages for the operator. The first answer only seeds the list of
   // reported messages, so opening the dashboard does not toast old messages.
-  // While Messages or Meta-harness is open, the messages count as seen.
+  // While Conversations is open, the messages count as seen.
   const loadOperatorUnread = useCallback(async () => {
     try {
       const data = await api.operatorUnread(readSeenMarker());
@@ -515,11 +514,9 @@ function Dashboard({
     };
     reload();
     window.addEventListener("nexus-workspaces-changed", reload);
-    const timer = view === "Meta-harness" ? window.setInterval(reload, 10000) : undefined;
     return () => {
       active = false;
       window.removeEventListener("nexus-workspaces-changed", reload);
-      if (timer !== undefined) window.clearInterval(timer);
     };
   }, [refreshTick, view]);
 
@@ -608,7 +605,7 @@ function Dashboard({
           </span>)}
         </nav>
         <div className={`ml-auto ${simple && view !== 'Artifacts' ? '' : 'w-full'} sm:w-auto min-w-0 flex items-center gap-2 text-xs`}>
-          {(simple?view==='Artifacts'&&workspaces.length>1:view!=='Home')&&<label className="flex min-w-0 flex-1 sm:flex-none items-center gap-2">
+          {(simple?view==='Artifacts'&&workspaces.length>1:!everyProject)&&<label className="flex min-w-0 flex-1 sm:flex-none items-center gap-2">
           <span className="font-medium">Project</span>
           <select
             value={workspace}
@@ -637,7 +634,7 @@ function Dashboard({
           </label>}
           <GlobalAttentionButton state={globalAttention.state} onOpen={() => {globalAttention.refresh();setView('Attention');}} quiet={simple}/>
           {(!simple || sseStatus !== 'live') && <LiveChip status={sseStatus} />}
-          {!simple&&!(view==='Home'&&homeEnabled)&&<button
+          {!simple&&!(view==='Remote'&&tab==='Work')&&<button
             className="btn btn-secondary !px-2"
             onClick={() => setRefreshTick((t) => t + 1)}
             title={`Refresh ${getNavigationEntry(view).label}`}
@@ -797,25 +794,14 @@ function Dashboard({
       </aside>
 
       <main className="flex-1 min-w-0 overflow-hidden">
-          {view === 'Home' && <div className="h-full flex flex-col min-h-0">
-            <div className="min-h-0 flex-1">
-              {homeEnabled
-                ? <OperationalHome key={workspace} workspace={workspace} workspaces={workspaces} identityKey={identityKey} attentionReturn={homeAttentionReturn}
-                    presentationVersion={info?.home_presentation_versions?.includes(2)?2:1}
-                    refreshTick={refreshTick} latestEvent={latestHomeEvent} streamStatus={sseStatus} onNavigate={setView}
-                    onAttentionChanged={attention.refresh} onSetupAgent={openAddHarness} onWorkspaceChange={pickWorkspace} registerLeaveGuard={registerHomeLeaveGuard}/>
-                : <HomeView key={workspace} workspace={workspace} refreshTick={refreshTick} attention={attention.state}
-                    onRefreshAttention={attention.refresh} onNavigate={setView} workspaces={workspaces} onWorkspaceChange={pickWorkspace} onSetupAgent={openConnectFlow}/>}
-            </div>
-          </div>}
           {view === 'Consoles' && <ConsolesView projects={workspaces.flatMap(item => item.root_realpath && !item.path_redacted ? [item.root_realpath] : [])}
             open={terminalAgent} onOpened={() => setTerminalAgent(null)} onMessage={openChat}/>}
-          {view === 'Chat' && <ChatView selected={chatAgent} onSelect={setChatAgent} liveTick={liveTick} onAgents={() => setView('Consoles')}
+          {view === 'Chat' && <ChatView selected={chatAgent} onSelect={setChatAgent} liveTick={liveTick} onAgents={() => setView('Consoles')} onFiles={() => setView('Artifacts')}
             onOpenTerminal={agentId => {setTerminalAgent(agentId); setView('Consoles');}}/>}
           {view === 'Advanced' && <AdvancedView memoryEnabled={memoryEnabled} onNavigate={setView}/>}
           {view === 'Attention' && <div className="h-full flex flex-col min-h-0">
             {attention.state.status === 'disabled' && <div className="px-4 pt-3 flex flex-wrap gap-2">
-              <button className="btn btn-secondary" onClick={() => setView('Approvals')}>Review approvals</button>
+              <button className="btn btn-secondary" onClick={() => setView('Rules', 'Approvals')}>Review approvals</button>
               <button className="btn btn-secondary" onClick={() => setView('Chat')}>Open Conversations</button>
             </div>}
             <div className="min-h-0 flex-1"><AttentionView
@@ -834,14 +820,6 @@ function Dashboard({
               sseStatus={sseStatus}
             />
           )}
-          {view === "Messages" && (
-            <MessagesView
-              workspace={workspace}
-              liveTick={liveTick}
-              sseStatus={sseStatus}
-              onOpenTrace={openTrace}
-            />
-          )}
           {view === "Handoffs" && (
             <HandoffsView
               workspace={workspace}
@@ -849,25 +827,27 @@ function Dashboard({
               onChanged={loadGraph}
             />
           )}
-          {view === "Meta-harness" && (
-            <div className="h-full flex flex-col min-h-0"><div className="shrink-0 px-4 pt-3 flex justify-end"><button type="button" className="btn btn-secondary" onClick={openConnectFlow}>Connect or resume</button></div>
-            <div className="min-h-0 flex-1"><MetaHarnessView
-              workspace={workspace}
-              workspaces={workspaces}
-              liveTick={liveTick}
-              newSince={visitBaseline}
-            /></div></div>
-          )}
-          {view === "Events" && (
-            <EventsView
-              workspace={workspace}
-              log={eventLog}
-              liveTick={liveTick}
-              sseStatus={sseStatus}
-              trace={eventTrace}
-              onTraceChange={setEventTrace}
-            />
-          )}
+          {view === 'History' && <TabbedPage label="History" tabs={pageTabs} tab={tab} onTab={name => setView('History', name)}>
+            {tab === 'Messages' && <MessagesView workspace={workspace} liveTick={liveTick} sseStatus={sseStatus} onOpenTrace={openTrace}/>}
+            {tab === 'Events' && <EventsView workspace={workspace} log={eventLog} liveTick={liveTick} sseStatus={sseStatus}
+              trace={eventTrace} onTraceChange={setEventTrace}/>}
+            {tab === 'Execution records' && <ExecutionLogView workspace={workspace}/>}
+          </TabbedPage>}
+          {view === 'Rules' && <TabbedPage label="Rules" tabs={pageTabs} tab={tab} onTab={name => setView('Rules', name)}>
+            {tab === 'Permissions' && <PermissionsView/>}
+            {tab === 'Policies' && <PoliciesView workspace={workspace}/>}
+            {tab === 'Guardrails' && <GuardrailsView workspace={workspace}/>}
+            {tab === 'Approvals' && <ApprovalsView workspace={workspace} refreshTick={approvalTick + refreshTick} onChanged={loadApprovalCount}/>}
+            {tab === 'Tags and capabilities' && <RegistryView/>}
+          </TabbedPage>}
+          {view === 'Remote' && <TabbedPage label="Remote machines and Codex" tabs={pageTabs} tab={tab} onTab={name => setView('Remote', name)}>
+            {tab === 'Connections' && <RemoteConnectionsView workspace={workspace} onConnect={openConnectFlow}/>}
+            {tab === 'Work' && <OperationalHome key={workspace} workspace={workspace} workspaces={workspaces} identityKey={identityKey} attentionReturn={homeAttentionReturn}
+              presentationVersion={info?.home_presentation_versions?.includes(2)?2:1}
+              refreshTick={refreshTick} latestEvent={latestHomeEvent} streamStatus={sseStatus} onNavigate={setView}
+              onAttentionChanged={attention.refresh} onSetupAgent={openAddHarness} onWorkspaceChange={pickWorkspace} registerLeaveGuard={registerHomeLeaveGuard}/>}
+            {tab === 'Diagnostics' && <RuntimesView onApprovals={() => setView('Rules', 'Approvals')}/>}
+          </TabbedPage>}
           {view === "Memory" && memoryEnabled && (
             <MemoryView
               workspace={workspace}
@@ -880,22 +860,6 @@ function Dashboard({
           )}
           {view === "Workspaces" && (
             <WorkspacesView scope={workspace} refreshTick={refreshTick} />
-          )}
-          {view === "Agents" && (
-            <AgentsView onChanged={loadGraph} workspace={workspace} />
-          )}
-          {view === "Registry" && <RegistryView />}
-          {view === "Runtimes" && <RuntimesView onApprovals={() => setView("Approvals")} />}
-          {view === "Execution log" && <ExecutionLogView workspace={workspace} />}
-          {view === "Policies" && <PoliciesView workspace={workspace} />}
-          {view === "Guardrails" && <GuardrailsView workspace={workspace} />}
-          {view === "Communication" && <CommunicationView />}
-          {view === "Approvals" && (
-            <ApprovalsView
-              workspace={workspace}
-              refreshTick={approvalTick + refreshTick}
-              onChanged={loadApprovalCount}
-            />
           )}
           {view === "Settings" && <SettingsView onSettingsApplied={loadInfo} onPendingChange={onSettingsPending}/>}
       </main>

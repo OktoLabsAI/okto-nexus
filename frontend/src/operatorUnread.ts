@@ -1,16 +1,15 @@
 // Operator notifications (issue #78). "Unread" is the server-side delivery
-// state that the Messages screen shows: a delivery to the operator that is
+// state of a message: a delivery to the operator that is
 // still in the unread state. The browser keeps one marker, the created_at of
 // the newest unread delivery that the operator has already seen. Messages at
-// or before the marker do not count for the badge, the toast or the divider.
+// or before the marker do not count for the badge or the toast.
 
 export const OPERATOR = "operator";
 export const OPERATOR_SEEN_KEY = "okto-nexus-operator-seen";
 export const BROWSER_NOTIFY_KEY = "okto-nexus-operator-notify";
 
-// The views that show operator messages. Opening one of them marks the
-// unread messages as seen.
-export const OPERATOR_VIEWS: readonly string[] = ["Chat", "Messages", "Meta-harness"];
+// The page that shows the messages for the operator. Opening it marks them as seen.
+export const OPERATOR_VIEWS: readonly string[] = ["Chat"];
 
 export interface OperatorUnreadItem {
   message_id: string;
@@ -33,20 +32,6 @@ export function newItems(
   reported: ReadonlySet<string>,
 ): OperatorUnreadItem[] {
   return items.filter((item) => !reported.has(item.message_id));
-}
-
-// True when a message row has an unread delivery to the operator that is
-// newer than the marker (any unread delivery when there is no marker).
-export function isNewForOperator(
-  deliveries: { recipient_agent_id: string; status: string; created_at: string }[],
-  marker: string | null | undefined,
-): boolean {
-  return deliveries.some(
-    (delivery) =>
-      delivery.recipient_agent_id === OPERATOR &&
-      delivery.status === "unread" &&
-      (!marker || delivery.created_at > marker),
-  );
 }
 
 export function readSeenMarker(): string | null {

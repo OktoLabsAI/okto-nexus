@@ -479,8 +479,8 @@ human review. Diagnostics does not restore data or read a backup automatically.
 
 Keep a consistent backup and compare the exact Agent ID and fields against a
 trusted pre-damage backup/export. If no trusted source exists, preserve the
-missing fields and diagnostic. Restore only reviewed fields through existing
-operator Agent administration; register reviewed capabilities in the canonical
+missing fields and diagnostic. Restore only reviewed fields through the
+**Access** window of the agent; register reviewed capabilities in the canonical
 catalogue first. Never infer skills from runtime names or copy session metadata
 as a replacement profile. Verify the canonical profile afterward. Historical
 sessions remain legacy-unlinked, with no invented endpoint or end timestamp;

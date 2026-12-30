@@ -51,7 +51,7 @@ def dashboard(runtime, dashboard_build):
         page.route(base + "/assets/*", asset)
         try:
             page.goto(base + "/")
-            open_advanced(page, "Approval history")
+            open_advanced(page, "Rules", "Approvals")
             yield page
         finally:
             context.close()

@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-from dashboard_navigation import open_advanced
+from dashboard_navigation import open_connection
 from test_local_realization import local_setup, publish
 from test_runtime_selection_dashboard import assets
 
@@ -71,8 +71,7 @@ def consent_browser(onboarding, assets):
         page.set_default_timeout(15000)
         try:
             page.goto('http://nexus.test/')
-            open_advanced(page, 'Agent administration')
-            page.get_by_test_id('connections-subject').click()
+            open_connection(page, 'subject')
             from test_embedded_preparation_dashboard import configure_local_integration
             configure_local_integration(page)
             yield page, trace
@@ -122,7 +121,7 @@ def test_consent_applies_once_and_second_visit_reuses_binding(onboarding, consen
     stored = page.evaluate('Object.entries(sessionStorage).filter(([key]) => key.startsWith("okto-nexus:r4-binding:")).map(([, value]) => JSON.parse(value))')
     assert bodies[0] in stored
     page.get_by_test_id('agent-connections-subject').get_by_role('button', name='Close', exact=True).click()
-    page.get_by_test_id('connections-subject').click()
+    open_connection(page, 'subject')
     panel = select(page, scope)
     expect(panel.get_by_role('region', name='Connection status')).to_contain_text('Connection: APPROVED')
     expect(panel.get_by_role('button', name='Review connection', exact=True)).to_have_count(0)
