@@ -492,6 +492,14 @@ the handoffs in progress. A persistent agent reports its state through its
 harness, without using a model. When it waits for you, **Answer** opens its
 terminal.
 
+Home also shows what just happened, as it happens. A message or a handoff goes along
+the line from its sender to its receiver, and a result goes back with a check mark.
+Two agents that talk for the first time get a new line. A sentence below the map says
+the same in words. In the lists, a new or changed row has the color of the agent for
+some seconds. Several events play one after the other. Nothing plays when you open the
+page, and the news waits while the page is hidden. If your system asks for reduced
+motion, only the words and the colors stay.
+
 The bell appears on these pages when something waits for you. **Advanced** has
 the pages below. It does not change access permissions.
 

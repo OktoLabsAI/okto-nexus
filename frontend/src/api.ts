@@ -667,7 +667,7 @@ export interface RuntimeFailure extends FailureReason {
 
 /** The last day of all agents, for the start page. */
 export interface TeamSnapshot {
-  window_hours: number; links: TeamLink[]; exchanges: MessageRow[];
+  generated_at: string; window_hours: number; links: TeamLink[]; exchanges: MessageRow[];
   work: {active: TeamWork[]; ended: TeamWork[]; active_total: number; completed: number};
 }
 

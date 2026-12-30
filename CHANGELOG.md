@@ -55,6 +55,9 @@ Dashboard
   does now and for whom, a map of who exchanged messages in the last 24 hours, and
   the handoffs in progress. It replaces the graph and the workspace statistics.
   Their API stays.
+- Show in Home what just happened: messages, handoffs and results move between the
+  agents on the map, new connections draw themselves, and changed rows have the color
+  of the agent for some seconds.
 - Show in Agents and Conversations when an agent works or waits for you.
 - Use names and the words of the work in notifications, and show handoffs written
   as plain text in **Advanced → Handoffs**.

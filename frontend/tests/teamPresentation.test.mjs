@@ -58,3 +58,10 @@ test('lines grow with the messages and stop growing', () => {
 test('time is short and never wrong for a missing date', () => {
   assert.deepEqual([ago(0), ago(4), ago(130), ago(3000), null].map(value => team.elapsed(value, now)), ['just now', '4 min', '2 h', '2 d', '']);
 });
+
+test('a sign follows the line between two agents', () => {
+  const from = {x: 40, y: 40}, to = {x: 300, y: 200}, [, bx, by] = team.linkPath(from, to).match(/Q([\d.]+) ([\d.]+)/).map(Number);
+  assert.deepEqual([team.linkPoint(from, to, 0), team.linkPoint(from, to, 1)], [from, to]);
+  const middle = team.linkPoint(from, to, .5);
+  assert.ok(Math.abs(middle.x - (from.x + 2 * bx + to.x) / 4) < .1 && Math.abs(middle.y - (from.y + 2 * by + to.y) / 4) < .1);
+});

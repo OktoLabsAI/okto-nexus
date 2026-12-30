@@ -69,10 +69,19 @@ export function ringPlace(index: number, count: number): {x: number; y: number} 
   const turn = -Math.PI / 2 + 2 * Math.PI * index / Math.max(count, 1);
   return {x: MAP.width / 2 + 148 * Math.cos(turn), y: MAP.height / 2 - 8 + 94 * Math.sin(turn)};
 }
-/** A line that bends to the middle, so that it does not cross the faces between its ends. */
-export function linkPath(from: {x: number; y: number}, to: {x: number; y: number}): string {
+type Point = {x: number; y: number};
+/** A line bends to the middle, so that it does not cross the faces between its ends. */
+function linkBend(from: Point, to: Point): Point {
   const pull = .45, x = (from.x + to.x) / 2, y = (from.y + to.y) / 2;
-  const bend = {x: x + (MAP.width / 2 - x) * pull, y: y + (MAP.height / 2 - 8 - y) * pull};
+  return {x: x + (MAP.width / 2 - x) * pull, y: y + (MAP.height / 2 - 8 - y) * pull};
+}
+/** A place on that line: 0 is the start and 1 is the end. */
+export function linkPoint(from: Point, to: Point, part: number): Point {
+  const bend = linkBend(from, to), at = (axis: 'x' | 'y') => (1 - part) ** 2 * from[axis] + 2 * (1 - part) * part * bend[axis] + part ** 2 * to[axis];
+  return {x: at('x'), y: at('y')};
+}
+export function linkPath(from: Point, to: Point): string {
+  const bend = linkBend(from, to);
   return `M${from.x.toFixed(1)} ${from.y.toFixed(1)}Q${bend.x.toFixed(1)} ${bend.y.toFixed(1)} ${to.x.toFixed(1)} ${to.y.toFixed(1)}`;
 }
 export const linkWidth = (count: number) => Math.min(6, 1.5 + Math.log2(Math.max(count, 1)));
