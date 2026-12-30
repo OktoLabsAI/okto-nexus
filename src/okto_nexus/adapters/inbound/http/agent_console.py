@@ -156,6 +156,7 @@ def build_router() -> APIRouter:
             for item in items:
                 item["project"] = PurePath(item["project"]).name
                 item["instructions"] = None
+                item["activity"]["tasks"] = [task | {"text": None} for task in item["activity"]["tasks"]]
         return _ok({"allowed": allowed, "harnesses": harnesses, "items": items})
 
     @router.get("/consoles/harnesses/{harness}/models")

@@ -425,10 +425,12 @@ def test_only_a_terminal_with_nexus_tools_waits_for_messages():
         return json.loads(arguments[arguments.index("--settings") + 1])["hooks"] if "--settings" in arguments else None
 
     assert settings(turn=True, tools=True) is None
-    assert set(settings()) == {"SessionStart"}
-    live = settings(tools=True)
-    assert set(live) == {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"}
-    assert live["Stop"][0]["hooks"][0]["asyncRewake"] is True
+
+    def waits(hooks):
+        return {event for event, groups in hooks.items() for group in groups for hook in group["hooks"] if hook.get("asyncRewake")}
+
+    assert waits(settings()) == set()
+    assert waits(settings(tools=True)) == {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"}
 
 
 def test_the_harness_learns_how_a_message_arrives():

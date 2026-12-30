@@ -130,6 +130,10 @@ class SqliteAgentConsoleRepository:
             "WHERE t.agent_id = ? AND t.message_id = ?", (agent_id, message_id)).fetchone()
         return tuple(row) if row is not None else None
 
+    def handoff_payload(self, uow, handoff_id):
+        row = uow.connection.execute("SELECT payload FROM handoffs WHERE handoff_id = ?", (handoff_id,)).fetchone()
+        return row[0] if row is not None else None
+
     def confirm_version(self, uow, *, harness, version, now):
         uow.connection.execute("INSERT OR IGNORE INTO agent_console_versions (harness, version, confirmed_at) "
                                "VALUES (?,?,?)", (harness, version, now))

@@ -52,12 +52,27 @@ print("READY " + json.dumps(dict(args=args, tty=os.isatty(0), folder=os.getcwd()
 size()
 def receive():  # Claude Code runs the background hook again after each message.
     settings = json.loads(args[args.index("--settings") + 1]) if "--settings" in args else {}
-    commands = [hook["command"] for group in settings.get("hooks", {}).get("Stop", []) for hook in group["hooks"]]
+    commands = [hook["command"] for group in settings.get("hooks", {}).get("Stop", []) for hook in group["hooks"] if hook.get("asyncRewake")]
     while commands:
         done = subprocess.run(["/bin/sh", "-c", commands[0]], capture_output=True, text=True)
         if done.returncode != 2: break
         print("WOKEN " + json.dumps(done.stderr), flush=True)
 threading.Thread(target=receive, daemon=True).start()
+def tell(event, **data):  # The hooks that report what the harness does.
+    settings = json.loads(args[args.index("--settings") + 1]) if "--settings" in args else {}
+    for group in settings.get("hooks", {}).get(event, []):
+        for hook in group["hooks"]:
+            if not hook.get("asyncRewake"):
+                subprocess.run(["/bin/sh", "-c", hook["command"]], input=json.dumps(data | dict(hook_event_name=event)), text=True,
+                               env=os.environ | dict(PATH="/usr/bin:/bin"))
+def work(line):
+    tell("UserPromptSubmit", prompt=line.strip())
+    until = time.time() + float(os.environ.get("DEMO_WORK", "2"))
+    if "ask me" in line:
+        tell("PermissionRequest", tool_name="Bash"); print("ALLOW?", flush=True); sys.stdin.readline()
+    while "slowly" in line and time.time() < until: print(".", end="", flush=True); time.sleep(0.2)
+    if "break off" not in line: tell("Stop")
+tell("SessionStart", session_id=session, cwd=os.getcwd())
 for line in sys.stdin:
     history.parent.mkdir(parents=True, exist_ok=True)
     with history.open("a") as stream: stream.write(line)
@@ -65,5 +80,6 @@ for line in sys.stdin:
     if line.startswith("change "):  # The person starts or chooses another conversation.
         _, session, folder = line.split()
         pathlib.Path(os.environ["OKTO_CONSOLE_SESSION"]).write_text(json.dumps(dict(session_id=session, cwd=folder)))
+    work(line)
     print("SAID " + line.strip(), flush=True)
 '''

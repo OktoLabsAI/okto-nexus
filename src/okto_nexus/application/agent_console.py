@@ -6,8 +6,19 @@ import asyncio
 import os
 import uuid
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from typing import Any
 
+from ..domain.agent_activity import (
+    IDLE,
+    OFF,
+    OPEN,
+    WORKING,
+    first_line,
+    notice_handoff,
+    terminal_state,
+    typed_request,
+)
 from ..domain.agent_console import (
     HARNESS_LABELS,
     MAX_TURNS_PER_WINDOW,
@@ -15,6 +26,7 @@ from ..domain.agent_console import (
     TESTED_VERSIONS,
     TURN_WINDOW_SECONDS,
     ConsoleProfile,
+    ConsoleTurn,
     agent_id_from_name,
     harness_arguments,
     harness_models,
@@ -26,7 +38,9 @@ from ..domain.agent_console import (
     validate_size,
     validate_thinking,
 )
+from ..domain.approvals import OPERATOR_AGENT_ID
 from ..domain.base import iso_plus
+from ..domain.handoff import work_text
 from ..domain.ids import resolve_realpath, resolve_workspace_id
 from ..errors import ErrorCode, OktoNexusError
 from .agent_console_keys import ConsoleKeys
@@ -54,6 +68,19 @@ class ConsoleLaunch:
     key: str | None = None
 
 
+@dataclass(frozen=True)
+class _Work:
+    """One answer that runs without a terminal."""
+
+    turn: ConsoleTurn
+    task: asyncio.Task
+    since: float
+
+
+def _iso(epoch: float | None) -> str | None:
+    return None if not epoch else datetime.fromtimestamp(epoch, UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
 class AgentConsoleService:
     def __init__(self, *, factory, repository: AgentConsoleRepository, agents, workspaces,
                  harnesses: HarnessLocator, terminals: ConsoleTerminals, reports: ConsoleReports,
@@ -72,9 +99,11 @@ class AgentConsoleService:
         self._clock = clock
         self._free = lambda: None
         self._opening: dict[str, asyncio.Lock] = {}
-        self._turns: dict[str, asyncio.Task] = {}
+        self._turns: dict[str, _Work] = {}
         # Separate sessions by turn. They never hold the conversation of the agent.
-        self._calls: dict[int, tuple[str, asyncio.Task]] = {}
+        self._calls: dict[int, _Work] = {}
+        # The last message that entered each open terminal, and when.
+        self._entered: dict[str, tuple[ConsoleTurn, float]] = {}
         # Open terminals that can receive a message. Other threads read it.
         self._live: frozenset[str] = frozenset()
         self._versions: dict[str, str | None] = {}
@@ -155,13 +184,42 @@ class AgentConsoleService:
                                       if self._harnesses.has_history(s.harness, s.native_session_id, project)],
                 })
             counts = self._repository.turn_counts(uow, since=iso_plus(self._clock.now_iso(), -TURN_WINDOW_SECONDS))
+            for item in result:
+                item["activity"] = self._activity(uow, item["agent_id"])
         for item in result:
             waiting, recent = counts.get(item["agent_id"], (0, 0))
             item.update(open_conversation=self._current(item["agent_id"]),
                         answering=item["agent_id"] in self._turns, waiting_messages=waiting,
-                        calls=sum(agent_id == item["agent_id"] for agent_id, _ in list(self._calls.values())),
+                        calls=sum(work.turn.agent_id == item["agent_id"] for work in list(self._calls.values())),
                         answers_paused=waiting > 0 and recent >= MAX_TURNS_PER_WINDOW)
         return result
+
+    def _activity(self, uow, agent_id: str) -> dict[str, Any]:
+        """The state of the conversation, and what every session of the agent works on."""
+        def task(turn, since, *, separate=False):
+            handoff = notice_handoff(turn.body)
+            text = work_text(self._repository.handoff_payload(uow, handoff), 2000) if handoff else turn.body
+            return {"text": first_line(text), "from": turn.sender_id, "separate": separate, "since": _iso(since)}
+
+        state, since, tasks = OFF, None, []
+        work, signals = self._turns.get(agent_id), self._terminals.signals(agent_id)
+        if work is not None:
+            state, since, tasks = WORKING, work.since, [task(work.turn, work.since)]
+        elif signals is not None:
+            entered, told = self._entered.get(agent_id), self._reports.state(agent_id)
+            reports = ([told] if told else []) + ([(WORKING, entered[1])] if entered else [])
+            state, since = terminal_state(reports, output_at=signals[0], input_at=signals[1], now=self._clock.now_epoch())
+            typed = self._reports.request(agent_id)
+            if state in (IDLE, OPEN):
+                pass
+            elif entered and (typed is None or entered[1] >= typed[1]):
+                tasks = [task(*entered)]
+            else:
+                tasks = [{"text": typed_request(typed[0]) if typed else None, "from": OPERATOR_AGENT_ID,
+                          "separate": False, "since": _iso(typed[1] if typed else since)}]
+        tasks += [task(item.turn, item.since, separate=True) for item in list(self._calls.values())
+                  if item.turn.agent_id == agent_id]
+        return {"state": state, "since": _iso(since), "tasks": tasks}
 
     def harness_names(self, uow) -> dict[str, str]:
         """The harness of every persistent agent, for the lists that show all agents."""
@@ -301,6 +359,8 @@ class AgentConsoleService:
 
             def ended():
                 self._live -= {agent_id}
+                self._entered.pop(agent_id, None)
+                self._reports.end(agent_id)
                 self._inboxes.release(agent_id)
                 self._keys.revoke(launch.key)
                 self._free()
@@ -324,7 +384,7 @@ class AgentConsoleService:
             return launch.native_session_id
 
     async def close(self, agent_id: str) -> bool:
-        work = {task for owner, task in (*self._turns.items(), *self._calls.values()) if owner == agent_id}
+        work = {item.task for item in (*self._turns.values(), *self._calls.values()) if item.turn.agent_id == agent_id}
         for task in work:
             task.cancel()
         if work:
@@ -337,10 +397,15 @@ class AgentConsoleService:
     def live(self) -> frozenset[str]:
         return self._live
 
-    async def deliver(self, agent_id: str, text: str) -> bool:
+    async def deliver(self, turn: ConsoleTurn, text: str) -> bool:
         """``False`` when the harness cannot receive now, for example while it starts."""
+        agent_id = turn.agent_id
         async with self._opening.setdefault(agent_id, asyncio.Lock()):
-            return agent_id in self._live and await asyncio.to_thread(self._inboxes.send, agent_id, text)
+            since = self._clock.now_epoch()
+            sent = agent_id in self._live and await asyncio.to_thread(self._inboxes.send, agent_id, text)
+            if sent and agent_id in self._live:
+                self._entered[agent_id] = (turn, since)
+            return sent
 
     # -- answers without a terminal --------------------------------------
 
@@ -357,10 +422,11 @@ class AgentConsoleService:
             if not turn.stateless and self._terminals.current(turn.agent_id) is not None:
                 return None
             launch = await asyncio.to_thread(self._prepare, turn.agent_id, None if turn.stateless else "last", turn=True)
+            work = _Work(turn, task, self._clock.now_epoch())
             if turn.stateless:
-                self._calls[turn.turn_id] = (turn.agent_id, task)
+                self._calls[turn.turn_id] = work
             else:
-                self._turns[turn.agent_id] = task
+                self._turns[turn.agent_id] = work
             return launch
 
     def end_turn(self, turn, launch: ConsoleLaunch | None) -> None:

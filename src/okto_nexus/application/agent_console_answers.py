@@ -179,7 +179,7 @@ class AgentConsoleAnswers:
 
     async def _deliver(self, turn: ConsoleTurn) -> None:
         sender = await asyncio.to_thread(self._name, turn.sender_id)
-        if await self._console.deliver(turn.agent_id, live_prompt(turn, sender=sender)):
+        if await self._console.deliver(turn, live_prompt(turn, sender=sender)):
             await asyncio.to_thread(self._delivered, turn)
 
     def _delivered(self, turn: ConsoleTurn) -> None:

@@ -1,7 +1,8 @@
-"""Which conversation is open in each terminal, as the harness reports it.
+"""Which conversation is open in each terminal, and whether the harness works.
 
 A person can start or choose another conversation inside the harness. The
-harness then writes its new identity to one small file for each agent.
+harness then writes its new identity to one small file for each agent. Two files
+next to it have the state and the last request that the person typed.
 """
 
 from __future__ import annotations
@@ -13,8 +14,11 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ....domain.agent_activity import IDLE, STATES
+
 _IDENTITY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{7,127}")
 _LIMIT = 256 * 1024
+_STATE, _PROMPT = ".state", ".prompt"
 
 
 class ReportedConversations:
@@ -33,6 +37,42 @@ class ReportedConversations:
     def forget(self, agent_id: str) -> None:
         with contextlib.suppress(OSError):
             self._file(agent_id).unlink()
+        self.end(agent_id)
+
+    def end(self, agent_id: str) -> None:
+        """The terminal ended. Only its conversation stays known."""
+        for suffix in (_STATE, _PROMPT):
+            with contextlib.suppress(OSError):
+                self._beside(agent_id, suffix).unlink()
+
+    def _beside(self, agent_id: str, suffix: str) -> Path:
+        path = self._file(agent_id)
+        return path.with_name(path.name + suffix)
+
+    @staticmethod
+    def _content(path: Path) -> tuple[str, float] | None:
+        try:
+            with path.open("rb") as stream:
+                return stream.read(_LIMIT).decode("utf-8", "replace"), path.stat().st_mtime
+        except OSError:
+            return None
+
+    def state(self, agent_id: str) -> tuple[str, float] | None:
+        """``(state, time)`` that the harness reported last. One that only started waits."""
+        found = self._content(self._beside(agent_id, _STATE))
+        if found is not None and found[0].strip() in STATES:
+            return found[0].strip(), found[1]
+        started = self._content(self._file(agent_id))
+        return (IDLE, started[1]) if started is not None and started[0].strip() else None
+
+    def request(self, agent_id: str) -> tuple[str, float] | None:
+        """``(text, time)`` of what the person typed last."""
+        found = self._content(self._beside(agent_id, _PROMPT))
+        try:
+            prompt = json.loads(found[0]).get("prompt") if found is not None else None
+        except (ValueError, AttributeError):
+            return None
+        return (prompt, found[1]) if isinstance(prompt, str) else None
 
     def read(self, agent_id: str) -> tuple[str, str, str] | None:
         """``(conversation, folder, time)``, or ``None`` without a usable report."""

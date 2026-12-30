@@ -8,6 +8,7 @@ import errno
 import os
 import signal
 import sys
+import time
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -20,6 +21,8 @@ INPUT_BYTES = 1024 * 1024
 MAX_TERMINALS = 16
 _READ_BYTES = 64 * 1024
 _STOP_SECONDS = 3.0
+# What a harness prints right after a key is the echo of that key.
+_ECHO_SECONDS = 1.0
 
 # The child takes the pseudo terminal as its controlling terminal and becomes
 # the harness. Doing this after exec avoids forking a process with threads.
@@ -76,6 +79,7 @@ class Terminal:
         self._input = bytearray()
         self._size = (0, 0)
         self._watcher: asyncio.Task | None = None
+        self.output_at = self.input_at = 0.0
 
     async def start(self, *, command, directory, columns, rows, environment) -> None:
         import pty
@@ -110,6 +114,8 @@ class Terminal:
         if not data:
             self._loop.remove_reader(self._master)
             return
+        if (now := time.time()) - self.input_at > _ECHO_SECONDS:
+            self.output_at = now
         self._replay.append(data)
         self._replay_size += len(data)
         while self._replay_size > REPLAY_BYTES and len(self._replay) > 1:
@@ -154,6 +160,7 @@ class Terminal:
             return
         if len(self._input) + len(data) > INPUT_BYTES:
             raise OktoNexusError(ErrorCode.CONTENT_TOO_LARGE, "The pasted text is too large for the terminal.", {})
+        self.input_at = time.time()
         idle = not self._input
         self._input += data
         if idle:
@@ -211,6 +218,10 @@ class PosixTerminals:
     def current(self, agent_id):
         terminal = self._live(agent_id)
         return terminal.native_session_id if terminal is not None else None
+
+    def signals(self, agent_id):
+        terminal = self._live(agent_id)
+        return (terminal.output_at, terminal.input_at) if terminal is not None else None
 
     async def start(self, agent_id, native_session_id, *, command, directory, columns, rows, environment, on_end):
         if os.name != "posix":

@@ -31,6 +31,8 @@ Persistent agents
 - Connect each agent to the Nexus tools with a key that ends with its process.
 - Give persistent agents a short list of 20 Nexus tools and short instructions.
   They read about half of the text at each start. Permissions do not change.
+- Know when an agent works, waits for its person or is idle, and what it works on.
+  The harness reports it without a model. Another machine sees the state only.
 - Deliver a message to all agents of a project also to its persistent agents.
 - Accept every installed harness version, with a note until an untested version
   connects once.

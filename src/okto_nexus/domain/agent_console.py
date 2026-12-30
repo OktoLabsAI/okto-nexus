@@ -40,6 +40,14 @@ MCP_SERVER = "okto-nexus-agent"
 _CLAUDE_MCP = json.dumps({"mcpServers": {MCP_SERVER: {
     "type": "http", "url": "${OKTO_CONSOLE_URL}", "headers": {"x-api-key": "${OKTO_CONSOLE_KEY}"}}}})
 _CLAUDE_REPORT = {"type": "command", "command": 'cat > "$OKTO_CONSOLE_SESSION"'}
+# When it works, when it waits for its person and when it ends. A permission
+# that the person gives has no event, so the end of the tool also says "working".
+_TELL = 'echo {} > "$OKTO_CONSOLE_SESSION.state"'
+_CLAUDE_STATES = (("UserPromptSubmit", None, 'cat > "$OKTO_CONSOLE_SESSION.prompt"; ' + _TELL.format("working")),
+                  ("PostToolUse", None, _TELL.format("working")),
+                  ("PermissionRequest", None, _TELL.format("asks")),
+                  ("PreToolUse", "AskUserQuestion|ExitPlanMode", _TELL.format("asks")),
+                  *((event, None, _TELL.format("idle")) for event in ("Stop", "StopFailure", "Interrupt")))
 # It waits in the background and wakes Claude Code when a message arrives. One
 # message ends it, so each of these moments starts it again.
 _CLAUDE_RECEIVE = {"type": "command", "command": 'exec "$OKTO_CONSOLE_PYTHON" -I -S "$OKTO_CONSOLE_RECEIVER"',
@@ -158,6 +166,9 @@ def agent_id_from_name(name) -> str:
 
 def _claude_hooks(*, receive: bool) -> dict:
     hooks = {"SessionStart": [{"hooks": [_CLAUDE_REPORT]}]}
+    for event, matcher, command in _CLAUDE_STATES:
+        hooks.setdefault(event, []).append(({"matcher": matcher} if matcher else {})
+                                           | {"hooks": [{"type": "command", "command": command}]})
     for event in _CLAUDE_RECEIVE_EVENTS if receive else ():
         hooks.setdefault(event, []).append({"hooks": [_CLAUDE_RECEIVE]})
     return {"hooks": hooks}

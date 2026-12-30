@@ -9,6 +9,25 @@ export default function (pi: any) {
     pi.registerMcpServer("okto-nexus-agent", {url, headers: {"x-api-key": "${OKTO_CONSOLE_KEY}"}});
   }
 
+  // Nexus shows whether this agent works, and what the person asked last.
+  const write = (path: string, text: string) => {
+    try {
+      writeFileSync(path, text);
+    } catch {
+      // Nexus then shows less, or continues the conversation that it opened.
+    }
+  };
+  if (report) {
+    const tell = (state: string) => write(report + ".state", state);
+    pi.on("input", (event: any) => {
+      if (event.source !== "extension") write(report + ".prompt", JSON.stringify({prompt: event.text}));
+    });
+    pi.on("agent_start", () => tell("working"));
+    pi.on("agent_settled", () => tell("idle"));
+    pi.on("ui_prompt_start", () => tell("asks"));
+    pi.on("ui_prompt_end", (_event: any, ctx: any) => tell(ctx.isIdle() ? "idle" : "working"));
+  }
+
   // One process waits for the next message. Its text enters the conversation:
   // now when Pi is idle, or after the tools that Pi runs at this moment.
   let waiting: any = null;
@@ -28,13 +47,7 @@ export default function (pi: any) {
 
   // A person can start or choose another conversation with /new or /resume.
   pi.on("session_start", (_event: any, ctx: any) => {
-    if (report) {
-      try {
-        writeFileSync(report, JSON.stringify({session_id: ctx.sessionManager.getSessionId(), cwd: ctx.cwd}));
-      } catch {
-        // Nexus then continues the conversation that it opened.
-      }
-    }
+    if (report) write(report, JSON.stringify({session_id: ctx.sessionManager.getSessionId(), cwd: ctx.cwd}));
     if (inbox && python && receiver) receive();
   });
   pi.on("session_shutdown", () => {
