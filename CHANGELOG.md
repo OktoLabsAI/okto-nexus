@@ -42,7 +42,6 @@ Dashboard
 - Add **Connect a running harness**: one command for the harness and a status
   that shows when it connected.
 - Remove the automatic welcome window and the automatic metrics question.
-- Do not show the work of a disconnected Connector as running.
 
 ### 0.3.10
 
@@ -88,6 +87,14 @@ Chain limits
   three chain limits, and document all four (#65).
 - Name the limit, its value and the chain in the cap error, and send one notice
   for each stopped chain to the operator and to the agent that started it (#65).
+
+Long sessions, Connector and Home
+
+- Free acknowledged events before Core refuses new work. Before, a long session
+  stopped accepting turns when it reached 80 percent of the event quota.
+- Accept the containment fields of a session in Connector, so `runtime inspect`
+  and `runtime status` work again.
+- Do not show the work of a disconnected Connector as running in Home.
 
 Command line, documentation and tests
 
