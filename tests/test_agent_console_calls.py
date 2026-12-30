@@ -111,7 +111,8 @@ def test_an_answer_goes_to_the_conversation_that_asked(world, callee, accepts): 
     # Without "Receive messages at once" the answer waits in the inbox of the agent.
     asked = world.send("reviewer", "asker", "Which size?")
     world.send("asker", "reviewer", "Large.", parent_message_id=asked, stateless=True)
-    assert unread(world, "reviewer") == 1 and world.turns() == ["answered"]
+    world.wait(lambda: world.turns() == ["answered"])
+    assert unread(world, "reviewer") == 1
     # A new task below an answer is a task, so it starts a session.
     asked = world.send("asker", "reviewer", "Is it ready?")
     told = world.send("reviewer", "asker", "Yes.", parent_message_id=asked)
