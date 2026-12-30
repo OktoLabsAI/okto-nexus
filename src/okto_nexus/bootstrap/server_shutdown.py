@@ -109,9 +109,13 @@ class ServerShutdownCoordinator:
                 self.connection_tests.closed = True
             self.host.begin_drain()
             self._task = asyncio.create_task(self._drain_then_close(), name="server-shutdown-recovery")
-        await asyncio.wait((self._task,), timeout=max(
-            0.0, self.deadline - asyncio.get_running_loop().time()))
-        return self.status()
+        loop = asyncio.get_running_loop()
+        while True:
+            await asyncio.wait((self._task,), timeout=max(0.0, self.deadline - loop.time()))
+            # A timer can end one clock step early (15 ms on Windows). The answer
+            # must not deny a force that the deadline allows.
+            if self._task.done() or loop.time() >= self.deadline:
+                return self.status()
 
     async def request_safety_shutdown(self, *, timeout_seconds=50.0, latch_service=True):
         """Internal termination/reset keeps the owned containment contract.

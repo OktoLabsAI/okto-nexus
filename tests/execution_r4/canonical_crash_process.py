@@ -45,8 +45,15 @@ def queue_human_inputs(app, client, opened):
         assert response.status_code == 200, response.text
 
     pause(True)
-    response = client.get(path + '/interaction', params=query)
-    assert response.status_code == 200, response.text
+    # The first capacity observation can follow the opening.
+    deadline = time.monotonic() + 15
+    while True:
+        response = client.get(path + '/interaction', params=query)
+        assert response.status_code == 200, response.text
+        if response.json()['next_turn']['supported']:
+            break
+        assert time.monotonic() < deadline, response.text
+        time.sleep(.05)
     revision = response.json()['next_turn']['capability_revision']
     inputs = {}
     for intent in ('original-queued-input', 'retained-follower'):

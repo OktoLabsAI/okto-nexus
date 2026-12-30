@@ -99,6 +99,8 @@ Sessions that Nexus manages
   Nexus now removes them from the journal and keeps the complete history itself. A
   session on a remote Connector still has this limit.
 - Connect a project whose name has `/`, `\` or `:`.
+- Offer the forced shutdown exactly when its deadline ends. On Windows the answer could
+  come one clock step early and refuse it.
 - Show the terminal and the input of a reused session. The page waited for steps that
   belong only to a new one.
 

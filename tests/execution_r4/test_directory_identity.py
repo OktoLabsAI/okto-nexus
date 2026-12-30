@@ -58,6 +58,7 @@ def test_macos_reads_one_volume_uuid_for_every_folder_of_the_volume(tmp_path):
     assert volume_identity.stable_volume_id('/dev', 0) is None
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows files have no block device number')
 def test_linux_volume_uuid_comes_from_the_block_device(tmp_path, monkeypatch):
     (tmp_path / 'ABCD-1234').write_text('')
     monkeypatch.setattr(volume_identity.sys, 'platform', 'linux')
