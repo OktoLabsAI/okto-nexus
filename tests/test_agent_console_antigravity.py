@@ -66,7 +66,7 @@ def until(check, seconds=10):
 
 
 def processes(root):
-    lines = subprocess.run(["/bin/ps", "-axo", "command"], capture_output=True, text=True).stdout.splitlines()
+    lines = subprocess.run(["/bin/ps", "-axwwo", "command"], capture_output=True, text=True).stdout.splitlines()
     return [line for line in lines if str(root / "bin" / "agy") in line]
 
 
