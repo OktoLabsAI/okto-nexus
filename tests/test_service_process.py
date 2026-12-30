@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
 
-def test_concurrent_detached_start_survives_cli_exit_reuses_and_drains(tmp_path):
+def test_concurrent_detached_start_survives_cli_exit_reuses_and_drains(tmp_path, detached_processes):
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]

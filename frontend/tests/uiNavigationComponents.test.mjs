@@ -33,20 +33,30 @@ function buttons(tree,result=[]) {
   React.Children.forEach(tree.props.children,child=>buttons(child,result));return result;
 }
 
-test('actual sidebar renders only four primary destinations plus Advanced, preserving legacy IDs and unread badge',()=>{
-  const markup=html(NavigationSidebar,{view:'Home',unread:7,onNavigate(){}});
+test('actual sidebar renders only three everyday destinations plus the Administrator and Advanced, preserving legacy IDs and unread badge',()=>{
+  const markup=html(NavigationSidebar,{view:'Handoffs',unread:7,onNavigate(){}});
   assert.equal((markup.match(/<button/g)||[]).length,5);
-  assert.deepEqual([...markup.matchAll(/data-view="([^"]+)"/g)].map(x=>x[1]),['Home','Meta-harness','Graph','Artifacts','Advanced']);
-  assert.match(markup,/Conversations/);assert.match(markup,/unread-badge-Meta-harness/);
-  assert.doesNotMatch(markup,/data-view="(?:Messages|Attention|Agents|Runtimes|Settings)"/);
+  assert.deepEqual([...markup.matchAll(/data-view="([^"]+)"/g)].map(x=>x[1]),['Consoles','Chat','Artifacts','Administrator','Advanced']);
+  assert.match(markup,/Conversations/);assert.match(markup,/unread-badge/);
+  assert.doesNotMatch(markup,/data-view="(?:History|Attention|Rules|Remote|Settings)"/);
 });
 
 test('nested advanced destination selects Advanced and navigation callbacks receive exact IDs',()=>{
-  const calls=[],tree=NavigationSidebar({view:'Runtimes',unread:0,onNavigate:id=>calls.push(id)});
+  const calls=[],tree=NavigationSidebar({view:'Remote',unread:0,onNavigate:id=>calls.push(id)});
   const actual=buttons(tree);assert.equal(actual.filter(x=>x.props['aria-current']==='page').length,1);
   assert.equal(actual.find(x=>x.props['aria-current']==='page').props['data-view'],'Advanced');
-  actual.find(x=>x.props['data-view']==='Meta-harness').props.onClick();assert.deepEqual(calls,['Meta-harness']);
-  assert.doesNotMatch(html(NavigationSidebar,{view:'Runtimes',unread:0,onNavigate(){}}),/unread-badge/);
+  actual.find(x=>x.props['data-view']==='Chat').props.onClick();assert.deepEqual(calls,['Chat']);
+  assert.doesNotMatch(html(NavigationSidebar,{view:'Remote',unread:0,onNavigate(){}}),/unread-badge/);
+});
+
+test('Advanced lists its pages, and a tabbed page shows which subject is open',()=>{
+  const {AdvancedView}=load(new URL('../src/views/AdvancedView.tsx',import.meta.url));
+  const {TabbedPage}=load(new URL('../src/components/TabbedPage.tsx',import.meta.url));
+  const list=html(AdvancedView,{memoryEnabled:false,onNavigate(){}});
+  for(const name of ['Handoffs','History','Rules','Managed connections','System settings'])assert.match(list,new RegExp('>'+name+'<'));
+  assert.doesNotMatch(list,/Shared memory|Agent administration|Communication styles/);
+  const page=html(TabbedPage,{label:'History',tabs:['Messages','Events'],tab:'Events',onTab(){},children:'the events'});
+  assert.match(page,/aria-label="History"/);assert.match(page,/aria-selected="true"[^>]*>Events</);assert.match(page,/the events/);
 });
 
 test('global bell displays active all-project counts and last-known stale state explicitly',()=>{
@@ -72,4 +82,12 @@ test('global bell rejects project/filter-specific counts and remains operable fo
   }
   let opens=0;const tree=GlobalAttentionButton({state:state({status:'disabled'}),onOpen(){opens++;}});
   assert.equal(tree.props.disabled,undefined);tree.props.onClick();assert.equal(opens,1);
+});
+
+test('a result that nobody opened does not ring the bell',()=>{
+  const result={filters:{state:'active',seen:'all'},total:2,counts:{action_required:0,watch:2,priority:{'10':2,'20':0,'30':0}}};
+  const quiet=summary=>html(GlobalAttentionButton,{state:state({status:'ready',summary}),onOpen(){},quiet:true});
+  assert.equal(quiet(result),'');
+  const both=quiet({...result,total:4,counts:{action_required:1,watch:3,priority:{'10':2,'20':1,'30':1}}});
+  assert.match(both,/>2<\/span>/);assert.match(both,/1 need action, 1 to watch/);
 });

@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 import pytest
+from dashboard_navigation import open_connection
 from test_local_realization import local_setup
 from test_embedded_preparation_dashboard import local_browser
 from test_runtime_selection_dashboard import assets
@@ -14,22 +15,31 @@ pytestmark = pytest.mark.skipif(os.environ.get('OKTO_NEXUS_UI_CAMPAIGN') != '1',
 def test_global_auto_claim_and_agent_override(local_setup, local_browser):
     from playwright.sync_api import expect
     page, _ = local_browser
-    page.get_by_test_id('header-menu').click()
-    page.get_by_role('button', name='Settings', exact=True).click()
-    policy = page.get_by_role('region', name='Global runtime defaults', exact=True)
+    def open_defaults():
+        page.get_by_test_id('header-menu').click()
+        page.get_by_role('button', name='Settings', exact=True).click()
+        page.get_by_test_id('settings-expert').click()
+        page.get_by_role('tab', name='Connections', exact=True).click()
+        return page.get_by_role('region', name='Global runtime defaults', exact=True)
+    def defaults():
+        return local_setup[2].get('/api/v1/agents/subject/runtime-policy', headers=local_setup[3]['operator']).json()['data']['defaults']
+    policy = open_defaults()
     choice = policy.get_by_label('Automatically claim broadcast handoffs', exact=True)
     expect(choice).to_have_value('false')
     choice.select_option('true')
-    policy.get_by_role('button', name='Save global runtime defaults', exact=True).click()
+    assert defaults()['broadcast_handoff_auto_claim'] is False
+    page.get_by_test_id('save-settings').click()
     expect(policy.get_by_role('status')).to_have_text('Runtime policy saved.')
     expect(policy.get_by_text('Automatic acquisition is disabled on this server.', exact=False)).to_be_visible()
-    policy.get_by_role('button', name='Reload runtime policy', exact=True).click()
+    page.reload()
+    policy = open_defaults()
+    choice = policy.get_by_label('Automatically claim broadcast handoffs', exact=True)
     expect(choice).to_have_value('true')
+    assert defaults()['broadcast_handoff_auto_claim'] is True
     target = Path('output/playwright/auto-claim-policy')
     target.mkdir(parents=True, exist_ok=True)
     policy.screenshot(path=str(target / 'global-defaults.png'))
-    page.get_by_role('button', name='Agents', exact=True).click()
-    page.get_by_test_id('connections-subject').click()
+    open_connection(page, 'subject')
     panel = page.get_by_test_id('agent-action-subject')
     choice = panel.get_by_label('Automatically claim broadcast handoffs', exact=True)
     expect(choice).to_have_value('inherit')
@@ -40,7 +50,7 @@ def test_global_auto_claim_and_agent_override(local_setup, local_browser):
         assert uow.connection.execute('SELECT COUNT(*) FROM agent_runtime_overrides').fetchone()[0] == 0
     panel.get_by_role('button', name='Finish', exact=True).click()
     expect(panel).to_have_count(0)
-    page.get_by_test_id('connections-subject').click()
+    open_connection(page, 'subject')
     panel = page.get_by_test_id('agent-action-subject')
     expect(panel.get_by_label('Automatically claim broadcast handoffs', exact=True)).to_have_value('false')
     panel.get_by_label('Automatically claim broadcast handoffs', exact=True).select_option('inherit')
@@ -59,8 +69,7 @@ def test_import_cannot_rebase_stale_automation_policy(local_setup, local_browser
     from playwright.sync_api import expect
     from test_runtime_policy_defaults import save
     page, _ = local_browser
-    page.get_by_role('button', name='Agents', exact=True).click()
-    page.get_by_test_id('connections-subject').click()
+    open_connection(page, 'subject')
     panel = page.get_by_test_id('agent-action-subject')
     choice = panel.get_by_label('Automatically claim broadcast handoffs', exact=True)
     expect(choice).to_have_value('inherit')

@@ -263,7 +263,7 @@ raise SystemExit(main(sys.argv[1:]))
     requests = [p for p in (path.parent / 'requests').glob('*.json') if p.name != 'latest.json']
     assert len(requests) == 1 and json.loads(requests[0].read_text(encoding='utf-8'))['state'] == 'uncertain'
     before = snapshot(cli)
-    entrypoint = Path(sys.executable).with_name('okto-nexus.exe' if os.name == 'nt' else 'okto-nexus')
+    entrypoint = coordination.installed_entrypoint()
     resumed = subprocess.run([str(entrypoint), 'participant', 'smoke', 'exchange', *base(cli)],
         cwd=cli.project, env=environment, capture_output=True, text=True, encoding='utf-8', timeout=90)
     assert resumed.returncode == 0, resumed.stderr

@@ -4,6 +4,8 @@
 // Live-aware (debounced refetch on SSE ticks), keyboard navigable. Semantic
 // search (Frente 3) ranks by cosine and degrades gracefully when off.
 
+import { historyLines } from "../chatPresentation";
+import { AgentFace } from "../components/AgentAvatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
@@ -54,24 +56,18 @@ function recipientsKey(m: MessageRow): string {
   return `${m.from_agent_id} → ${to.length ? to.join(", ") : "(no recipient)"}`;
 }
 
-const PREVIEW_CHARS = 120;
-
-// Body preview line: the preview field when the API sends one, else the
-// first 120 characters of the body.
-function previewText(m: MessageRow): string {
-  const text = m.preview || (m.body ?? "").slice(0, PREVIEW_CHARS);
-  return text.replace(/\s+/g, " ").trim();
-}
-
 function MessageRowItem({
   m,
+  agents,
   active,
   onClick,
 }: {
   m: MessageRow;
+  agents: AgentRow[];
   active: boolean;
   onClick: () => void;
 }) {
+  const content = historyLines(m);
   return (
     <button
       onClick={onClick}
@@ -83,16 +79,16 @@ function MessageRowItem({
       data-testid="message-row"
     >
       <div className="flex items-center gap-2 flex-wrap text-xs">
-        <span className="font-mono text-accent-600 dark:text-accent-400">
-          {m.from_agent_id}
+        <span className="inline-flex items-center gap-1 font-mono text-accent-600 dark:text-accent-400">
+          <AgentFace id={m.from_agent_id} agents={agents}/>{m.from_agent_id}
         </span>
         <span className="text-surface-400">→</span>
         {m.deliveries.slice(0, 3).map((d) => (
           <span
             key={d.delivery_id}
-            className="font-mono text-surface-700 dark:text-surface-300"
+            className="inline-flex items-center gap-1 font-mono text-surface-700 dark:text-surface-300"
           >
-            {d.recipient_agent_id}
+            <AgentFace id={d.recipient_agent_id} agents={agents}/>{d.recipient_agent_id}
             <span className={`ml-1 chip ${LANE_CHIP[d.status] ?? LANE_CHIP.read}`}>
               {d.status}
             </span>
@@ -111,14 +107,14 @@ function MessageRowItem({
         </span>
       </div>
       <div className="text-surface-700 dark:text-surface-300 mt-1 truncate text-xs font-medium">
-        {m.subject ?? ""}
+        {content.title}
       </div>
-      {previewText(m) && (
+      {content.detail && (
         <div
           className="text-surface-500 dark:text-surface-400 truncate text-xs"
           data-testid="message-preview"
         >
-          {previewText(m)}
+          {content.detail}
         </div>
       )}
     </button>
@@ -495,8 +491,8 @@ export function MessagesView({
                       <span className="text-surface-400 dark:text-surface-500 w-5 tabular-nums">
                         {i + 1}.
                       </span>
-                      <span className="font-mono text-accent-600 dark:text-accent-400">
-                        {h.from_agent_id}
+                      <span className="inline-flex items-center gap-1 font-mono text-accent-600 dark:text-accent-400">
+                        <AgentFace id={h.from_agent_id} agents={agents}/>{h.from_agent_id}
                       </span>
                       <span
                         className="chip bg-accent-100 text-accent-700 dark:bg-accent-900/40 dark:text-accent-300 tabular-nums"
@@ -538,6 +534,7 @@ export function MessagesView({
                     {open &&
                       g.rows.map((m) => (
                         <MessageRowItem
+ agents={agents}
                           key={m.message_id}
                           m={m}
                           active={selected?.message_id === m.message_id}
@@ -552,6 +549,7 @@ export function MessagesView({
             <div className="divide-y divide-surface-100 dark:divide-surface-700/50">
               {items.map((m) => (
                 <MessageRowItem
+ agents={agents}
                   key={m.message_id}
                   m={m}
                   active={selected?.message_id === m.message_id}

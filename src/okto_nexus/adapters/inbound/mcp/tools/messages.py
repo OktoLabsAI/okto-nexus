@@ -122,6 +122,7 @@ _P_NO_REPLY = (
     "Set true to mark this message as final (optional, default false). It reaches the "
     "recipient inbox but starts no runtime turn, so no reply is expected."
 )
+_P_STATELESS = "New session for this alone: answers, ends."
 _P_TRACE = (
     "Trajectory trace_id to stamp on this message (optional; non-empty string, "
     "max 128 chars). Needs the feature_trace flag ON, else accepted and ignored; "
@@ -130,8 +131,8 @@ _P_TRACE = (
 
 
 def runtime_message_context():
-    from ...http.identity_ctx import runtime_request_context
-    return runtime_request_context()
+    from ...http.identity_ctx import coordination_request_context
+    return coordination_request_context()
 
 
 def wake_runtime(deps):
@@ -274,6 +275,7 @@ def build_service(deps: Any, *, register_approval_executor=True) -> MessageServi
             work_validator=lambda uow, **kwargs: validate_runtime_work(deps, uow, **kwargs)),
         runtime_wake=lambda: wake_runtime(deps),
         coordination_requests=repos.coordination_requests,
+        console_answers=lambda: getattr(deps, "console_answers", None),
     )
 
     # Approved re-execution (BR2): one executor per intercepted action key.
@@ -314,6 +316,7 @@ def register(server: Any, deps: Any) -> None:
         ] = None,
         no_reply: Annotated[bool, Field(description=_P_NO_REPLY)] = False,
         client_request_id: Annotated[str | None, Field(description="Optional durable request ID: 30-day deduplication with metadata references. Recover via coordination_request_get; details in tool docs.")] = None,
+        stateless: Annotated[bool, Field(description=_P_STATELESS)] = False,
     ) -> dict[str, Any]:
         """Send a message. Returns recipients + delivered_count, or creation/approval references with client_request_id. Docs: okto-nexus://reference/tool-docs/messages."""
         require_json_object_param("target", target)
@@ -332,6 +335,7 @@ def register(server: Any, deps: Any) -> None:
             session_secret=session_secret,
             no_reply=no_reply,
             client_request_id=client_request_id,
+            stateless=stateless,
         )
 
     @server.tool()

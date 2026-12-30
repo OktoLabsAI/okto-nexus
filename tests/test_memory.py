@@ -600,6 +600,17 @@ def test_ts5_recent_browse_newest_first_with_bounded_preview(tmp_path):
     assert "content" not in oldest
 
 
+def test_memories_of_the_same_instant_keep_their_order(tmp_path):
+    # The clock of Windows moves in steps of some milliseconds.
+    deps, tools, root, _ = make_env(tmp_path)
+    made = [_put(tools, root, title=f"note {number}", content="same")["memory_id"] for number in range(6)]
+    with deps.connection_factory.unit_of_work() as uow:
+        uow.connection.execute("UPDATE memories SET created_at = '2026-01-01T00:00:00.000000Z'")
+    for query in ({}, {"query": "same"}):
+        found = _ok(tools["memory_search"](project_root=root, **query))
+        assert [item["memory_id"] for item in found["items"]] == made[::-1]
+
+
 # --------------------------------------------------------------------------- #
 # T5 / TS6 - supersede: bilateral, linear, atomic
 # --------------------------------------------------------------------------- #

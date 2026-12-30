@@ -6,9 +6,9 @@ def connection_presence(connection, *, is_active=True):
     """Runtime connections override activity timestamps for configured agents."""
     if not is_active:
         return 'offline'
-    if not connection or connection['status'] in ('MCP only', 'Local', 'Not configured'):
+    if not connection or connection['status'] in ('MCP only', 'Local', 'Not configured', 'Inbox only'):
         return None
-    if connection['status'] in ('Ready', 'Connected'):
+    if connection['status'] in ('Ready', 'Connected', 'Available'):
         return 'present'
     if connection['status'] in ('Recovering', 'Reconnecting'):
         return 'stale'
@@ -114,4 +114,11 @@ def agent_connection_statuses(uow, now_iso):
         rank = ['Offline', 'Revoked', 'Needs attention', 'Reconnecting', 'Awaiting approval', 'Completing setup', 'Connected']
         if item['status'] != 'MCP only' and rank.index(state) > rank.index(item['status']):
             item['status'] = state
+    # Nexus starts these agents itself, so no host has to be connected.
+    for agent_id, answers, calls in uow.connection.execute(
+            'SELECT agent_id,answers_messages,accepts_calls FROM agent_console_profiles'):
+        item = result.setdefault(agent_id, dict(runtime_integrated=False))
+        item['stateless_calls'] = bool(calls)
+        if not item['runtime_integrated']:
+            item |= dict(location='local', hosts=[], status='Available' if answers or calls else 'Inbox only')
     return result

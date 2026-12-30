@@ -20,6 +20,7 @@ from nexus_connector_core.protocol import canonical_json
 from ..adapters.outbound.sqlite.connection import ConnectionFactory
 from ..adapters.outbound.sqlite.execution_agent_revisions import current_agent_revisions
 from ..adapters.outbound.sqlite.execution_dispatch_ownership import record_saved_opening_reservation_release
+from ..domain.base import utc_now_iso
 from ..errors import ErrorCode, OktoNexusError
 from .execution_binding_proposals import _agent_guard
 from .execution_leases import ExecutionChannel, require_applied_dispatch_lease, require_execution_lane
@@ -290,7 +291,7 @@ def reserve_execution_dispatch(
                 "AND NOT EXISTS (SELECT 1 FROM execution_delivery_releases r WHERE r.domain_operation_id=earlier.operation_id) "
                 "AND earlier.status NOT IN ('REJECTED','CANCELLED','FAILED_FINAL')) "
                 "ORDER BY p.created_at,p.operation_id LIMIT 1",
-                (server_id, executor_id, datetime.now(timezone.utc).isoformat(), json.dumps(capped_agents), lane, retained,
+                (server_id, executor_id, utc_now_iso(), json.dumps(capped_agents), lane, retained,
                  *actions, remaining),
             ).fetchone()
             if row is None:

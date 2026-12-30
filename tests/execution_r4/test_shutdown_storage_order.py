@@ -86,7 +86,8 @@ def test_native_containment_precedes_cleanup_and_preserves_stores(
             async with asyncio.timeout(2):
                 while not all(instance.stopped for instance in instances):
                     await asyncio.sleep(.01)
-            assert not closing.done()
+            # With a deadline, a pass may end before the native stop is certain. The next one continues.
+            assert owner.shutdown_status()["state"] == "DRAINING_PENDING" and (bounded or not closing.done())
             assert len(owner.host._runtime_tasks) == 2
             for operation in opened:
                 receipt = await owner.host.operation_receipt(
@@ -99,10 +100,11 @@ def test_native_containment_precedes_cleanup_and_preserves_stores(
             if history is not None:
                 assert await asyncio.wait_for(history, 5) is not None
             await asyncio.wait_for(closing if closing is not None else owner.close(), 5)
+        if bounded:
+            await asyncio.wait_for(owner.wait_shutdown(), 5)
         assert not owner.host._runtime_tasks
         assert native.opens == 2
         if bounded:
-            await asyncio.wait_for(owner.wait_shutdown(), 5)
             report = await owner.request_shutdown(timeout_seconds=.1)
             assert report["state"] == "DRAINED" and report["resources"] == []
 

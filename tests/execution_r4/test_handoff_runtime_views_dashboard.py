@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 
 import pytest
+from dashboard_navigation import open_activity, open_advanced, open_connections
 from test_harness_canonical import qualified_bridge
 from test_embedded_dispatch import local_setup, qualified_contract, wait_receipt
 from test_canonical_delivery import connected_local
@@ -23,7 +24,7 @@ def test_broadcast_progress_and_bounded_attempt_panel(runtime, local_browser):
     setup, _, native = runtime
     service, port, attempt, hid, _ = prepared(runtime)
     page, _ = local_browser
-    page.get_by_role('button', name='Handoffs', exact=True).click()
+    open_advanced(page, 'Handoffs')
     card = page.get_by_test_id('handoff-card-' + hid)
     expect(card.get_by_text('Available for an explicit claim', exact=True)).to_be_visible()
     setup[2].portal.call(service.reserve, attempt.request.attempt_id)
@@ -32,8 +33,8 @@ def test_broadcast_progress_and_bounded_attempt_panel(runtime, local_browser):
     turn = current_turn(setup)
     wait_receipt(setup, turn)
     emit(setup, native, turn, 'Native output is not a business decision.')
-    page.get_by_role('button', name='Agents', exact=True).click()
-    page.get_by_role('button', name='Handoffs', exact=True).click()
+    open_connections(page)
+    open_advanced(page, 'Handoffs')
     expect(card.get_by_text('Waiting for handoff decision', exact=False)).to_be_visible()
     card.click()
     detail = page.get_by_test_id('handoff-detail-' + hid)
@@ -43,8 +44,7 @@ def test_broadcast_progress_and_bounded_attempt_panel(runtime, local_browser):
     target.mkdir(parents=True, exist_ok=True)
     detail.screenshot(path=str(target / 'creator-pending-decision.png'))
     page.get_by_test_id('close-handoff-detail').click()
-    page.get_by_role('button', name='Agents', exact=True).click()
-    page.get_by_role('button', name='Runtime administration for subject', exact=True).click()
+    open_activity(page, 'subject')
     dialog = page.get_by_role('dialog', name='Runtime administration · subject', exact=True)
     attempts = dialog.locator('details[aria-label="Broadcast handoff attempts"]')
     expect(attempts).to_have_count(1)
@@ -63,8 +63,7 @@ def test_contextual_capacity_expires_in_browser_without_a_new_response(runtime, 
     setup = runtime[0]
     service, _, attempt, _ = assessed(runtime)
     page, _ = local_browser
-    page.get_by_role('button', name='Agents', exact=True).click()
-    page.get_by_role('button', name='Runtime administration for subject', exact=True).click()
+    open_activity(page, 'subject')
     dialog = page.get_by_role('dialog', name='Runtime administration · subject', exact=True)
     panel = dialog.locator('details[aria-label="Contextual capacity observations"]')
     expect(panel).to_have_count(1)

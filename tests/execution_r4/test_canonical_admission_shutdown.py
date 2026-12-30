@@ -79,6 +79,9 @@ def test_feature_disable_preserves_unprojected_terminal_and_exclusive_claim(conn
     try:
         emit(setup, native, turn, 'Captured before disabling admission', wait_for_terminal=False)
         assert captured.wait(10)
+        # app_for fixes this flag on its command line, and a fixed flag cannot change.
+        settings = setup[1].state.settings_service
+        settings._pinned = settings._pinned - {'feature_harness_integrations'}
         changed = setup[2].patch('/api/v1/settings', headers=setup[3]['operator'],
                                 json={'feature_harness_integrations': False})
         assert changed.status_code == 200, changed.text

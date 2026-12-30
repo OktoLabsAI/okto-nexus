@@ -25,7 +25,7 @@ def test_home_exact_target_interrupt_leaves_sibling_turn_and_process_alive(conne
     # Each fixture starts with thread-1/turn-1. Record PID at the fake peer's
     # logging boundary to prove routing rather than assuming native IDs global.
     source = _FAKE_SERVER_SOURCE.replace('def log(entry):\n',
-        'def log(entry):\n    entry = dict(entry, fixture_pid=os.getpid())\n')
+        'def log(entry):\n    entry = dict(entry, fixture_pid=os.getpid(), fixture_parent=os.getppid())\n')
     assert source != _FAKE_SERVER_SOURCE
     peers, log = install_native(connected_local, source)
     sessions, turns = [], []
@@ -84,7 +84,9 @@ def test_home_exact_target_interrupt_leaves_sibling_turn_and_process_alive(conne
         assert peers[1]._transport._proc.pid == pids[1] and peers[1]._transport._proc.poll() is None
         wire = [json.loads(line) for line in log.read_text(encoding='utf-8').splitlines()]
         controls = [row for row in wire if row.get('method') == 'turn/interrupt']
-        assert len(controls) == 1 and controls[0]['fixture_pid'] == pids[0]
+        # On Linux a guardian of Core starts the peer, and the transport holds the guardian.
+        assert len(controls) == 1 and pids[0] in (controls[0]['fixture_pid'], controls[0]['fixture_parent'])
+        assert pids[1] not in (controls[0]['fixture_pid'], controls[0]['fixture_parent'])
         with deps.connection_factory.unit_of_work(write=False) as uow:
             sibling_state = uow.connection.execute('SELECT lifecycle_state,lease_state FROM execution_sessions WHERE session_id=?', (sessions[1],)).fetchone()
             assert tuple(sibling_state) == ('READY','ACTIVE')

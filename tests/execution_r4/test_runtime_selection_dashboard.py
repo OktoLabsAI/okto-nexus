@@ -36,6 +36,10 @@ def test_selection_uses_refs_and_invalidates_on_revocation(onboarding, assets, t
     deps, client, headers, scope = onboarding
     with deps.connection_factory.unit_of_work() as uow:
         uow.connection.execute("UPDATE execution_executors SET control_state='CONTROL_READY' WHERE executor_id=?", (scope['executor_id'],))
+    # This peer is not on the computer of the Server, so the person signs in.
+    auth = client.app.state.operator_auth
+    assert auth.configure('selection-fixture', 'fixture-operator-password', local=True)
+    session = {'Cookie': 'nexus_operator_session=' + auth.login('selection-fixture', 'fixture-operator-password')}
     requests = []
     inventory = client.get(f"/v1/agents/subject/runtime-options?executor_id={scope['executor_id']}", headers=headers['operator']).json()
     copies = [row for row in inventory['options'] if row['candidate_ref']]
@@ -47,8 +51,6 @@ def test_selection_uses_refs_and_invalidates_on_revocation(onboarding, assets, t
     with sync_playwright() as driver:
         browser = driver.chromium.launch(channel='msedge', headless=True)
         context = browser.new_context(viewport={'width': 1440, 'height': 1100})
-        context.add_init_script('sessionStorage.setItem("okto_nexus_operator_key", ' + json.dumps(headers['operator']['Authorization'][7:]) + ');')
-        context.add_init_script('localStorage.setItem("okto-nexus:metrics-opt-in-prompt-dismissed:1.0.0", "fixture");')
 
         def route_request(route):
             nonlocal options_reads
@@ -71,7 +73,7 @@ def test_selection_uses_refs_and_invalidates_on_revocation(onboarding, assets, t
                 # All authorization and response generation use the real app.
                 requests.append((request.method, url.path, request.headers))
                 response = client.request(request.method, url.path + ('?' + url.query if url.query else ''),
-                    headers={name: value for name, value in request.headers.items() if name.lower() in ('authorization', 'x-api-key', 'content-type')},
+                    headers={name: value for name, value in request.headers.items() if name.lower() in ('authorization', 'x-api-key', 'x-nexus-ui', 'content-type')} | session,
                     content=request.post_data)
                 content = response.content
                 if url.path.endswith('/runtime-options') and response.status_code == 200:
@@ -92,7 +94,6 @@ def test_selection_uses_refs_and_invalidates_on_revocation(onboarding, assets, t
         page.set_default_timeout(15000)
         try:
             page.goto('http://nexus.test/')
-            page.get_by_test_id('onboarding-close').click()
             from test_embedded_preparation_dashboard import open_message_runtime
             open_message_runtime(page, client, headers, scope['workspace_id'])
             panel = page.get_by_test_id('runtime-selection')
@@ -108,12 +109,20 @@ def test_selection_uses_refs_and_invalidates_on_revocation(onboarding, assets, t
             expect(panel.get_by_role('button', name='Review connection', exact=True)).to_have_count(0)
             expect(panel.get_by_role('button', name='Request host inventory refresh', exact=True)).to_have_count(0)
             expect(panel.get_by_test_id('runtime-selection-summary')).to_be_visible()
-            panel.get_by_role('button', name='Reload published inventory').click()
-            expect(panel.get_by_role('button', name='Reload published inventory')).to_be_enabled()
+            # The page folds this command away while the inventory is current.
+            button = panel.locator('button', has_text='Reload published inventory')
+            def reload():
+                if not button.is_visible():
+                    panel.get_by_text('Refresh installations', exact=True).click()
+                # The read ends before the test changes the next fact.
+                with page.expect_response(lambda response: '/runtime-options' in response.url):
+                    button.click()
+                expect(button).to_be_enabled()
+            reload()
             expect(choice).to_be_checked()
             receipts = dict(client.app.state.inventory_fresh_publications)
             client.app.state.inventory_fresh_publications.clear()
-            panel.get_by_role('button', name='Reload published inventory').click()
+            reload()
             expect(panel.get_by_test_id('runtime-selection-summary')).to_be_visible()
             expect(choice).to_be_enabled()
             expect(choice).to_be_checked()
@@ -121,20 +130,23 @@ def test_selection_uses_refs_and_invalidates_on_revocation(onboarding, assets, t
             expect(panel.get_by_test_id('runtime-selection-summary')).to_contain_text('Start: unavailable.')
             expect(panel.get_by_role('button', name='Review runtime action', exact=True)).to_be_disabled()
             client.app.state.inventory_fresh_publications.update(receipts)
-            panel.get_by_role('button', name='Reload published inventory').click()
+            reload()
             expect(choice).to_be_enabled()
             expect(choice).to_be_checked()
             choice.check()
             with deps.connection_factory.unit_of_work() as uow:
                 uow.connection.execute('UPDATE execution_executors SET revoked_at=? WHERE executor_id=?',
                                        (deps.clock.now_iso(), scope['executor_id']))
-            panel.get_by_role('button', name='Reload published inventory').click()
+            if not button.is_visible():
+                panel.get_by_text('Refresh installations', exact=True).click()
+            button.click()
             expect(host).to_have_value('')
             expect(panel.get_by_test_id('runtime-selection-summary')).to_have_count(0)
             expect(panel.get_by_text('The selected host is no longer available. Select a host again.')).to_be_visible()
-            assert all(method == 'GET' for method, path, _ in requests if path.startswith('/v1/'))
-            assert all('authorization' in values and 'x-api-key' not in values
-                       for _, path, values in requests if path.startswith('/v1/'))
+            runtime = [row for row in requests if row[1].startswith('/api/v1/runtime-management/')]
+            assert runtime and all(method == 'GET' for method, _, _ in runtime)
+            # The operator session alone gives the access. The page holds no key.
+            assert not any(name in values for _, _, values in requests for name in ('authorization', 'x-api-key'))
             page.screenshot(path=str(tmp_path / 'runtime-selection-revoked.png'), full_page=True)
         finally:
             context.close()

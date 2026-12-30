@@ -71,6 +71,11 @@ class LocalArtifactStore:
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root).expanduser().resolve()
 
+    def folder(self, *, workspace_id: str, agent_id: str) -> str:
+        """Where the files of one author in one project are. It ends in a slash."""
+        return str(self.root / _segment(workspace_id, fallback="workspace")
+                   / _segment(agent_id, fallback="anonymous")) + os.sep
+
     @staticmethod
     def _sync_directory(path):
         if os.name == "posix":

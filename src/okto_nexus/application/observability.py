@@ -75,6 +75,10 @@ def activity_presence(clock, config, *, has_active_session, last_heartbeat_at, l
     return PRESENCE_OFFLINE
 
 
+#: What the start page shows of the last day.
+TEAM_HOURS, TEAM_EXCHANGES, TEAM_WORK, TEAM_ENDED = 24, 8, 30, 5
+
+
 class ObservabilityService:
     """Read-only aggregates for the dashboard surfaces."""
 
@@ -164,6 +168,8 @@ class ObservabilityService:
                     "capabilities": row.get("capabilities") or {},
                     "tags": row.get("tags") or {},
                     "color": row.get("color"),
+                    "avatar": row.get("avatar"),
+                    "name": (row.get("metadata") or {}).get("display_name"),
                     "is_active": bool(row.get("is_active", True)),
                     "has_key": bool(row.get("api_key_hash")),
                     "last_seen_at": row.get("last_seen_at"),
@@ -206,6 +212,17 @@ class ObservabilityService:
                 ],
             },
         }
+
+    def team_snapshot(self, uow: UnitOfWork) -> dict[str, Any]:
+        """Who talks with whom, and which work moves, in all projects."""
+        since_iso = _epoch_to_iso(self._clock.now_epoch() - TEAM_HOURS * 3600)
+        links = self._q.message_edges(uow, workspace_id=None, since_iso=since_iso)
+        exchanges, _total = self._q.messages_page(
+            uow, workspace_id=None, agent_id=None, channel_id=None, lane=None, since_iso=since_iso, until_iso=None,
+            page=1, page_size=TEAM_EXCHANGES, between_agents=True)
+        return {"generated_at": self._clock.now_iso(), "window_hours": TEAM_HOURS, "exchanges": exchanges,
+                "links": [{name: link[name] for name in ("from", "to", "count", "last_at")} for link in links],
+                "work": self._q.team_work(uow, since_iso=since_iso, limit=TEAM_WORK, ended_limit=TEAM_ENDED)}
 
     # ------------------------------------------------------------------ #
     # Histories (FR5)

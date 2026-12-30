@@ -29,6 +29,7 @@ from okto_nexus.domain.coordination_requests import (
     RETENTION_SECONDS, CoordinationRequestKey, handoff_request_hash, message_request_hash,
 )
 from okto_nexus.errors import ErrorCode, OktoNexusError
+from schema_versions import versions_after
 
 
 NOW = "2026-11-06T12:00:00.000000Z"
@@ -389,7 +390,7 @@ def test_upgrade_to_160_preserves_canonical_rows(conn_factory, tmp_config, tmp_p
             tables.append("coordination_requests")
         before = {table: [dict(row) for row in uow.connection.execute("SELECT * FROM " + table)]
                   for table in tables}
-    assert MigrationRunner(conn_factory).apply() == list(range(previous_version + 1, 161))
+    assert MigrationRunner(conn_factory).apply() == versions_after(previous_version)
     assert MigrationRunner(conn_factory).apply() == []
     with conn_factory.unit_of_work(write=False) as uow:
         for table, rows in before.items():

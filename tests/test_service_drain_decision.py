@@ -187,6 +187,27 @@ def test_cli_orchestration_refuses_changed_generation_before_sending_force():
     adapter.request_stop.assert_not_called()
 
 
+def test_the_last_look_at_a_draining_service_has_time_for_an_answer():
+    from okto_nexus.application.service_lifecycle import ServiceLifecycle
+    draining = {'state': 'stopping', 'generation': 'g', 'reason': 'RUNTIME_DRAINING'}
+    now = [0.0]
+
+    class SlowComputer:  # Each answer takes 0.1 seconds.
+        def inspect(self, *, timeout):
+            now[0] += min(timeout, .1)
+            return draining if timeout >= .1 else {'state': 'degraded', 'reason': 'SERVICE_UNREACHABLE'}
+
+        def request_stop(self, before, *, timeout):
+            now[0] += .1
+            return {**draining, 'shutdown': {'state': 'DRAINING_PENDING'}}
+
+    def sleep(seconds):
+        now[0] += seconds
+    report = ServiceLifecycle(SlowComputer(), monotonic=lambda: now[0], sleep=sleep).stop(timeout=.25)
+    assert report['state'] == 'stopping' and report['wait_timed_out']
+    assert report['shutdown']['state'] == 'DRAINING_PENDING'
+
+
 @pytest.mark.asyncio
 async def test_missing_core_drain_contract_remains_unknown(tmp_path):
     from okto_nexus.bootstrap.runtime_host import EmbeddedRuntimeHost
@@ -313,7 +334,7 @@ def test_normal_stop_keeps_old_wire_shape_while_force_is_explicit(tmp_path, monk
     expected = {'instance_id': current['instance_id'], 'generation': current['generation'], 'timeout_seconds': body['timeout_seconds']}
     if force:
         expected['force'] = True
-    assert 0 < body['timeout_seconds'] <= .01
+    assert 0 < body['timeout_seconds'] <= .01 + 1e-6  # The rest of a deadline, with the rounding of the clock.
     assert body == expected
 
 

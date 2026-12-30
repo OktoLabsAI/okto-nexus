@@ -128,7 +128,9 @@ def test_restart_recovers_initial_refusal_without_native_execution(tmp_path, mon
         assert query(restarted, 'SELECT count(*) FROM handoff_runtime_attempts')[0][0] == 1
         assert query(restarted, 'SELECT count(*) FROM execution_capacity_admissions')[0][0] == 1
         expected_claim = 'CLAIMED' if cut.startswith('denial_before') else 'OPEN'
-        assert query(restarted, 'SELECT status,claim_epoch FROM handoffs WHERE handoff_id=?', (hid,))[0][:] == (expected_claim, 1)
+        # Recovery reopens the claim just after the agents are free.
+        wait_until(restarted, lambda: query(restarted,
+            'SELECT status,claim_epoch FROM handoffs WHERE handoff_id=?', (hid,))[0][:] == (expected_claim, 1))
         expected_lifecycle = 'FAILED' if cut.startswith('denial_before') else 'CLOSED'
         assert query(restarted, 'SELECT lifecycle_state,lease_state FROM execution_sessions WHERE session_id=?', (sid,))[0][:] == (expected_lifecycle, 'CLOSED')
         if cut.startswith('denial_before'):

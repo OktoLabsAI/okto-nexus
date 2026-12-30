@@ -152,7 +152,8 @@ def test_installed_supervisor_never_falls_back_to_detached(tmp_path, monkeypatch
     (adapter.home / 'service-installation.json').write_text('{}')
     spawn = Mock(side_effect=AssertionError('Detached fallback'))
     monkeypatch.setattr('okto_nexus.adapters.outbound.service_manager.local.subprocess.Popen', spawn)
-    assert adapter.start()['reason'] == 'INSTALLATION_RECEIPT_INVALID'
+    assert adapter.start()['reason'] == (
+        'INSTALLATION_RECEIPT_INVALID' if os.name == 'nt' else 'USER_SERVICE_PLATFORM_UNQUALIFIED')
     assert not spawn.called
 
 

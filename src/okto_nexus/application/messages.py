@@ -58,7 +58,7 @@ from ..domain.inbox import (
 )
 from ..domain.models import Channel, Message
 from ..domain.routing import RoutingAgent
-from ..domain.tag_selector import reachable, selector_matches
+from ..domain.tag_selector import reachable, scope_permits
 from ..domain.targets import (
     iter_target_capabilities,
     iter_target_selectors,
@@ -136,6 +136,7 @@ class MessageService:
         runtime_results=None,
         runtime_wake=None,
         coordination_requests=None,
+        console_answers=None,
     ) -> None:
         self._cf = connection_factory
         self._channels = channels
@@ -187,6 +188,9 @@ class MessageService:
         self._runtime_results = runtime_results
         self._runtime_wake = runtime_wake
         self._coordination_requests = coordination_requests
+        # Provider of the persistent agents that answer messages. The Server
+        # sets it after this service exists, so it is read for each send.
+        self._console_answers = console_answers or (lambda: None)
 
     @contextmanager
     def _send_uow(
@@ -276,7 +280,9 @@ class MessageService:
         session_secret: Any = None,
         no_reply: Any = False,
         client_request_id: Any = None,
+        stateless: Any = False,
         _approved_execution: bool = False,
+        _console_answer: bool = False,
         _runtime_context=None,
         _runtime_result_id=None,
         _nonexecuting_notification=False,
@@ -289,6 +295,14 @@ class MessageService:
 
         ``no_reply=True`` marks the message as final. It is delivered to every
         recipient inbox, but it never starts a runtime turn (no runtime operation).
+
+        ``stateless=True`` starts a separate session of a persistent agent for
+        this message: it answers and ends, and the saved conversation of the
+        agent does not change. It fails when no recipient accepts it. An answer
+        to a message of the recipient always goes to its conversation instead.
+
+        ``_console_answer`` is INTERNAL: this process ran the agent itself, so
+        no session credential exists to check. Every other gate stays active.
 
         ``_approved_execution`` is the INTERNAL one-shot bypass of the HITL
         interception (spec 2948b2a2 BR2): only the approval decision path sets
@@ -365,6 +379,8 @@ class MessageService:
         require_message_fields(from_agent_id, subject, body)
         if type(no_reply) is not bool:
             raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "no_reply must be a boolean.", {})
+        if type(stateless) is not bool:
+            raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "stateless must be a boolean.", {})
         enforce_inline_size(subject, body, self._max_inline_bytes)
         validate_target(target, now)
         # Reject targets that would broadcast against the GLOBAL registry under
@@ -441,7 +457,7 @@ class MessageService:
             # uow back, so a forged sender never persists anything. Skipped on
             # approved re-execution (spec 2948b2a2): authenticity was verified
             # at interception time and the ephemeral session may be long gone.
-            if not _approved_execution and not _runtime_result_id and not managed_binding:
+            if not _approved_execution and not _runtime_result_id and not managed_binding and not _console_answer:
                 verify_session_credentials(
                     self._sessions,
                     uow,
@@ -494,7 +510,7 @@ class MessageService:
                     request_hash=message_request_hash(subject=subject, body=body, target=target_echo,
                         channel_id=channel, artifacts=artifact_refs, parent_message_id=parent,
                         trace_id=explicit_trace, session_id=from_session_id if _is_nonempty_str(from_session_id) else None,
-                        source_session_key=source_session_key, no_reply=no_reply))
+                        source_session_key=source_session_key, no_reply=no_reply, stateless=stateless))
                 recovered = coordination.replay()
                 if recovered is not None:
                     return recovered
@@ -553,6 +569,17 @@ class MessageService:
                 raise OktoNexusError(ErrorCode.PERMISSION_DENIED, "Result recipient is outside the current authorized audience.", {})
             notification_actor = (self._runtime_results.authorize_notification_audience(uow,
                 result_id=_runtime_result_id, recipients=recipients) if _runtime_result_id else None)
+
+            answers = None if _nonexecuting_notification else self._console_answers()
+            called = frozenset()
+            if stateless:
+                if answers is None:
+                    raise OktoNexusError(ErrorCode.CONFLICT, "This Nexus cannot start sessions of agents.", {"stateless": True})
+                # A new session would not know what its agent asked, so an answer goes to the conversation.
+                asker = self._asker(uow, parent_row, sender_id=str(from_agent_id))
+                others = [recipient for recipient in recipients if recipient != asker]
+                if others or asker is None:
+                    called = answers.callable(uow, sender_id=str(from_agent_id), recipient_ids=others)
 
             # Quantitative permission gates over the RESOLVED fan-out.
             max_recipients = perms.limit("max_recipients")
@@ -631,6 +658,7 @@ class MessageService:
                             "parent_message_id": parent,
                             "trace_id": resolved_trace,
                             **({"no_reply": True} if no_reply else {}),
+                            **({"stateless": True} if stateless else {}),
                             **({"_runtime_result_id": _runtime_result_id} if _runtime_result_id else {}),
                             **({'_managed_message_binding': managed_binding} if managed_binding else {}),
                             **({'_source_session_key': source_session_key} if source_session_key else {}),
@@ -673,17 +701,24 @@ class MessageService:
                     now=now, source_result_id=_runtime_result_id)
             self._agents.touch(uow, agent_id=from_agent_id, at=now)
 
+            answers_waiting = False
             # Fan out into each recipient's GLOBAL inbox (one delivery per agent).
             for recipient_id in recipients:
+                operation_id = None
+                call = recipient_id in called
                 delivery = self._deliveries.create(
                     uow,
                     delivery_id=new_delivery_id(),
                     message_id=message.message_id,
                     recipient_agent_id=recipient_id,
-                    status=DELIVERY_READ if _runtime_result_id and self._runtime_results.stored_only(uow,
+                    status=DELIVERY_READ if call or _runtime_result_id and self._runtime_results.stored_only(uow,
                         result_id=_runtime_result_id, recipient_id=recipient_id) else DELIVERY_UNREAD,
                     created_at=now,
                 )
+                if call:
+                    # The separate session is the only reader of this message.
+                    answers.call(uow, message=message, recipient_id=recipient_id, final=no_reply)
+                    continue
                 if self._runtime_planner and not (_runtime_result_id or _nonexecuting_notification or no_reply) and getattr(self._config, "feature_harness_integrations", False):
                     uow.connection.execute('SAVEPOINT recipient_runtime_admission')
                     try:
@@ -713,6 +748,10 @@ class MessageService:
                         chain_limit=self.notify_chain_limit)
                     if operation_id:
                         runtime_operations.append(operation_id)
+                if answers is not None and not operation_id and not any(
+                        item["recipient_agent_id"] == recipient_id for item in runtime_rejections):
+                    answers_waiting |= answers.enqueue(uow, message=message, recipient_id=recipient_id,
+                                                       final=bool(no_reply or _runtime_result_id))
 
             # Emit the single message.created event INSIDE this transaction; the
             # event_id is assigned by the Event Log slice within the same commit.
@@ -744,6 +783,8 @@ class MessageService:
             rejected_recipients = {item['recipient_agent_id'] for item in runtime_rejections}
             data["recipients"] = [recipient for recipient in recipients if recipient not in rejected_recipients]
             data["delivered_count"] = len(data['recipients'])
+            if called:
+                data["stateless"] = sorted(called)
             if runtime_operations:
                 data["runtime_operations"] = runtime_operations
             if runtime_rejections:
@@ -774,6 +815,9 @@ class MessageService:
                 self._runtime_wake()
             except Exception:
                 pass
+
+        if answers_waiting:
+            answers.wake()
 
         # Best-effort semantic index of the NEW message, in its OWN unit of work
         # AFTER the send committed (TR3 / br_0bdedc28): a failure here never
@@ -1051,6 +1095,14 @@ class MessageService:
                 {"channel_id": channel_id},
             )
 
+    def _asker(self, uow: UnitOfWork, parent: Message | None, *, sender_id: str) -> str | None:
+        """Who waits for this reply. A reply below an answer to the sender is a new request."""
+        if parent is None:
+            return None
+        before = parent.parent_message_id and self._messages.get(
+            uow, workspace_id=parent.workspace_id, message_id=parent.parent_message_id)
+        return None if before and before.from_agent_id == sender_id else parent.from_agent_id
+
     def _require_parent(
         self,
         uow: UnitOfWork,
@@ -1169,14 +1221,11 @@ class MessageService:
         if recipients:
             sender = self._agents.get(uow, str(from_agent_id))
             registry = {a.agent_id: a for a in self._agents.list(uow)}
-            outbound = self._outbound_selector(uow, from_agent_id)
-            if outbound is not None:
+            if sender is not None:
                 allowed = [
                     r
                     for r in recipients
-                    if selector_matches(
-                        outbound, getattr(registry.get(r), "tags", None)
-                    )
+                    if r == sender.agent_id or scope_permits(sender, "outbound", registry.get(r) or {"agent_id": r})
                 ]
                 filtered_by_audience = len(recipients) - len(allowed)
                 if filtered_by_audience and directed:
@@ -1279,20 +1328,6 @@ class MessageService:
                 catalog=self._capability_catalog
             ).ensure_registered(uow, names, field="target.capability")
 
-    def _outbound_selector(self, uow: UnitOfWork, from_agent_id: Any) -> Any:
-        """The sender's ``comm_scope.outbound`` selector, or ``None``.
-
-        ``None`` means no restriction: an unset scope, an unregistered sender
-        (the cooperative stdio transport has no enforced identity), or a scope
-        without an outbound direction. The envelope was already validated
-        fail-closed at write time; this read path only extracts.
-        """
-        sender = self._agents.get(uow, str(from_agent_id))
-        scope = getattr(sender, "comm_scope", None) if sender is not None else None
-        if not isinstance(scope, Mapping):
-            return None
-        return scope.get("outbound")
-
     def _workspace_audience(
         self, uow: UnitOfWork, workspace_id: str, now: str
     ) -> tuple[list[RoutingAgent], list[str]]:
@@ -1336,6 +1371,12 @@ class MessageService:
                           AND t.revoked_at IS NULL AND t.expires_at>?)))
         """, (workspace_id, now, now, now)):
             present_ids.add(row[0])
+        # Nexus runs the persistent agents of the project itself, so they have
+        # no session. Each one that can read a message belongs to the audience.
+        present_ids.update(row[0] for row in uow.connection.execute(
+            "SELECT p.agent_id FROM agent_console_profiles p JOIN agents a USING (agent_id) "
+            "WHERE p.workspace_id = ? AND a.is_active = 1 AND (p.answers_messages = 1 OR p.nexus_tools = 1)",
+            (workspace_id,)))
         # Enrich the present agents with their registry profile (role /
         # capabilities / tags) so attribute-based targets - notably 'tag'
         # selectors - can evaluate against the LIVE audience. A present agent

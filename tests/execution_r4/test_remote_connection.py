@@ -838,15 +838,25 @@ def test_owned_connector_reader_dispatches_five_actions_over_real_websocket(onbo
                 # Initial text has both a submission and a terminal receipt.
                 assert uow.connection.execute('SELECT COUNT(*) FROM execution_receipts').fetchone()[0] == 5 + history_count + bool(native_decision) + 2 * bool(initial_prompt)
                 assert uow.connection.execute('SELECT COUNT(*) FROM execution_dispatch_outbox WHERE attempt_no<>1').fetchone()[0] == 0
-                expected_session = ('READY', 'SUPERSEDED') if publication_failure in ('before_commit', 'core_commit') and not reconcile_closed else ('CLOSED', 'CLOSED')
+                unadopted = publication_failure in ('before_commit', 'core_commit') and not reconcile_closed
+                session_state = lambda: tuple(uow.connection.execute('SELECT lifecycle_state,lease_state FROM execution_sessions').fetchone())
                 # Receipt ingress preserves history after disconnect. Adoption
                 # of that fact into session readiness remains reconciliation.
-                assert tuple(uow.connection.execute('SELECT lifecycle_state,lease_state FROM execution_sessions').fetchone()) == expected_session
+                # The same transport can resume for a short time with its lease.
+                if unadopted:
+                    assert uow.connection.execute('SELECT COUNT(*) FROM execution_connection_resumes').fetchone()[0] == 1
+                assert session_state() == (('READY', 'ACTIVE') if unadopted else ('CLOSED', 'CLOSED'))
                 if operator_containment:
                     assert not uow.connection.execute('SELECT 1 FROM runtime_execution_grants WHERE revoked_at IS NULL').fetchone()
                     controls = uow.connection.execute("SELECT actor_agent_id,subject_agent_id FROM execution_operations "
                         "WHERE action IN ('turn.interrupt','runtime.close')").fetchall()
                     assert [tuple(r) for r in controls] == [('operator','subject'),('operator','subject')]
+            if unadopted:
+                # Without that chance to resume, nothing keeps the lease.
+                from okto_nexus.bootstrap.remote_connection_recovery import fence_remote_connections_after_restart
+                assert fence_remote_connections_after_restart(deps.connection_factory) == 1
+                with deps.connection_factory.unit_of_work(write=False) as uow:
+                    assert session_state() == ('READY', 'SUPERSEDED')
         finally:
             decision_release.set()
             try:

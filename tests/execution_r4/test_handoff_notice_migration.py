@@ -5,6 +5,7 @@ import shutil
 from okto_nexus.adapters.outbound.sqlite.connection import ConnectionFactory
 from okto_nexus.adapters.outbound.sqlite.migrations import MigrationRunner, _default_migrations_dir
 from okto_nexus.config import NexusConfig
+from schema_versions import versions_after
 
 
 def test_upgrade_preserves_inbox_and_admitted_history_and_routes_only_proved_waiting_notices(tmp_path):
@@ -43,7 +44,7 @@ def test_upgrade_preserves_inbox_and_admitted_history_and_routes_only_proved_wai
                      'PENDING' if name == 'admitted' else 'OUTCOME_UNKNOWN', now, now))
         deliveries = [tuple(r) for r in conn.execute('SELECT * FROM message_deliveries ORDER BY delivery_id')]
         admitted = [tuple(r) for r in conn.execute('SELECT * FROM delivery_outbox ORDER BY operation_id')]
-    assert MigrationRunner(factory).apply() == [*range(134, 159)]
+    assert MigrationRunner(factory).apply() == versions_after(133)
     assert MigrationRunner(factory).apply() == []
     with factory.unit_of_work(write=False) as uow:
         conn = uow.connection

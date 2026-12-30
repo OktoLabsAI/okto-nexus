@@ -1,153 +1,142 @@
-import { useEffect, type ReactNode } from 'react';
-import { ArrowUpRight, Bell, Bot, MessagesSquare, RefreshCw, Users, Waypoints } from 'lucide-react';
-import { api, type GraphSnapshot, type MessageRow, type MetaHarnessSessions, type WorkspaceListItem } from '../api';
-import type { AttentionState } from '../attentionTypes';
-import type { ObservationReadState } from '../observationReader';
-import type { ObservationSummary } from '../observationTypes';
-import { useObservationRead } from '../hooks/useObservationRead';
-import { observationCountText, observationRefreshSeconds } from '../observationPresentation';
-import { PageContainer } from '../components/PageContainer';
-import { formatTime } from '../timeFormat';
-import { actionLabel } from '../graph/lastAction';
-import { getNavigationEntry } from '../navigationRegistry';
-import { useWorkspaceName } from '../components/WorkspaceNames';
-import {HomeProjectCard} from '../components/home/HomeContextCards';
+import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode} from 'react';
+import {ArrowRight, Bell, Check, SquareTerminal, X} from 'lucide-react';
+import {identities, type AgentIdentity} from '../agentIdentity';
+import {api, type AgentRow, type MessageRow, type TeamSnapshot} from '../api';
+import {agentConsoleApi, type ConsoleAgent} from '../agentConsoleApi';
+import {messageContent, workState} from '../chatPresentation';
+import {AgentAvatar, HarnessTag} from '../components/AgentAvatar';
+import {TeamMap} from '../components/TeamMap';
+import {agentColor} from '../graph/agentColor';
+import {useGlidingRows, useTeamMoments} from '../hooks/useTeamMoments';
+import {agentRow, type Mark} from '../teamMoments';
+import {amount, dayLine, elapsed, teamPairs, teamRows, type TeamRow, type TeamTask, type TeamWork} from '../teamPresentation';
+import './HomeView.css';
 
-type Destination = 'Graph' | 'Meta-harness' | 'Messages' | 'Agents' | 'Attention';
-type Messages = { items: MessageRow[]; total: number };
-type Read<T> = ObservationReadState<T>;
-const interval = () => 15;
-const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-500';
+const AGENTS_MS = 3000, TEAM_MS = 15_000;
+/** A row that can move, and that shows in a color that it changed. */
+const changing = (key: string, mark: {as: Mark} | undefined, agent: AgentIdentity) =>
+  ({'data-row': key, 'data-mark': mark?.as, style: {'--agent': agentColor(agent.id, agent.color)} as CSSProperties, mark: `home-row ${mark ? `home-mark home-mark-${mark.as}` : ''}`});
+type Changing = ReturnType<typeof changing>;
 
-/** Bounded canonical reads, no per-agent requests and no seen/decision writes. */
-export function HomeView({workspace, refreshTick, attention, onRefreshAttention, onNavigate,workspaces=[],onWorkspaceChange,onSetupAgent}: {
-  workspace: string; refreshTick: number; attention: AttentionState; onRefreshAttention: () => void; onNavigate: (view: Destination) => void;
-  workspaces?:WorkspaceListItem[];onWorkspaceChange?:(id:string)=>void;onSetupAgent?:()=>void;
+/** The agents as a team: what each one does now, who talks with whom and which work moves. */
+export function HomeView({liveTick, waiting, onChat, onTerminal, onAttention, onHandoffs}: {
+  liveTick: number; waiting: number; onChat: (agentId: string) => void; onTerminal: (agentId: string) => void; onAttention: () => void; onHandoffs: () => void;
 }) {
-  const projectName=useWorkspaceName(workspace);
-  const graph = useObservationRead(workspace, (scope, signal) => api.graph(scope, 24, signal), interval);
-  const sessions = useObservationRead(workspace, (scope, signal) => api.metaHarnessSessions(scope, '', 1, signal), interval);
-  const messages = useObservationRead(workspace, (scope, signal) => api.messages({
-    page: '1', page_size: '6', ...(scope === 'all' ? {} : {workspace: scope}),
-  }, signal), interval);
-  const observations = useObservationRead(workspace, (scope, signal) => api.externalObservationSummary(
-    scope === 'all' ? {} : {workspace_id: scope}, signal), observationRefreshSeconds);
-  const refresh = () => { graph.refresh(); sessions.refresh(); messages.refresh(); observations.refresh(); onRefreshAttention(); };
-  useEffect(() => { if (refreshTick > 0) refresh(); }, [refreshTick]);
-  return <HomeOverview workspace={workspace} graph={graph.state} sessions={sessions.state}
-    messages={messages.state} observations={observations.state} attention={attention}
-    onNavigate={onNavigate} onRefresh={refresh} projectName={projectName}
-    projectControl={onSetupAgent?<HomeProjectCard workspace={workspace} workspaces={workspaces} onChange={onWorkspaceChange} onConnect={onSetupAgent}/>:undefined}/>;
+  const [people, setPeople] = useState<{consoles: ConsoleAgent[]; agents: AgentRow[]} | null>(null);
+  const [team, setTeam] = useState<TeamSnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const asked = useRef(0), askedTeam = useRef(0), shownTeam = useRef(0), open = useRef(true);
+  useEffect(() => {open.current = true; return () => {open.current = false;};}, []);
+  const loadPeople = useCallback(() => {
+    const turn = ++asked.current;
+    return Promise.all([agentConsoleApi.list(), api.agents()]).then(([list, agents]) => {
+      if (open.current && turn === asked.current) {setPeople({consoles: list.items, agents: agents.items}); setError(null);}
+    }).catch(reason => {if (open.current && turn === asked.current) setError((reason as Error).message);});
+  }, []);
+  const loadTeam = useCallback(() => {
+    const turn = ++askedTeam.current;
+    // An answer that comes late must not take the page back.
+    return api.team().then(value => {if (open.current && turn > shownTeam.current) {shownTeam.current = turn; setTeam(value);}})
+      .catch(reason => {if (open.current) setError((reason as Error).message);});
+  }, []);
+  useEffect(() => {
+    void loadPeople(); void loadTeam();
+    const visible = (run: () => void) => () => {if (!document.hidden) run();};
+    const timers = [window.setInterval(visible(loadPeople), AGENTS_MS), window.setInterval(visible(loadTeam), TEAM_MS)];
+    const back = visible(() => {void loadPeople(); void loadTeam();});
+    document.addEventListener('visibilitychange', back);
+    return () => {timers.forEach(timer => window.clearInterval(timer)); document.removeEventListener('visibilitychange', back);};
+  }, [loadPeople, loadTeam]);
+  // Events come in groups. One read follows each group.
+  useEffect(() => {
+    if (!liveTick) return;
+    const timer = window.setTimeout(() => {void loadPeople(); void loadTeam();}, 400);
+    return () => window.clearTimeout(timer);
+  }, [liveTick, loadPeople, loadTeam]);
+
+  const present = useMemo(() => people && teamRows(people.consoles, people.agents), [people]);
+  const {playing, said, marks} = useTeamMoments(team, present), nowList = useGlidingRows<HTMLUListElement>(), workList = useGlidingRows<HTMLUListElement>(), talkList = useGlidingRows<HTMLUListElement>();
+  const rows = present ?? [], ids = new Set(rows.map(row => row.id));
+  const known = identities(people?.agents ?? [], people?.consoles ?? []);
+  const who = (id: string) => id === 'operator' ? {...known(id), name: 'you'} : known(id);
+  const pairs = teamPairs(team?.links ?? [], id => ids.has(id)), numbers = team && dayLine(pairs, team.work.completed);
+  return <div className="h-full overflow-y-auto p-4 md:p-6" data-testid="home-view">
+    <header className="mb-5 flex flex-wrap items-baseline gap-x-4 gap-y-1"><h1 className="mr-auto font-display text-lg font-semibold">Home</h1>
+      {numbers && <p className={`home-numbers text-sm text-surface-500 ${marks.numbers ? 'home-numbers-new' : ''}`}>{numbers}</p>}</header>
+    {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}
+      <button className="btn btn-secondary ml-3" onClick={() => {void loadPeople(); void loadTeam();}}>Try again</button></p>}
+    {!people || !team ? !error && <p className="text-sm text-surface-500">Loading…</p> : <div className="grid items-start gap-5 lg:grid-cols-2">
+      <div className="min-w-0 space-y-5">
+      <Section title="Now"><ul ref={nowList} className="divide-y divide-surface-200 dark:divide-surface-700">{rows.map(row =>
+        <Now key={row.id} row={row} change={changing(row.id, marks[agentRow(row.id)], row.identity)} who={who} onChat={onChat} onTerminal={onTerminal}/>)}</ul></Section>
+      <Section title="Handoffs" action={<button className="text-xs font-medium text-accent-700 hover:underline dark:text-accent-300" onClick={onHandoffs}>See all</button>}>
+        {waiting > 0 && <p className="flex items-center gap-3 border-b border-surface-200 px-4 py-3 text-sm dark:border-surface-700"><Bell size={16} className="shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true"/>
+          <span className="mr-auto">{amount(waiting, 'item needs', 'items need')} your attention.</span><button className="btn btn-secondary" onClick={onAttention}>Review</button></p>}
+        {team.work.active.length + team.work.ended.length === 0
+          ? <p className="px-4 py-3 text-sm text-surface-500">Work that one agent gives to another appears here, with its state.</p>
+          : <ul ref={workList} className="divide-y divide-surface-200 dark:divide-surface-700" data-testid="team-work">{[...team.work.active, ...team.work.ended].map(work => <Work key={work.handoff_id} work={work} change={changing(work.handoff_id, marks[work.handoff_id], who(work.from))} who={who} onChat={onChat}/>)}</ul>}
+        {team.work.active_total > team.work.active.length && <p className="border-t border-surface-200 px-4 py-2 text-xs text-surface-500 dark:border-surface-700">{team.work.active_total - team.work.active.length} more in progress.</p>}
+      </Section></div>
+      <Section title="Between agents"><div className="p-3"><TeamMap rows={rows} pairs={pairs} who={who} onOpen={onChat} playing={playing} said={said}/></div>
+        {team.exchanges.length > 0 && <ul ref={talkList} className="divide-y divide-surface-200 border-t border-surface-200 dark:divide-surface-700 dark:border-surface-700" data-testid="team-exchanges">
+          {team.exchanges.map(message => <Exchange key={message.message_id} message={message} change={changing(message.message_id, marks[message.message_id], who(message.from_agent_id))} who={who} onChat={onChat}/>)}</ul>}</Section></div>}
+  </div>;
 }
 
-function ReadNotice({state}: {state: Read<unknown>}) {
-  if (state.status === 'ready') return null;
-  const text = state.status === 'loading' ? 'Loading…'
-    : state.status === 'forbidden' ? 'Operator access is required to view this information.'
-    : state.status === 'unavailable' ? 'Unavailable on this Server.'
-    : state.value ? 'Out of date — showing the last update.'
-    : 'Could not load this information. Refresh to try again.';
-  return <p role={state.status === 'loading' ? 'status' : 'alert'} className="text-sm text-surface-500 mt-3">{text}</p>;
+const Section = ({title, action, children}: {title: string; action?: ReactNode; children: ReactNode}) =>
+  <section className="panel min-w-0 overflow-hidden" aria-label={title}><h2 className="flex items-center border-b border-surface-200 px-4 py-2.5 text-sm font-semibold dark:border-surface-700"><span className="mr-auto">{title}</span>{action}</h2>{children}</section>;
+
+const DOTS: Record<TeamRow['doing'], string> = {asks: 'bg-amber-500', working: 'bg-emerald-500', ready: 'bg-surface-400', away: 'bg-transparent ring-1 ring-inset ring-surface-400'};
+
+function Now({row, change: {mark, ...change}, who, onChat, onTerminal}: {row: TeamRow; change: Changing; who: (id: string) => AgentIdentity; onChat: (id: string) => void; onTerminal: (id: string) => void}) {
+  const busy = row.doing === 'working' || row.doing === 'asks', own = row.tasks.filter(task => !task.separate), separate = row.tasks.filter(task => task.separate);
+  const time = busy ? elapsed(row.since) : '';
+  return <li {...change} className={`flex items-start gap-3 px-4 py-3 ${mark}`} data-testid={`now-${row.id}`} data-doing={row.doing}>
+    <AgentAvatar agent={row.identity} size={40} working={row.doing === 'working'} className={row.doing === 'away' ? 'opacity-60' : ''}/>
+    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onChat(row.id)} title={`Open the conversation with ${row.identity.name}`}>
+      <span className="flex min-w-0 items-center gap-2"><span className="truncate text-sm font-semibold">{row.identity.name}</span><HarnessTag identity={row.identity}/></span>
+      {(!busy || row.doing === 'asks' || (!own[0]?.text && separate.length === 0)) && <State row={row} time={row.doing === 'asks' ? time : ''}/>}
+      {own.map((task, index) => task.text && <Task key={index} task={task} who={who} time={row.doing === 'asks' ? '' : time}/>)}
+      {separate.map((task, index) => <Task key={`s${index}`} task={task} who={who} time={elapsed(task.since)}/>)}</button>
+    {row.doing === 'asks' && <button type="button" className="btn btn-primary shrink-0" onClick={() => onTerminal(row.id)}><SquareTerminal size={15}/>Answer</button>}
+  </li>;
 }
 
-function Section({title, detail, children, destination, onNavigate}: {
-  title: string; detail: string; children: ReactNode; destination: Destination; onNavigate: (view: Destination) => void;
-}) {
-  return <section className="panel p-5 min-w-0">
-    <div className="flex justify-between items-start gap-3">
-      <div><h2 className="font-semibold text-base">{title}</h2><p className="text-xs text-surface-500 mt-1">{detail}</p></div>
-      <button className={`btn btn-secondary shrink-0 ${focus}`} onClick={() => onNavigate(destination)} aria-label={`Open ${getNavigationEntry(destination).label}`}><ArrowUpRight size={16}/></button>
-    </div>{children}
-  </section>;
+const State = ({row, time}: {row: TeamRow; time: string}) => <span className={`flex items-center gap-1.5 text-xs ${row.doing === 'asks' ? 'font-medium text-amber-700 dark:text-amber-400' : 'text-surface-500'}`}>
+  <span className={`h-2 w-2 shrink-0 rounded-full ${DOTS[row.doing]}`}/>{[row.text, time].filter(Boolean).join(' · ')}</span>;
+
+function Task({task, who, time}: {task: TeamTask; who: (id: string) => AgentIdentity; time: string}) {
+  const from = who(task.from);
+  return <span className="mt-0.5 block text-sm"><span className="line-clamp-2 break-words">{task.text ?? 'A separate task'}</span>
+    <span className="flex flex-wrap items-center gap-1 text-xs text-surface-500">{task.from === 'operator' ? 'For you' : <>For <AgentAvatar agent={from} size={16}/>{from.name}</>}
+      {task.separate && <span>· separate session</span>}{time && <span>· {time}</span>}</span></span>;
 }
 
-export function HomeOverview({workspace, graph, sessions, messages, observations, attention, onNavigate, onRefresh, projectName,projectControl}: {
-  workspace: string; graph: Read<GraphSnapshot>; sessions: Read<MetaHarnessSessions>; messages: Read<Messages>;
-  observations: Read<ObservationSummary>; attention: AttentionState;
-  onNavigate: (view: Destination) => void; onRefresh: () => void;
-  projectName?: string;
-  projectControl?:ReactNode;
-}) {
-  const nodes = graph.value?.nodes;
-  const summary = ['disabled', 'forbidden'].includes(attention.status) ||
-    (attention.summary?.filters.workspace_id ?? 'all') !== workspace ? null : attention.summary;
-  const present = nodes?.filter(node => node.presence === 'present').length;
-  const links = [
-    {name: 'Graph', detail: 'Connections and handoffs', icon: Waypoints},
-    {name: 'Meta-harness', detail: 'Conversations and sessions', icon: Bot},
-    {name: 'Messages', detail: 'Communication history', icon: MessagesSquare},
-    {name: 'Attention', detail: 'Review pending items', icon: Bell},
-  ] as const;
-  return <PageContainer testId="home-overview" className="space-y-6">
-    <header className="flex flex-wrap items-start justify-between gap-4">
-      <div><p className="text-xs uppercase tracking-wider text-accent-600 dark:text-accent-300">Project overview</p>
-        <h1 className="text-2xl font-semibold mt-1">Home</h1>
-        <p className="text-sm text-surface-500 mt-2">Connect or resume a collaborator in the Project card, then follow progress and questions here.</p>
-        <p className="text-xs text-surface-500 mt-1">{workspace === 'all' ? 'All projects' : `Project: ${projectName || 'Selected project'}`} · Updates every 15 seconds</p>
-        <p className="text-sm text-surface-500 mt-2">Follow your agents, conversations and pending questions here.</p>
-      </div>
-      <button onClick={onRefresh} className={`btn btn-secondary ${focus}`}><RefreshCw size={15}/> Refresh overview</button>
-    </header>
-    {projectControl}
-    <nav aria-label="Overview shortcuts" className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-      {links.map(({name, detail, icon: Icon}) => <button key={name} onClick={() => onNavigate(name)} className={`panel p-4 text-left hover:border-accent-400 transition-colors ${focus}`}>
-        <Icon size={19} className="text-accent-600 dark:text-accent-300 mb-3"/><span className="block font-semibold">{getNavigationEntry(name).label}</span><span className="block text-xs text-surface-500 mt-1">{detail}</span>
-      </button>)}
-    </nav>
-    <div className="grid lg:grid-cols-2 gap-5">
-      <Section title="Agents & activity" detail="Connected agents and recent activity" destination="Agents" onNavigate={onNavigate}>
-        <ReadNotice state={graph}/>
-        {nodes && <>
-          <p className="mt-4 text-sm"><Users size={16} className="inline mr-2"/>{nodes.length} agents · {present} connected {graph.status !== 'ready' && '(last update)'}</p>
-          <p className="text-xs text-surface-500 mt-1">Last {graph.value!.window_hours} hours · Updated {formatTime(graph.value!.generated_at)}</p>
-          {nodes.length === 0 && <p className="text-sm text-surface-500 py-5">No agents in this scope yet. Open the connection guide from the header menu, or open Advanced → Agents and execution → Agent administration.</p>}
-          <ul className="mt-3 divide-y divide-surface-200 dark:divide-surface-700">{nodes.slice(0, 8).map(node => <li key={node.agent_id} className="py-3 text-sm">
-            <div className="flex justify-between gap-2"><strong className="break-all">{node.agent_id}</strong><span className="text-xs shrink-0 text-surface-500">{node.presence === 'present' ? 'Connected' : node.presence === 'stale' ? 'Presence out of date' : node.presence === 'offline' ? 'Offline' : 'Presence unknown'}</span></div>
-            <p className="text-xs mt-1 text-surface-500">{node.sessions} connections · {node.pending_inbox} messages pending · {node.open_handoffs} open handoffs</p>
-            <p className="text-xs mt-1">{node.last_action ? `${actionLabel(node.last_action.type)} · ${formatTime(node.last_action.at)}` : 'No recent activity'}</p>
-          </li>)}</ul>
-          {nodes.length > 8 && <p className="text-xs text-surface-500 mt-2">Showing 8 of {nodes.length}. Open Advanced → Agents and execution → Agent administration for the full list.</p>}
-        </>}
-      </Section>
-      <Section title="Harness sessions" detail="Your managed conversations" destination="Meta-harness" onNavigate={onNavigate}>
-        <ReadNotice state={sessions}/>
-        {sessions.value && <>
-          <p className="mt-4 text-sm" title="Open describes the session, not whether work is running.">{sessions.value.active_count} open · {sessions.value.total} total {sessions.status !== 'ready' && '(last update)'}</p>
-          {sessions.value.items.length === 0 && <p className="py-5 text-sm text-surface-500">No managed conversations yet. Open Conversations to find your agents.</p>}
-          <ul className="mt-3 divide-y divide-surface-200 dark:divide-surface-700">{sessions.value.items.slice(0, 6).map(session => <li key={`${session.scope.executor_id}:${session.scope.session_id}`} className="py-3 text-sm">
-            <div className="flex justify-between gap-2"><strong className="break-all">{session.scope.agent_id}</strong><span className="text-xs shrink-0" title={`Session: ${session.lifecycle_state}; process: ${session.process_state}; lease: ${session.lease_state}`}>{session.is_open ? 'Open' : 'Ended'}</span></div>
-            <p className="mt-1">{session.harness === 'claude_stream' ? 'Claude' : session.harness === 'codex_app_server' ? 'Codex' : session.harness === 'pi_rpc' ? 'Pi' : session.harness} · {session.location === 'embedded' || session.location === 'local' ? 'Local' : session.location === 'remote' ? 'Remote' : 'Location unknown'} · {session.host || 'Host unknown'}</p>
-            {workspace === 'all' && <p className="text-xs text-surface-500 mt-1 break-all">{session.scope.workspace_id}</p>}
-            <p className="text-xs text-surface-500 mt-1">Last interaction {formatTime(session.last_interaction_at)}</p>
-          </li>)}</ul>
-          {(sessions.value.has_more || sessions.value.items.length > 6) && <p className="text-xs text-surface-500 mt-2">Showing {Math.min(6, sessions.value.items.length)} of {sessions.value.total}. Open Conversations for more.</p>}
-        </>}
-      </Section>
-      <Section title="Recent communications" detail="Latest messages between agents and people" destination="Messages" onNavigate={onNavigate}>
-        <ReadNotice state={messages}/>
-        {messages.value?.items.length === 0 && <p className="py-5 text-sm text-surface-500">No messages in this scope yet.</p>}
-        <ul className="mt-3 divide-y divide-surface-200 dark:divide-surface-700">{messages.value?.items.map(message => <li key={message.message_id} className="py-3">
-          <p className="text-sm break-words"><strong>{message.from_agent_id}</strong> → {message.deliveries.length ? message.deliveries.map(item => item.recipient_agent_id).join(', ') : 'No delivery recorded'}</p>
-          <p className="text-sm mt-1 truncate">{message.subject || message.preview || 'Message'}</p>
-          <p className="text-xs text-surface-500 mt-1">{formatTime(message.created_at)} · {message.workspace_id}</p>
-        </li>)}</ul>
-      </Section>
-      <Section title="Needs attention" detail="Decisions, questions and results to review" destination="Attention" onNavigate={onNavigate}>
-        {summary ? <div className="mt-4">
-          <p className="text-xl font-semibold">{summary.counts.action_required} need action <span className="font-normal text-sm text-surface-500">· {summary.counts.watch} to watch</span></p>
-          <p className="text-xs text-surface-500 mt-2">{summary.counts.unseen} unseen · {summary.counts.snoozed} snoozed · Updated {formatTime(summary.observed_at)}</p>
-          {attention.status !== 'ready' && <p role="status" className="text-sm mt-3">Out of date — showing the last summary.</p>}
-          {summary.total === 0 && attention.status === 'ready' && <p className="text-sm text-surface-500 mt-3">No active attention items in this scope.</p>}
-        </div> : <p className="text-sm text-surface-500 mt-4" role="status">{attention.status === 'disabled' ? 'Attention is disabled on this Server.' : attention.status === 'forbidden' ? 'Operator access is required.' : attention.status === 'loading' ? 'Loading attention summary…' : 'Attention summary unavailable. Open Needs attention to inspect.'}</p>}
-        <div className="border-t border-surface-200 dark:border-surface-700 mt-5 pt-4">
-          <h3 className="text-sm font-semibold">External activity reports</h3>
-          <ReadNotice state={observations}/>
-          {observations.value && <><p className="text-sm mt-2">{observationCountText(observations.value, observations.status === 'ready')}</p>
-            <p className="text-xs text-surface-500 mt-1">Observed {formatTime(observations.value.observed_at)}{!observations.value.feature_enabled && ' · Publishing disabled'}</p></>}
-          <p className="text-xs text-surface-500 mt-2">Reported by Herdr or other integrations; separate from managed sessions.</p>
-          <button onClick={() => onNavigate('Agents')} className={`text-sm text-accent-700 dark:text-accent-300 underline mt-2 ${focus}`}>Inspect external activity</button>
-        </div>
-      </Section>
-    </div>
-  </PageContainer>;
+/** Two faces, so the direction is clear without reading. */
+function Route({from, to, who}: {from: string; to: string[]; who: (id: string) => AgentIdentity}) {
+  const names = to.map(id => who(id).name);
+  return <span className="flex min-w-0 items-center gap-1 text-xs text-surface-500">{from !== 'operator' && <AgentAvatar agent={who(from)} size={18}/>}<span className="truncate">{who(from).name}</span>
+    <ArrowRight size={12} className="shrink-0" aria-label="to"/>{to.slice(0, 3).map(id => id !== 'operator' && <AgentAvatar key={id} agent={who(id)} size={18}/>)}
+    <span className="truncate" title={names.join(', ')}>{names.length > 2 ? `${names.length} agents` : names.length ? names.join(', ') : 'any agent'}</span></span>;
+}
+
+function Exchange({message, change: {mark, ...change}, who, onChat}: {message: MessageRow; change: Changing; who: (id: string) => AgentIdentity; onChat: (id: string) => void}) {
+  const {text, state} = messageContent(message);
+  return <li {...change} className={mark}><button type="button" className="block w-full px-4 py-2 text-left hover:bg-surface-50 dark:hover:bg-surface-700/50" onClick={() => onChat(message.from_agent_id)}>
+    <span className="flex items-center gap-2"><Route from={message.from_agent_id} to={message.deliveries.map(item => item.recipient_agent_id)} who={who}/>
+      <span className="ml-auto shrink-0 text-xs text-surface-500">{elapsed(message.created_at)}</span></span>
+    <span className="line-clamp-1 break-all text-sm">{text}</span>{state && <span className="text-xs text-surface-500">Handoff · {state}</span>}</button></li>;
+}
+
+function Work({work, change: {mark, ...change}, who, onChat}: {work: TeamWork; change: Changing; who: (id: string) => AgentIdentity; onChat: (id: string) => void}) {
+  const partner = work.to && work.to !== 'operator' ? work.to : work.from !== 'operator' ? work.from : null;
+  const done = work.status === 'COMPLETED', ended = done || ['REJECTED', 'CANCELLED', 'EXPIRED'].includes(work.status);
+  const label = !ended && work.to === 'operator' ? 'Waits for you' : work.status === 'OPEN' && !work.to ? 'Waits for an agent' : workState(work.status);
+  const words = <><span className={`line-clamp-1 break-all text-sm ${ended ? 'text-surface-500' : 'font-medium'}`}>{work.text.split('\n').find(line => line.trim()) ?? 'Work without a description'}</span>
+    <Route from={work.from} to={work.to ? [work.to] : []} who={who}/></>;
+  return <li {...change} className={`flex items-center gap-3 px-4 py-2.5 ${mark}`}>
+    {partner ? <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onChat(partner)} title={`Open the conversation with ${who(partner).name}`}>{words}</button> : <div className="min-w-0 flex-1">{words}</div>}
+    <span className="flex shrink-0 items-center gap-1.5 text-xs text-surface-500">{ended ? done ? <Check size={14} className="home-state-icon text-emerald-600 dark:text-emerald-400" aria-hidden="true"/> : <X size={14} aria-hidden="true"/>
+      : <span className={`h-2 w-2 rounded-full ${label === 'Waits for you' ? 'bg-amber-500' : work.status === 'OPEN' ? 'bg-surface-400' : 'bg-emerald-500'}`}/>}
+      {label}<span className="w-14 text-right">{elapsed(ended ? work.updated_at : work.created_at)}</span></span></li>;
 }

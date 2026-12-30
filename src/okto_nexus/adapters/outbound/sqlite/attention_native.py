@@ -2,6 +2,7 @@
 import json
 
 from .execution_native_sources import native_turn_source_predicate
+from .policy_repo import policy_audiences
 
 # Native operational frames are validated against workspace-bound operations.
 WORKSPACE_BOUND = True
@@ -67,7 +68,7 @@ actors AS MATERIALIZED (
     UNION SELECT 'operator' WHERE EXISTS(SELECT 1 FROM live_requests)
 ),
 agent_facts AS MATERIALIZED (
-    SELECT a.agent_id, json_object('agent',{_object('a', _AGENT)},
+    SELECT a.agent_id, json_object('agent',json_set({_object('a', _AGENT)},'$.policy_audiences',json({policy_audiences('a')})),
         'methods',json({_METHODS}), 'endpoints',json({_ENDPOINTS}), 'profiles',json({_PROFILES}),
         'execution_policy',json({_EXECUTION_POLICY}),
         'runtime_override',{_nullable('ro', 'agent_id', 'runtime_enabled session_policy')},

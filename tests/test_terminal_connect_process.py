@@ -9,7 +9,7 @@ import pytest
 
 
 @pytest.mark.parametrize('legacy_context', [False, True])
-def test_connect_starts_reuses_and_leaves_service_owned_until_explicit_stop(tmp_path, legacy_context):
+def test_connect_starts_reuses_and_leaves_service_owned_until_explicit_stop(tmp_path, legacy_context, detached_processes):
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]

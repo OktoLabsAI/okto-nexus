@@ -1,0 +1,12 @@
+/* A row that changed has the color of who did it. The color goes away slowly after the mark.
+   This is a transition, because an animation starts again when a row moves in its list. */
+.home-row { --tint: var(--agent); transition: background-color 1.5s ease-out, box-shadow 1.5s ease-out; box-shadow: inset 3px 0 transparent; }
+.home-mark { background-color: color-mix(in srgb, var(--tint) 15%, transparent); box-shadow: inset 3px 0 var(--tint); transition-duration: .15s; }
+.home-mark-done { --tint: #10b981; }
+.home-mark-asks { --tint: #f59e0b; }
+.home-mark-stopped { --tint: #94a3b8; }
+.home-mark-done .home-state-icon { animation: home-pop .6s .15s cubic-bezier(.3, 1.6, .5, 1) both; }
+@keyframes home-pop { from { transform: scale(0) rotate(-30deg); } }
+.home-numbers { transition: color 1.5s ease-out; }
+.home-numbers-new { color: #0284c7; transition-duration: .15s; }
+.dark .home-numbers-new { color: #38bdf8; }

@@ -99,7 +99,7 @@ def test_second_serve_process_cannot_take_live_owner_and_first_keeps_delivering(
             input='stop\n', capture_output=True, text=True, timeout=30,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
         assert contender.returncode != 0, (contender.stdout, contender.stderr)
-        assert 'already running for this home' in contender.stderr + contender.stdout
+        assert 'Another Server owns this home' in contender.stderr + contender.stdout
         assert server.process.poll() is None
         assert rows(server, 'SELECT owner_id,epoch FROM runtime_dispatcher_owner') == before
         assert not server.marker.exists()

@@ -75,7 +75,7 @@ def lease():
 
 def test_migration_preserves_schema_integrity_and_history_indexes(tmp_path):
     factory = ConnectionFactory(NexusConfig(home_dir=tmp_path))
-    assert MigrationRunner(factory).apply()[-1] == 157
+    assert 157 in MigrationRunner(factory).apply()
     with factory.unit_of_work(write=False) as uow:
         conn = uow.connection
         assert conn.execute('PRAGMA foreign_key_check').fetchone() is None

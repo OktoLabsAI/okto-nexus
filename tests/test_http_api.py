@@ -125,6 +125,30 @@ def test_artifact_catalog_detail_and_content_are_operator_only(serve_env):
     )
 
 
+def test_a_stored_video_goes_to_the_page_in_the_parts_that_it_asks(serve_env):
+    deps, client, operator_key = serve_env
+    headers, video = _h(operator_key), bytes(range(256)) * 40
+    project = deps.config.home_dir / "video-workspace"
+    project.mkdir()
+    (project / "demo.mp4").write_bytes(video)
+    stored = build_artifact_service(deps).artifact_put(
+        project_root=str(project), artifact_type="file", name="demo.mp4", path=str(project / "demo.mp4"), agent_id=None)
+    address = f"/api/v1/artifacts/{stored['artifact_id']}/content?workspace=all"
+
+    whole = client.get(address, headers=headers)
+    assert (whole.status_code, whole.content) == (200, video)
+    assert (whole.headers["accept-ranges"], whole.headers["content-type"]) == ("bytes", "video/mp4")
+    part = client.get(address, headers={**headers, "Range": "bytes=1000-1999"})
+    assert (part.status_code, part.content) == (206, video[1000:2000])
+    assert part.headers["content-range"] == f"bytes 1000-1999/{len(video)}"
+    assert client.get(address, headers={**headers, "Range": f"bytes={len(video)}-"}).status_code == 416
+    # A part keeps the protections of the whole file, and only the person reads it here.
+    for name in ("content-security-policy", "x-content-type-options", "cache-control", "content-disposition"):
+        assert part.headers[name] == whole.headers[name]
+    agent = client.post("/api/v1/agents", json={"agent_id": "video-reader"}, headers=headers).json()["data"]
+    assert client.get(address, headers={**_h(agent["api_key"]), "Range": "bytes=0-9"}).status_code == 403
+
+
 def test_artifact_catalog_paginates_and_filters_producers_and_dates(serve_env):
     deps, client, operator_key = serve_env
     headers = _h(operator_key)
@@ -1316,8 +1340,23 @@ def test_meta_harness_artifact_upload_validates_transport_and_workspace(serve_en
         content=b"{broken",
         headers={**_h(key), "content-type": "application/json"},
     )
-    assert malformed.status_code == 422
-    assert malformed.json()["error"]["code"] == "VALIDATION_ERROR"
+    # The person can send a broken document to ask what is wrong with it.
+    assert malformed.status_code == 200, malformed.text
+    broken = malformed.json()["data"]
+    assert (broken["artifact_type"], broken["filename"]) == ("file", "broken.json")
+    detail = client.get(f"/api/v1/artifacts/{broken['artifact_id']}", params={"workspace": ws}, headers=_h(key))
+    assert detail.json()["data"]["content"] == "{broken"
+
+    # The name says text, but the bytes are not UTF-8. The page can still open and download it.
+    latin = client.post("/api/v1/meta-harness/artifacts", params={"workspace": ws, "filename": "preços.csv"},
+                        content="preço;ação".encode("latin-1"), headers={**_h(key), "content-type": "text/csv"})
+    assert latin.status_code == 200, latin.text
+    latin = latin.json()["data"]
+    assert (latin["artifact_type"], latin["name"]) == ("file", "preços.csv")
+    detail = client.get(f"/api/v1/artifacts/{latin['artifact_id']}", params={"workspace": ws}, headers=_h(key))
+    assert detail.status_code == 200 and "content" not in detail.json()["data"]
+    content = client.get(f"/api/v1/artifacts/{latin['artifact_id']}/content", params={"workspace": ws}, headers=_h(key))
+    assert content.content == "preço;ação".encode("latin-1")
 
     # Browser documents use managed file storage even when textual, so they
     # are not incorrectly constrained by artifact_put's 64 KiB inline limit.

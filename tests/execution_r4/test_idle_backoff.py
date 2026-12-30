@@ -29,9 +29,15 @@ def maintenance_owner(monkeypatch, *, busy, idle_interval):
     async def tick():
         ticks.append(time.monotonic())
 
+    async def reconcile():
+        pass
+
+    async def failed():
+        raise AssertionError("Maintenance failed") from owner.failure
+
     owner = SimpleNamespace(
-        _stopping=asyncio.Event(), _activity=asyncio.Event(), failure=None, deps=None,
-        idle_interval=idle_interval, agents=SimpleNamespace(tick=tick, busy=lambda: busy[0]),
+        _stopping=asyncio.Event(), _activity=asyncio.Event(), failure=None, deps=None, failed=failed,
+        saved_contexts=SimpleNamespace(reconcile=reconcile), idle_interval=idle_interval, agents=SimpleNamespace(tick=tick, busy=lambda: busy[0]),
         capacity_publication=SimpleNamespace(tick=lambda: None))
     owner._idle_sleep = functools.partial(EmbeddedDispatchOwner._idle_sleep, owner)
     return owner, ticks

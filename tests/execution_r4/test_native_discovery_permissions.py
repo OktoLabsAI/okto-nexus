@@ -44,10 +44,10 @@ def test_native_discovery_rechecks_peer_visibility_without_cached_replay(opening
     with opening[0].connection_factory.unit_of_work() as uow:
         uow.connection.execute("UPDATE agents SET tags=? WHERE agent_id='other'", ('{"team":["allowed"]}',))
     request = body(cap, 'agent_list')
-    assert {a['agent_id'] for a in invoke(opening, cap, request).json()['result']['agents']} == {'subject', 'other'}
+    assert {a['agent_id'] for a in invoke(opening, cap, request).json()['result']['agents']} == {'subject', 'other', 'operator'}
     with opening[0].connection_factory.unit_of_work() as uow:
         uow.connection.execute("UPDATE agents SET comm_scope=? WHERE agent_id='other'", ('{"inbound":{"team":["blocked"]}}',))
-    assert {a['agent_id'] for a in invoke(opening, cap, request).json()['result']['agents']} == {'subject'}
+    assert {a['agent_id'] for a in invoke(opening, cap, request).json()['result']['agents']} == {'subject', 'operator'}
     for peer in ('other', 'missing'):
         response = invoke(opening, cap, body(cap, 'agent_get', {'agent_id': peer}))
         assert response.status_code == 404, response.text

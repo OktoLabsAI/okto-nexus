@@ -234,6 +234,10 @@ def with_account_observation(source: str) -> str:
     return source.replace(marker, account + marker, 1)
 
 
+# Core asks each Codex about its login before the first thread.
+_FAKE_SERVER_SOURCE = with_account_observation(_FAKE_SERVER_SOURCE)
+
+
 @pytest.fixture()
 def fake_server_script(tmp_path: Path) -> Path:
     script = tmp_path / "fake_codex_app_server.py"

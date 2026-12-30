@@ -11,6 +11,8 @@ if os.name == 'nt':
     cpu_mask=available.value & -available.value
     assert k.SetProcessAffinityMask(k.GetCurrentProcess(),cpu_mask)
     affinity=cpu_mask.bit_length()-1
+elif not hasattr(os,'sched_getaffinity'):
+    affinity=None  # macOS does not let a process choose its processor.
 else:
     affinity=min(os.sched_getaffinity(0))
     os.sched_setaffinity(0,{affinity})

@@ -20,6 +20,7 @@ from okto_nexus.bootstrap.execution_authority import build_execution_access
 from okto_nexus.domain.attention import occurrence, stamp
 from okto_nexus.domain.runtime_context import RuntimeRequestContext
 from okto_nexus.errors import OktoNexusError
+from schema_versions import kept, versions_after
 
 NOW, LATER = operations.NOW, operations.LATER
 OPERATOR = RuntimeRequestContext(None, 'http_loopback', trusted_local_operator=True)
@@ -89,7 +90,7 @@ def test_nullable_handoff_update_time_preserves_canonical_data_and_result(legacy
     """The schema permits terminal handoffs without an update timestamp."""
     factory, attention = legacy
     if path != 'upgrade':
-        assert upgrade(factory) == [162, 163]
+        assert upgrade(factory) == versions_after(161)
     with factory.unit_of_work() as uow:
         uow.connection.execute(
             "INSERT INTO handoffs(handoff_id,workspace_id,from_agent_id,target,visibility,"
@@ -105,8 +106,8 @@ def test_nullable_handoff_update_time_preserves_canonical_data_and_result(legacy
             uow.connection.execute("UPDATE handoffs SET status=? WHERE handoff_id='nullable-terminal'", (status,))
     canonical = snapshot(factory, canonical=True)
     if path == 'upgrade':
-        assert upgrade(factory) == [162, 163]
-        assert snapshot(factory, canonical=True) == canonical
+        assert upgrade(factory) == versions_after(161)
+        assert kept(canonical, snapshot(factory, canonical=True)) == canonical
     before_read = snapshot(factory)
     with factory.unit_of_work(write=False) as uow:
         row = uow.connection.execute(
@@ -136,8 +137,8 @@ def test_upgrade_preserves_seen_or_snooze_across_projection_and_retention(legacy
     preference(factory, seen=NOW if mode == 'seen' else None,
                snooze='2026-11-06T11:00:00.000001-03:00' if mode == 'snoozed' else None, revision=3)
     before = snapshot(factory, canonical=True)
-    assert upgrade(factory) == [162, 163]
-    assert snapshot(factory, canonical=True) == before
+    assert upgrade(factory) == versions_after(161)
+    assert kept(before, snapshot(factory, canonical=True)) == before
     assert attention.read(context=OPERATOR, filters={'kind': 'result_unseen'})['total'] == 0
     item, = attention.read(context=OPERATOR, filters={'kind': 'result_unseen', 'state': 'all'})['items']
     assert item['attention_id'] == NEW_ID
@@ -173,7 +174,7 @@ def test_multiple_native_turn_preferences_merge_conservatively_with_existing_cla
     preference(factory, second_id, seen='2026-11-06T09:00:00.000001-03:00',
                snooze='2026-11-06T11:00:00.000001-03:00', revision=5, updated='2026-11-06T12:30:00Z')
     preference(factory, NEW_ID, snooze='2026-11-06T13:30:00Z', revision=4, updated=LATER)
-    assert upgrade(factory) == [162, 163]
+    assert upgrade(factory) == versions_after(161)
     item, = attention.read(context=OPERATOR, filters={'kind': 'result_unseen', 'state': 'all'})['items']
     assert item['seen_state'] == dict(seen=True, seen_at='2026-11-06T09:00:00.000001-03:00',
         snoozed=True, snoozed_until='2026-11-06T11:00:00.000001-03:00', revision=9)
@@ -187,7 +188,7 @@ def test_upgrade_does_not_transfer_a_cross_workspace_unproven_link(legacy):
     with factory.unit_of_work() as uow:
         uow.connection.execute("UPDATE execution_operations SET workspace_id='other' WHERE operation_id='op'")
     preference(factory, seen=NOW)
-    assert upgrade(factory) == [162, 163]
+    assert upgrade(factory) == versions_after(161)
     item, = attention.read(context=OPERATOR, filters={'kind': 'result_unseen', 'state': 'all'})['items']
     assert item['attention_id'] == OLD_ID and item['seen_state']['seen']
     with factory.unit_of_work(write=False) as uow:
@@ -212,7 +213,7 @@ def test_upgrade_preference_merge_and_anchors_roll_back_together_and_udfs_are_re
     finally:
         conn.close()
     assert snapshot(factory) == before
-    assert upgrade(factory) == [162, 163]
+    assert upgrade(factory) == versions_after(161)
 
 
 def test_frozen_migration_identity_matches_v1_unicode_and_does_not_import_future_version(monkeypatch):

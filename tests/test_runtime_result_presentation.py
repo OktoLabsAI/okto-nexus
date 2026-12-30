@@ -50,11 +50,15 @@ def _memory_db():
     db.row_factory = sqlite3.Row
     db.executescript('''
         CREATE TABLE messages(message_id TEXT,workspace_id TEXT,channel_id TEXT,from_agent_id TEXT,
-            created_at TEXT,subject TEXT,body TEXT,target TEXT,artifacts TEXT,trace_id TEXT);
+            created_at TEXT,subject TEXT,body TEXT,target TEXT,artifacts TEXT,trace_id TEXT,parent_message_id TEXT);
+        CREATE TABLE agent_console_turns(turn_id INTEGER,message_id TEXT,agent_id TEXT,state TEXT,
+            stateless INTEGER,handoff_id TEXT);
         CREATE TABLE message_deliveries(delivery_id TEXT,message_id TEXT,recipient_agent_id TEXT,
             status TEXT,created_at TEXT,delivered_at TEXT,read_at TEXT);
         CREATE TABLE runtime_pending_deliveries(delivery_id TEXT,status TEXT);
-        CREATE TABLE runtime_results(publication_message_id TEXT,delivery_outcome TEXT,output_truncated INTEGER);
+        CREATE TABLE runtime_results(publication_message_id TEXT,delivery_outcome TEXT,output_truncated INTEGER,
+            relay_state TEXT,relay_reason TEXT);
+        CREATE TABLE handoffs(handoff_id TEXT,workspace_id TEXT,status TEXT,payload TEXT);
     ''')
     return db
 
@@ -72,7 +76,7 @@ def test_messages_page_hides_receipts_by_default_and_keeps_odd_bodies():
             ('mention', 'about message.read_receipt in prose'), ('receipt', receipt),
             ('array', '[1, 2, "message.read_receipt"]')]
     for message, body in rows:
-        db.execute('INSERT INTO messages VALUES(?,?,?,?,?,?,?,?,?,?)',
+        db.execute('INSERT INTO messages VALUES(?,?,?,?,?,?,?,?,?,?,NULL)',
             (message, 'one', None, 'Pi', '2026-10-16', 'S', body, '{}', '[]', None))
     try:
         items, total = _page(db)
@@ -89,7 +93,7 @@ def test_messages_page_hides_receipts_by_default_and_keeps_odd_bodies():
 
 def test_messages_page_preview_is_first_120_characters():
     db = _memory_db()
-    db.execute('INSERT INTO messages VALUES(?,?,?,?,?,?,?,?,?,?)',
+    db.execute('INSERT INTO messages VALUES(?,?,?,?,?,?,?,?,?,?,NULL)',
         ('long', 'one', None, 'Pi', '2026-10-16', 'S', 'a' * 300, '{}', '[]', None))
     try:
         items, _ = _page(db)
@@ -103,17 +107,21 @@ def test_history_uses_recorded_outcome_without_rewriting_or_trusting_message_tex
     db.row_factory = sqlite3.Row
     db.executescript('''
         CREATE TABLE messages(message_id TEXT,workspace_id TEXT,channel_id TEXT,from_agent_id TEXT,
-            created_at TEXT,subject TEXT,body TEXT,target TEXT,artifacts TEXT,trace_id TEXT);
+            created_at TEXT,subject TEXT,body TEXT,target TEXT,artifacts TEXT,trace_id TEXT,parent_message_id TEXT);
+        CREATE TABLE agent_console_turns(turn_id INTEGER,message_id TEXT,agent_id TEXT,state TEXT,
+            stateless INTEGER,handoff_id TEXT);
         CREATE TABLE message_deliveries(delivery_id TEXT,message_id TEXT,recipient_agent_id TEXT,
             status TEXT,created_at TEXT,delivered_at TEXT,read_at TEXT);
         CREATE TABLE runtime_pending_deliveries(delivery_id TEXT,status TEXT);
-        CREATE TABLE runtime_results(publication_message_id TEXT,delivery_outcome TEXT,output_truncated INTEGER);
+        CREATE TABLE runtime_results(publication_message_id TEXT,delivery_outcome TEXT,output_truncated INTEGER,
+            relay_state TEXT,relay_reason TEXT);
+        CREATE TABLE handoffs(handoff_id TEXT,workspace_id TEXT,status TEXT,payload TEXT);
     ''')
     try:
         for message, workspace in [('partial', 'one'), ('success', 'one'), ('ordinary', 'one'), ('private', 'two')]:
-            db.execute('INSERT INTO messages VALUES(?,?,?,?,?,?,?,?,?,?)',
+            db.execute('INSERT INTO messages VALUES(?,?,?,?,?,?,?,?,?,?,NULL)',
                 (message, workspace, None, 'Pi', '2026-10-16', 'Runtime result', 'Complete file', '{}', '[]', None))
-        db.executemany('INSERT INTO runtime_results VALUES(?,?,?)',
+        db.executemany('INSERT INTO runtime_results VALUES(?,?,?,NULL,NULL)',
             [('partial', 'interrupted', 0), ('success', 'success', 0), ('private', 'failed', 0)])
         db.commit()
         db.execute('PRAGMA query_only=ON')
@@ -122,8 +130,8 @@ def test_history_uses_recorded_outcome_without_rewriting_or_trusting_message_tex
             until_iso=None, page=1, page_size=50, include_body=True)
         rows = {item['message_id']: item for item in items}
         assert total == 3 and 'private' not in rows
-        assert rows['partial']['runtime_result'] == dict(outcome='interrupted', partial=True)
-        assert rows['success']['runtime_result'] == dict(outcome='success', partial=False)
+        assert rows['partial']['runtime_result'] == dict(outcome='interrupted', partial=True, relay_state=None, relay_reason=None)
+        assert rows['success']['runtime_result'] == dict(outcome='success', partial=False, relay_state=None, relay_reason=None)
         assert 'runtime_result' not in rows['ordinary']
         assert all(item['body'] == 'Complete file' for item in items)
     finally:

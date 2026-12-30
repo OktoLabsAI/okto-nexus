@@ -42,7 +42,7 @@ Use the current `expected_revision` and preserve the other policy fields when
 saving. An agent override of `null` inherits the global default; `false` disables
 automatic claims for that agent. This policy update does not require a restart.
 
-In the dashboard, use Settings → Global runtime defaults → Automatically claim
+In the dashboard, use Settings → Expert settings → Connections → Automatically claim
 broadcast handoffs. Agents → Connections exposes the same option with an
 independent inherit/enabled/disabled override. Agent edits stay in the draft and
 commit with Finish, under the connection's revision checks and transaction.
@@ -65,7 +65,7 @@ With startup acquisition disabled, open work is shown as available for explicit
 claim. Missing creator-session provenance is identified as the fallback used
 by source-session isolation.
 
-Agents → Runtime administration includes a collapsed list of the 20 most
+Advanced → Managed connections → Activity includes a collapsed list of the 20 most
 recently updated broadcast attempts. It shows refusal/recovery reasons and the
 last recorded reservation report with its observation time. Consumed admission
 reports supersede the earlier reserve report. These are historical observations,

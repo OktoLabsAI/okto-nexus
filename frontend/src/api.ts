@@ -2,6 +2,7 @@
 // envelope ({ok, data | error}). Human sessions use HttpOnly cookies;
 // issued AGENT keys are never stored by the dashboard.
 
+import type {TeamLink, TeamWork} from './teamPresentation';
 import type { OperatorUnread } from "./operatorUnread";
 import type {
   AttentionFilters, AttentionPage, AttentionPageQuery, AttentionPreferenceResponse,
@@ -62,45 +63,6 @@ export interface RuntimeMaintenanceInspection {
   reserved_bytes: number; event_artifact_reserved_bytes: number;
   results: Array<Record<string, unknown>>;
   pending_maintenance: Array<Record<string, unknown>>;
-}
-
-export interface GraphNode {
-  agent_id: string;
-  role: string | null;
-  capabilities: Record<string, unknown>;
-  is_active: boolean;
-  has_key: boolean;
-  last_seen_at: string | null;
-  presence: "present" | "stale" | "offline";
-  sessions: number;
-  inbox: { unread: number; delivered: number; read: number; parked: number };
-  // Enriched card payload (spec 2d6920f4). color is the operator-chosen header
-  // color ("#RRGGBB") or null = auto-by-identity (derived from agent_id on the
-  // client). tags are the agent's label map ({} = none). pending_inbox is the
-  // workspace-scoped physical not-yet-read depth (unread+delivered);
-  // open_handoffs is the count of non-terminal handoffs the agent owns or
-  // awaits. Both are 0 when idle (the badges self-hide).
-  color: string | null;
-  tags: Record<string, string[]>;
-  pending_inbox: number;
-  open_handoffs: number;
-  // The agent's most recent event (the real coordination verb from the log),
-  // workspace-scoped. null when the agent has no event in the current scope -
-  // the entity card renders "no recent activity" for it. {type} is the raw
-  // event type (e.g. "message.created"); the card maps it to a label and
-  // formats {at} as a relative-time reference. (spec 5e1fa07c)
-  last_action: { type: string; at: string } | null;
-}
-
-export interface GraphEdge {
-  from: string;
-  to: string;
-  count: number;
-  last_at: string;
-  in_flight: { unread: number; delivered: number };
-  // Most recent COMPLETED hop (pulled or acked): anchors the grey
-  // flow-decay edge (light -> mid -> dark grey, gone after 15 min).
-  last_done_at: string | null;
 }
 
 export type RoutingStrategy =
@@ -221,15 +183,6 @@ export interface GraphHandoff {
     session_id?: string | null;
     at?: string | null;
   } | null;
-}
-
-export interface GraphSnapshot {
-  workspace_id: string | null;
-  generated_at: string;
-  window_hours: number;
-  nodes: GraphNode[];
-  channels: { channel_id: string; workspace_id: string; name: string }[];
-  edges: { messages: GraphEdge[]; handoffs: GraphHandoff[] };
 }
 
 // Permission flags: {group: {flag: bool | number}} - the Pulse grammar
@@ -521,19 +474,6 @@ export interface CommPresetVersion {
   published_at: string;
 }
 
-// A named preset HEADER. `latest_version` is 0 until a version is published.
-// create/get/patch also return the full `versions` history (ascending); the
-// list endpoint returns headers only.
-export interface CommPresetRecord {
-  preset_id: string;
-  name: string;
-  description: string | null;
-  created_at: string;
-  updated_at: string | null;
-  latest_version: number;
-  versions?: CommPresetVersion[];
-}
-
 // A SINGLE-SOURCE global reference on an agent (inline content XOR this — never
 // both, the deliberate divergence from policy's AND composition). `mode` picks
 // the applied version: "latest" follows the highest, "pinned" freezes on
@@ -559,13 +499,6 @@ export interface AgentCommunication {
   inline: CommContent | null;
   global: CommGlobalRef | null;
   communication: CommResolvedBlock | null;
-}
-
-// The 409 COMM_PRESET_IN_USE details payload: the agents that still bind the
-// preset (delete is refused until they detach, so no pin is orphaned).
-export interface CommPresetInUseDetails {
-  preset_id: string;
-  agents: string[];
 }
 
 // HITL approvals (spec 2948b2a2): operator-only queue behind the Approvals
@@ -673,6 +606,10 @@ export interface PresetsPayload {
 export interface AgentRow {
   // The last start was refused and nothing has repaired it since.
   runtime_blocked?: (FailureReason & {since: string; binding_id: string | null}) | null;
+  // The last use of the MCP address since the Server started, and the client's own name.
+  mcp?: {at: string; client: string | null} | null;
+  // The harness of a persistent agent.
+  harness?: string | null;
   connection?: { location: 'local' | 'remote'; status: string; runtime_integrated?: boolean; hosts: {executor_id: string; label: string; status: string; last_seen_at: string | null}[] };
   agent_id: string;
   role: string | null;
@@ -688,8 +625,12 @@ export interface AgentRow {
   // selector. The MCP discovery surface exposes tags but NEVER comm_scope.
   tags: TagMap | null;
   comm_scope: CommScope | null;
+  // The audience of each policy that the agent has now. They restrict it too.
+  policy_audiences?: CommScope[];
   // Display color (spec 2d6920f4): "#RRGGBB" or null = auto-by-identity.
   color: string | null;
+  // "face:okto", "symbol:bug" or null = a face from the id.
+  avatar: string | null;
 }
 
 export interface AgentRuntimeOverview {
@@ -719,15 +660,17 @@ export type MetaHarnessSession = import('./runtimeApi').RuntimeSession & {
   open_error?: string | null;
   contained_at?: string | null;
 }
-export interface MetaHarnessSessions {
-  items: MetaHarnessSession[]; total: number; active_count: number; page: number; has_more: boolean;
-}
-
 // Why a runtime did not finish a delivery, in words for the operator.
 export interface FailureReason { code: string; reason: string; repair: string }
 export interface RuntimeFailure extends FailureReason {
   operation_id: string; state: 'REJECTED' | 'FAILED_FINAL';
   attempt_id: string | null; owner_epoch: number | null; may_have_run: boolean;
+}
+
+/** The last day of all agents, for the start page. */
+export interface TeamSnapshot {
+  generated_at: string; window_hours: number; links: TeamLink[]; exchanges: MessageRow[];
+  work: {active: TeamWork[]; ended: TeamWork[]; active_total: number; completed: number};
 }
 
 export interface MessageRow {
@@ -741,7 +684,13 @@ export interface MessageRow {
   target?: RoutingTarget | null;
   preview: string;
   body?: string; // full body, present only with include_body=true
+  // The work that a handoff notice is about, and its present state.
+  handoff?: {handoff_id: string; status: string; text: string};
   artifacts?: string[];
+  // A question that a new session answers outside the conversation of each agent in `asked`, or the answer to that question.
+  separate?: {asked?: {agent_id: string; state: 'waiting' | 'running' | 'answered' | 'failed' | 'skipped'}[]; answers?: string};
+  // The attached files, also those of handed over work. A file that is gone has only its id.
+  files?: {artifact_id: string; name?: string; media_type?: string | null; size_bytes?: number}[];
   // Trajectory correlation (R-I1): non-null only when the feature stamped one.
   trace_id?: string | null;
   deliveries: {
@@ -951,95 +900,6 @@ export interface WorkspaceListItem {
     stale_sessions: number;
     parked_messages_deadletter: number;
     inbox_backlog_unread: number;
-  };
-}
-
-export type AnalyticsWindow = "24h" | "7d" | "30d";
-
-export interface AnalyticsBucket {
-  bucket_start: string;
-  total_count: number;
-  total_tokens: number;
-  by_agent: Record<string, { count: number; tokens: number }>;
-}
-
-export interface AnalyticsAgent {
-  agent_id: string;
-  count: number;
-  tokens: number;
-  avg_tokens: number;
-  p95_tokens: number;
-}
-
-export interface WorkspaceAnalytics {
-  window: AnalyticsWindow;
-  bucket_seconds: number;
-  truncated: boolean;
-  scanned_messages: number;
-  buckets: AnalyticsBucket[];
-  summary: {
-    total_messages: number;
-    total_tokens: number;
-    avg_tokens_per_msg: number;
-    p95_tokens: number;
-    peak_bucket_start: string | null;
-  };
-  agents: AnalyticsAgent[];
-  others: { agent_count: number; count: number; tokens: number } | null;
-}
-
-// Coordination health (spec 7df9b1e0). The closed window enum of
-// GET /api/v1/workspaces/{id}/health — distinct from AnalyticsWindow.
-export type HealthWindow = "1h" | "24h" | "7d";
-
-export interface HealthMetricBase {
-  scope: "windowed" | "snapshot";
-  status: "ok" | "warn";
-}
-
-// The full health payload. Thresholds are echoed by the server on EVERY
-// reply — the UI renders them from here and never hardcodes a copy.
-export interface WorkspaceHealth {
-  workspace_id: string;
-  window: HealthWindow;
-  window_seconds: number;
-  generated_at: string;
-  status: "ok" | "warn";
-  metrics: {
-    message_volume: HealthMetricBase & { count: number };
-    event_volume: HealthMetricBase & { count: number };
-    unclaimed_handoffs: HealthMetricBase & {
-      count: number;
-      oldest_age_seconds: number | null;
-    };
-    handoff_completion: HealthMetricBase & {
-      completed_pairs: number;
-      avg_claim_to_complete_seconds: number | null;
-      truncated: boolean;
-    };
-    handoff_rejections: HealthMetricBase & {
-      created: number;
-      rejected: number;
-      rejection_rate: number | null;
-      truncated: boolean;
-    };
-    inbox_backlog: HealthMetricBase & {
-      total_unread: number;
-      per_agent: { agent_id: string; unread: number }[];
-      others_unread: number;
-    };
-    agent_presence: HealthMetricBase & {
-      present: number;
-      stale: number;
-      offline: number;
-    };
-  };
-  thresholds: {
-    unclaimed_handoff_age_seconds: number;
-    avg_claim_to_complete_seconds: number;
-    rejection_rate: number;
-    per_agent_unread: number;
-    stale_agents: number;
   };
 }
 
@@ -1256,12 +1116,6 @@ export const api = {
       action: 'dismiss', operation_id: failure.operation_id, expected_state: failure.state,
       expected_attempt_id: failure.attempt_id, expected_owner_epoch: failure.owner_epoch,
       idempotency_key: `dismiss_${failure.operation_id}`, reason})}),
-  metaHarnessSessions: (workspace: string, agent: string, page: number, signal?: AbortSignal) => {
-    const params = new URLSearchParams({page: String(page)});
-    if (workspace && workspace !== 'all') params.set('workspace', workspace);
-    if (agent) params.set('agent', agent);
-    return call<MetaHarnessSessions>(`/api/v1/meta-harness/runtime-sessions?${params}`, {signal});
-  },
   operatorStatus: () => call<OperatorStatus>("/api/v1/operator-auth/status"),
   operatorLogin: (username: string, password: string) => call("/api/v1/operator-auth/login", {
     method: "POST", body: JSON.stringify({username, password}),
@@ -1313,11 +1167,7 @@ export const api = {
   runtimeOperations: (after?: string) => call<{
     items: RuntimeOperationRow[]; has_more: boolean; next_operation_id: string | null;
   }>(`/api/v1/harness/outbox?limit=50${after ? `&after_operation_id=${encodeURIComponent(after)}` : ""}`),
-  graph: (workspace: string, windowHours = 24, signal?: AbortSignal) =>
-    call<GraphSnapshot>(
-      `/api/v1/graph?workspace=${encodeURIComponent(workspace)}&window_hours=${windowHours}`,
-      {signal},
-    ),
+  team: (signal?: AbortSignal) => call<TeamSnapshot>('/api/v1/team', {signal}),
   messages: (params: Record<string, string>, signal?: AbortSignal) =>
     call<{ items: MessageRow[]; page: number; page_size: number; total: number }>(
       `/api/v1/messages?${new URLSearchParams(params)}`,
@@ -1374,18 +1224,6 @@ export const api = {
   // just the ones with a live session.
   workspaces: () =>
     call<{ workspaces: WorkspaceListItem[] }>("/api/v1/workspaces"),
-  // Message-distribution analytics for ONE workspace over a window.
-  workspaceAnalytics: (workspaceId: string, window: AnalyticsWindow = "24h") =>
-    call<WorkspaceAnalytics>(
-      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/analytics?window=${window}`,
-    ),
-  // Coordination-health report for ONE workspace over a window (spec
-  // 7df9b1e0). Operator surface, NOT gated by feature_health; an unknown
-  // workspace is a 404 (unlike analytics' zeroed 200).
-  workspaceHealth: (workspaceId: string, window: HealthWindow = "24h") =>
-    call<WorkspaceHealth>(
-      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/health?window=${window}`,
-    ),
   // Workspace memory browse/search over ONE workspace (spec 8928b320 FR8).
   // The server DECLARES the effective ranking in search_mode
   // (semantic | lexical | recent); items are lean (content_preview).
@@ -1411,6 +1249,8 @@ export const api = {
     call<ArtifactDetail>(
       `/api/v1/artifacts/${encodeURIComponent(artifactId)}?workspace=${encodeURIComponent(workspace)}&include_content=${includeContent}`,
     ),
+  artifactAddress: (workspace: string, artifactId: string) =>
+    `/api/v1/artifacts/${encodeURIComponent(artifactId)}/content?workspace=${encodeURIComponent(workspace)}`,
   artifactBlob: (workspace: string, artifactId: string) =>
     fetchBlob(
       `/api/v1/artifacts/${encodeURIComponent(artifactId)}/content?workspace=${encodeURIComponent(workspace)}`,
@@ -1430,6 +1270,7 @@ export const api = {
     permissions?: PermissionFlags;
     // Display color (spec 2d6920f4): "#RRGGBB" or null/omitted = auto.
     color?: string | null;
+    avatar?: string | null;
   }) =>
     call<AgentRow & { api_key: string }>("/api/v1/agents", {
       method: "POST",
@@ -1453,6 +1294,7 @@ export const api = {
       // Display color (spec 2d6920f4): present-in-payload overwrite; an
       // explicit null resets to auto-by-identity, omitted leaves it unchanged.
       color?: string | null;
+      avatar?: string | null;
     },
   ) =>
     call<AgentRow>(`/api/v1/agents/${encodeURIComponent(agentId)}`, {
@@ -1752,53 +1594,6 @@ export const api = {
       next_cursor: number;
       s6_behavior: string;
     }>(`/api/v1/guardrails/denials?${new URLSearchParams(params)}`),
-  // Communication presets (spec 6f961722, migration 023): operator CRUD over
-  // preset headers + append-only version publishing + the SINGLE-SOURCE per-
-  // agent binding. Pure STAGING — nothing surfaces until an agent binds a preset
-  // (its whoami then carries the resolved style). Operator-only; NOT MCP tools
-  // (stdio/http parity intact). The envelope is unwrapped by call<T>;
-  // POST/GET/PATCH bring the version history, list() returns headers only.
-  commPresets: () =>
-    call<{ items: CommPresetRecord[] }>("/api/v1/comm-presets"),
-  commPreset: (presetId: string) =>
-    call<CommPresetRecord>(
-      `/api/v1/comm-presets/${encodeURIComponent(presetId)}`,
-    ),
-  // Unknown fields -> 422 VALIDATION_ERROR; a duplicate name -> 422.
-  createCommPreset: (body: { name: string; description?: string }) =>
-    call<CommPresetRecord>("/api/v1/comm-presets", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
-  updateCommPreset: (
-    presetId: string,
-    body: { name?: string; description?: string },
-  ) =>
-    call<CommPresetRecord>(
-      `/api/v1/comm-presets/${encodeURIComponent(presetId)}`,
-      { method: "PATCH", body: JSON.stringify(body) },
-    ),
-  // 409 COMM_PRESET_IN_USE (details: {preset_id, agents}) while any agent binds it.
-  deleteCommPreset: (presetId: string) =>
-    call<{ deleted: boolean; preset_id: string }>(
-      `/api/v1/comm-presets/${encodeURIComponent(presetId)}`,
-      { method: "DELETE" },
-    ),
-  // Publish the next immutable version (MAX+1, append-only). An empty body {} is
-  // valid (a version with no directing content). `content` is the closed
-  // dimension dict ({tone, format, ...}); empty/whitespace dimensions are dropped.
-  publishCommPresetVersion: (
-    presetId: string,
-    body: { content?: CommContent },
-  ) =>
-    call<CommPresetVersion>(
-      `/api/v1/comm-presets/${encodeURIComponent(presetId)}/versions`,
-      { method: "POST", body: JSON.stringify(body) },
-    ),
-  commPresetVersions: (presetId: string) =>
-    call<{ items: CommPresetVersion[] }>(
-      `/api/v1/comm-presets/${encodeURIComponent(presetId)}/versions`,
-    ),
   // Read an agent's CURRENT single binding, reshaped into the same
   // {inline, global} shape the PUT accepts (round-trip-stable) plus the resolved
   // block so the editor pre-populates and previews. Operator-only; unknown
@@ -1852,23 +1647,6 @@ export const api = {
         ),
       },
     ),
-  // Direct message sent AS the reserved "operator" identity. Empty subject
-  // is omitted so the server default ("Operator steering") applies.
-  steerMessage: (
-    workspace: string,
-    toAgentId: string,
-    subject: string,
-    body: string,
-  ) =>
-    call<SteeringResult>("/api/v1/steering/messages", {
-      method: "POST",
-      body: JSON.stringify({
-        workspace,
-        to_agent_id: toAgentId,
-        subject: subject || undefined,
-        body,
-      }),
-    }),
   metaHarnessSend: (body: {
     workspace: string;
     kind: MetaHarnessKind;
@@ -1882,6 +1660,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  messageAgents: (agentIds: string[], text: string, artifactIds: string[] = []) =>
+    call<{message_ids: string[]; approval_required: boolean}>("/api/v1/messages/group", {
+      method: "POST", body: JSON.stringify({agent_ids: agentIds, text, artifact_ids: artifactIds})}),
   regenerateKey: (agentId: string) =>
     call<{ agent_id: string; api_key: string; rotated_at: string }>(
       `/api/v1/agents/${encodeURIComponent(agentId)}/regenerate-key`,
@@ -1891,11 +1672,6 @@ export const api = {
     call<{ deleted: boolean }>(`/api/v1/agents/${encodeURIComponent(agentId)}`, {
       method: "DELETE",
     }),
-  closeSession: (sessionId: string) =>
-    call<{ session_id: string; status: string }>(
-      `/api/v1/sessions/${encodeURIComponent(sessionId)}/close`,
-      { method: "POST" },
-    ),
   cancelHandoff: (handoffId: string, workspace: string) =>
     call<{ handoff_id: string; status: string }>(
       `/api/v1/handoffs/${encodeURIComponent(handoffId)}/cancel?workspace=${encodeURIComponent(workspace)}`,

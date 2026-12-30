@@ -3,6 +3,7 @@ import os
 from dataclasses import replace
 from types import SimpleNamespace
 import pytest
+from dashboard_navigation import open_connection
 from test_local_realization import local_setup
 from test_embedded_preparation_dashboard import local_browser
 from test_runtime_selection_dashboard import assets
@@ -26,8 +27,7 @@ def version_probe(monkeypatch,local_setup,request):
 
 def start(page,setup, *, auto_claim=False):
     from playwright.sync_api import expect
-    page.get_by_role('button',name='Agents',exact=True).click()
-    page.get_by_test_id('connections-subject').click()
+    open_connection(page, 'subject')
     panel=page.get_by_test_id('agent-action-subject')
     expect(panel.get_by_role('button',name='Import JSON',exact=True)).to_be_visible()
     panel.get_by_test_id('local-runtime-'+setup[4]['adapter_id']).click()
@@ -66,8 +66,7 @@ def test_automatic_check_recovers_lost_reply(local_setup,local_browser):
     from playwright.sync_api import expect
     page,trace=local_browser
     trace['drop_check']=True
-    page.get_by_role('button',name='Agents',exact=True).click()
-    page.get_by_test_id('connections-subject').click()
+    open_connection(page, 'subject')
     panel=page.get_by_test_id('agent-action-subject')
     panel.get_by_test_id('local-runtime-'+local_setup[4]['adapter_id']).click()
     panel.get_by_role('button',name='Next →',exact=True).click()
@@ -136,7 +135,7 @@ def test_verified_probe_enables_atomic_finish(local_setup,local_browser,monkeypa
     import json
     from pathlib import Path
     from nexus_connector_core.connection_configuration import parse_portable_connection_configuration
-    page.get_by_test_id('connections-subject').click()
+    open_connection(page, 'subject')
     panel=page.get_by_test_id('agent-action-subject')
     expect(panel.get_by_label('Automatically claim broadcast handoffs',exact=True)).to_have_value('true')
     target=Path('output/playwright/auto-claim-policy')

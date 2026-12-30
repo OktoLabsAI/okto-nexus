@@ -624,6 +624,7 @@ def run_serve(args: list[str], env: Mapping[str, str] | None = None, *,
                 host=host,
                 port=port,
                 proxy_headers=False,
+                ws="wsproto",
                 log_level=log_level,
                 timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
             )

@@ -526,11 +526,16 @@ def test_aged_handoff_uses_all_canonical_routing_strategies_without_claiming(db,
 @pytest.mark.parametrize("change", [
     "UPDATE agents SET is_active=0 WHERE agent_id='worker'",
     "UPDATE agents SET permissions='{\"handoffs\":{\"work\":false}}' WHERE agent_id='worker'",
-    "UPDATE agents SET comm_scope='{\"outbound\":{\"team\":[\"forbidden\"]}}' WHERE agent_id='operator'",
+    "UPDATE agents SET comm_scope='{\"outbound\":{\"team\":[\"forbidden\"]}}' WHERE agent_id='creator'",
     "UPDATE agents SET comm_scope='{\"inbound\":{\"team\":[\"forbidden\"]}}' WHERE agent_id='worker'",
+    "INSERT INTO agent_policy_bindings(agent_id,position,source,audience,created_at) "
+    "VALUES('creator',0,'inline','{\"outbound\":{\"team\":[\"forbidden\"]}}','2026-11-06')",
+    "INSERT INTO agent_policy_bindings(agent_id,position,source,audience,created_at) "
+    "VALUES('worker',0,'inline','{\"inbound\":{\"team\":[\"forbidden\"]}}','2026-11-06')",
 ])
 def test_no_aged_incident_without_current_eligible_claimant(db, change):
-    handoff(db, status="OPEN", claimant=None)
+    handoff(db, status="OPEN", creator="creator", claimant=None)
+    assert only(db, "handoff_unclaimed_aged", now=LATER, policy={"handoff_unclaimed_seconds": 60})
     db.execute(change)
     assert not only(db, "handoff_unclaimed_aged", now=LATER, policy={"handoff_unclaimed_seconds": 60})
 

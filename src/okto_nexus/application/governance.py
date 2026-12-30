@@ -52,6 +52,7 @@ from ..domain.governance import (
     LIMIT_DENY,
     LIMIT_MAX_COUNT,
     LIMIT_MAX_OPEN_HANDOFFS,
+    LIMIT_REQUIRE_APPROVAL,
     SUBJECT_AGENT,
     SUBJECT_CAPABILITY,
     WINDOW_SECONDS,
@@ -415,6 +416,15 @@ class GovernanceService:
     # ------------------------------------------------------------------ #
     # Caller-scoped discovery (agent_whoami block - FR11)
     # ------------------------------------------------------------------ #
+    def forbidden_and_approved(self, uow: UnitOfWork, *, agent_id: str, actions: Any) -> tuple[set[str], set[str]]:
+        """The ``actions`` that the policies of this agent forbid, and those that
+        a person must approve. Quotas are left out, because they change with use."""
+        sources = self._effective_sources(uow, agent_id)
+        kinds = {action: {rule.limit_kind for rule in effective_governance_policies(sources, action)} for action in actions}
+        forbidden = {action for action, found in kinds.items() if LIMIT_DENY in found}
+        return forbidden, {action for action, found in kinds.items()
+                           if LIMIT_REQUIRE_APPROVAL in found and self._feature_hitl_on()} - forbidden
+
     def policies_for_agent(self, agent_id: str) -> list[dict[str, Any]]:
         """The caller's EFFECTIVE governance rules (from its bindings), compact.
 

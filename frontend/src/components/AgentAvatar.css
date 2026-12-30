@@ -1,0 +1,13 @@
+.agent-avatar { position: relative; display: inline-block; flex-shrink: 0; }
+.agent-avatar > svg { display: block; overflow: visible; }
+.agent-avatar-badge { position: absolute; right: -10%; bottom: -8%; display: grid; place-items: center; border-radius: 999px; background: #fff; color: #334155; box-shadow: 0 0 0 1px #e2e8f0; }
+.dark .agent-avatar-badge { background: #0f172a; color: #f1f5f9; box-shadow: 0 0 0 1px #334155; }
+.agent-avatar-live { position: absolute; left: -1px; bottom: 1px; width: 8px; height: 8px; border-radius: 999px; background: #10b981; box-shadow: 0 0 0 2px #fff; }
+.dark .agent-avatar-live { box-shadow: 0 0 0 2px #0f172a; }
+/* An agent that works sends signals, like the Nexus loader. */
+.agent-avatar-working .agent-avatar-antenna { animation: agent-signal 1.2s ease-in-out infinite; }
+@keyframes agent-signal { 0%, 100% { fill: transparent; } 50% { fill: currentColor; } }
+/* A message from another agent carries its color. */
+.agent-visit { border: 1px solid color-mix(in srgb, var(--agent) 38%, transparent); background: color-mix(in srgb, var(--agent) 9%, transparent); }
+.dark .agent-visit { background: color-mix(in srgb, var(--agent) 16%, transparent); }
+@media (prefers-reduced-motion: reduce) { .agent-avatar-working .agent-avatar-antenna { animation: none; fill: currentColor; } }

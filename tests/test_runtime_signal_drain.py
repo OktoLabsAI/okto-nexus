@@ -25,7 +25,7 @@ publish_original=EmbeddedEventPublisher.step
 shutdown_original=embedded_dispatch.EmbeddedDispatchOwner._close
 request_original=ServerShutdownCoordinator.request
 async def short_request(self,**kwargs):
-    return await request_original(self,**dict({'timeout_seconds':2},**kwargs))
+    return await request_original(self,**dict(kwargs,timeout_seconds=2))
 ServerShutdownCoordinator.request=short_request
 def record(name,value):
     path=Path(marker).with_name(name)
@@ -46,8 +46,10 @@ async def publish_pending(self,scope):
         await released.wait()
     return await publish_original(self,scope)
 async def begin_drain(self):
-    if held.is_set():
-        record('shutdown-boundary.json',{'pending':not released.is_set()})
+    # The Server repeats a pass that left an uncertain owner. The first pass
+    # is the boundary.
+    if held.is_set() and not released.is_set():
+        record('shutdown-boundary.json',{'pending':True})
         released.set()
     try:
         await shutdown_original(self)

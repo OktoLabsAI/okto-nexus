@@ -1,0 +1,16 @@
+.agent-console-overlay { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgb(0 0 0 / .5); }
+.agent-console { display: flex; flex-direction: column; overflow: hidden; width: min(1280px, 96vw); height: 92dvh; border: 1px solid #334155; border-radius: 1rem; background: #0b1120; color: #e2e8f0; box-shadow: 0 25px 50px -12px rgb(0 0 0 / .5); }
+.agent-console-expanded { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+.agent-console header { display: flex; flex-shrink: 0; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem .75rem; border-bottom: 1px solid #1e293b; }
+.agent-console header h2 { font-size: .875rem; font-weight: 600; }
+.agent-console header p { display: inline-flex; align-items: center; gap: .25rem; margin-right: auto; font-size: .75rem; color: #94a3b8; }
+.agent-console button, .agent-console select { border-radius: .5rem; padding: .375rem .625rem; font-size: .75rem; color: #e2e8f0; background: #1e293b; }
+.agent-console select { max-width: 14rem; }
+.agent-console button:hover:not([disabled]) { background: #334155; }
+.agent-console button[disabled] { opacity: .5; }
+.agent-console button:focus-visible, .agent-console select:focus-visible { outline: 2px solid #38bdf8; outline-offset: 1px; }
+.agent-console-screen { position: relative; flex: 1; min-height: 0; padding: .5rem 0 .25rem .75rem; }
+.agent-console-screen > div { height: 100%; }
+.agent-console-notice { display: flex; flex-shrink: 0; align-items: center; gap: .75rem; padding: .625rem .75rem; border-top: 1px solid #1e293b; background: #111c33; font-size: .8125rem; }
+.agent-console-notice p { margin-right: auto; }
+@media (max-width: 760px) { .agent-console { width: 100vw; height: 100dvh; border: 0; border-radius: 0; } }

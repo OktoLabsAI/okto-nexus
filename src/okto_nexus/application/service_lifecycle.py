@@ -4,6 +4,10 @@ from __future__ import annotations
 from ..domain.service_lifecycle import ServiceReadiness
 
 
+#: A shorter question fails on a slow computer, and then the service looks unreachable.
+_LAST_LOOK_SECONDS = .5
+
+
 class ServiceLifecycle:
     """One orchestration path for CLI/onboarding; adapters own OS/transport I/O."""
     def __init__(self, adapter, *, monotonic, sleep):
@@ -79,7 +83,7 @@ class ServiceLifecycle:
         report = result.get('shutdown', {'state': 'UNCONFIRMED'})
         while True:
             remaining = deadline - self.monotonic()
-            observed = self.adapter.inspect(timeout=min(1, max(.01, remaining)))
+            observed = self.adapter.inspect(timeout=min(1, max(_LAST_LOOK_SECONDS, remaining)))
             if observed['state'] == 'stopped':
                 drained = (observed.get('runtime_work_settlement') != 'not_asserted'
                     and (report['state'] == 'DRAINED' or self.adapter.shutdown_receipt(generation) == 'DRAINED'))

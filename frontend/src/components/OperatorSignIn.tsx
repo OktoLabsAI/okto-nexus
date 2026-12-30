@@ -21,7 +21,7 @@ export function OperatorSignIn({configured, onUnlock, autoFocus = false}: {
 
   if (available !== true) return <p className="text-sm text-surface-500" role="status">
     {error || (available === undefined ? 'Checking operator access…' :
-      'Configure operator access in System settings on the Nexus server to send session messages.')}
+      'This Nexus has no sign-in yet. On the Nexus machine, open Settings and set a user name and password in Operator access.')}
   </p>;
   return <form aria-label="Operator sign-in" className="space-y-2" onSubmit={async event => {
     event.preventDefault();

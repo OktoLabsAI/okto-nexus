@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import sysconfig
 from types import SimpleNamespace
 
 import okto_nexus
@@ -166,6 +167,11 @@ def test_lost_creation_result_recovers_after_cli_restart_without_second_producti
     assert len(productive) == 1 and snapshot(cli) == before
 
 
+def installed_entrypoint():
+    """Outside a virtual environment, Windows has it in Scripts and not beside Python."""
+    return Path(sysconfig.get_path('scripts'), 'okto-nexus.exe' if os.name == 'nt' else 'okto-nexus')
+
+
 def test_real_process_death_after_commit_recovers_through_installed_entrypoint(cli):
     environment = {key: value for key, value in os.environ.items()
         if key.upper() in {'PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP'}}
@@ -192,7 +198,7 @@ raise SystemExit(main(sys.argv[1:]))
     assert persisted['state'] == 'uncertain'
     before = snapshot(cli)
     assert len(before['coordination_requests']) == 1 and len(before['messages']) == 1
-    entrypoint = Path(sys.executable).with_name('okto-nexus.exe' if os.name == 'nt' else 'okto-nexus')
+    entrypoint = installed_entrypoint()
     assert entrypoint.is_file(), 'The tested package must expose its installed console entrypoint'
     environment['PYTHONUTF8'] = '1'
     resumed = subprocess.run([str(entrypoint), *argv], cwd=cli.project,
@@ -351,7 +357,8 @@ def test_profile_safety_boundary_refuses_before_guard_profile_key_or_http(cli, c
         monkeypatch.setattr(coordination_cli, name, forbidden)
     if boundary == 'parent_link':
         # Simulate the platform link detector only for the selected directory.
-        detector = 'is_junction' if os.name == 'nt' else 'is_symlink'
+        # Python 3.11 cannot detect a junction.
+        detector = 'is_junction' if os.name == 'nt' and hasattr(Path, 'is_junction') else 'is_symlink'
         original = getattr(Path, detector)
         monkeypatch.setattr(Path, detector, lambda path: path == parent or original(path))
         monkeypatch.setattr(coordination_cli, '_check_private', forbidden)

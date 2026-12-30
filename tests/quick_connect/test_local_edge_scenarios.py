@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 
@@ -51,6 +52,10 @@ def test_c12_removed_captured_directory_refuses_before_target_or_home_fallback(q
     print('C12_DIAGNOSTIC ' + json.dumps({'code': value['code'], 'message': value['message']}))
 
 
+def is_junction(path):  # Path.is_junction is new in Python 3.12.
+    return path.lstat().st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT
+
+
 def junction(link, target, own):
     assert os.name == 'nt'
     assert link.parent.resolve().is_relative_to(own.resolve())
@@ -60,7 +65,7 @@ def junction(link, target, own):
         cwd=own, stdin=subprocess.DEVNULL, capture_output=True, timeout=5, creationflags=subprocess.CREATE_NO_WINDOW)
     if result.returncode:
         pytest.skip('Host cannot create an owned directory junction; return code ' + str(result.returncode))
-    assert link.is_junction() and link.resolve(strict=True) == target.resolve(strict=True)
+    assert is_junction(link) and link.resolve(strict=True) == target.resolve(strict=True)
 
 
 def test_c14_changed_junction_rejects_old_review_before_test_or_finish(quick_cli, tmp_path, capsys):
@@ -78,7 +83,7 @@ def test_c14_changed_junction_rejects_old_review_before_test_or_finish(quick_cli
     path = c.home / 'terminal/profiles/linked.json'
     before_bytes, before_db = path.read_bytes(), authority(c)
     assert review['selection']['project'] == str(target_a.resolve())
-    assert link.parent.resolve() == tmp_path.resolve() and link.is_junction()
+    assert link.parent.resolve() == tmp_path.resolve() and is_junction(link)
     assert link.resolve(strict=True) == target_a.resolve(strict=True)
     os.rmdir(link)  # Remove the verified reparse point only, never recursively.
     assert marker_a.read_bytes() == b'owned A data' and marker_b.read_bytes() == b'owned B data'
@@ -89,7 +94,7 @@ def test_c14_changed_junction_rejects_old_review_before_test_or_finish(quick_cli
     assert c.t.turns == c.t.probes == []
     assert not any(method == 'POST' and route.endswith(('setup:test', 'setup:finish', 'public-ids/reserve')) for method, route in c.t.calls)
     assert marker_a.read_bytes() == b'owned A data' and marker_b.read_bytes() == b'owned B data'
-    assert link.is_junction() and link.resolve(strict=True) == target_b.resolve(strict=True)
+    assert is_junction(link) and link.resolve(strict=True) == target_b.resolve(strict=True)
 
 
 def test_f13_disabled_endpoint_id_stays_occupied_and_resume_is_not_connected(quick_cli, local_setup, capsys):

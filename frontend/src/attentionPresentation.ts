@@ -1,31 +1,31 @@
 import type { AttentionAction, AttentionFilters, AttentionKind, AttentionOccurrence, AttentionPage, AttentionState } from './attentionTypes';
 
 export const attentionKinds: Record<AttentionKind, { title: string; reason: string }> = {
-  approval_pending: { title: 'Approval awaiting review', reason: 'A canonical approval needs review by its authorized recipient.' },
-  native_permission_pending: { title: 'Runtime permission requested', reason: 'The runtime is waiting for a permission decision.' },
-  native_question_pending: { title: 'Runtime question for the operator', reason: 'The runtime has a question for its authorized operator.' },
-  question_waiting_for_agent: { title: 'Question waiting for an agent', reason: 'A runtime question is addressed to this agent. Its recipient must respond.' },
-  verification_pending: { title: 'Handoff awaiting verification', reason: 'Submitted work is waiting for its canonical verification.' },
-  execution_outcome_unknown: { title: 'Execution outcome unknown', reason: 'The effect of this execution has not been confirmed. Inspect its recorded state.' },
-  delivery_parked: { title: 'Delivery needs attention', reason: 'This delivery is parked and needs inspection of its delivery record.' },
-  runtime_recovery_attention: { title: 'Runtime recovery needs attention', reason: 'Retained runtime work needs review of its recovery state.' },
-  execution_authority_blocking: { title: 'Execution authorization changed', reason: 'Pending work is blocked by its current execution authorization or configuration.' },
-  executor_disconnected_with_work: { title: 'Execution host disconnected', reason: 'This disconnected host still has pending work.' },
-  handoff_unclaimed_aged: { title: 'Handoff still unclaimed', reason: 'This open handoff has remained unclaimed beyond the configured threshold.' },
-  result_unseen: { title: 'Result ready to inspect', reason: 'A canonical result is available for inspection.' },
-  cleanup_attention: { title: 'Cleanup needs inspection', reason: 'A cleanup attempt has not been confirmed. Inspect its existing maintenance record.' },
-  external_blocked: { title: 'External instance awaiting input', reason: 'An external source reports a blocked instance. Inspect it in its source environment; this report is not an approval request.' },
-  external_completion_unseen: { title: 'External completion observed', reason: 'An external source observed a completion. This does not confirm a Nexus task result or successful handoff.' },
-  external_observation_stale: { title: 'External report expired', reason: 'This external report is no longer current. The instance activity is unknown; expiry does not mean idle or offline.' },
+  approval_pending: { title: 'An action needs your approval', reason: 'The agent waits until you approve or refuse it.' },
+  native_permission_pending: { title: 'An agent asks for permission', reason: 'The agent waits until you allow or refuse the request.' },
+  native_question_pending: { title: 'An agent has a question for you', reason: 'The agent waits for your answer.' },
+  question_waiting_for_agent: { title: 'A question waits for another agent', reason: 'Only that agent can answer it.' },
+  verification_pending: { title: 'Finished work needs a check', reason: 'An agent finished a handoff. Somebody must check the result.' },
+  execution_outcome_unknown: { title: 'The result of some work is unknown', reason: 'Nexus could not confirm if this work finished. Look at it before you start it again.' },
+  delivery_parked: { title: 'A message was not delivered', reason: 'Nexus stopped trying to deliver this message.' },
+  runtime_recovery_attention: { title: 'Work stopped and was not recovered', reason: 'Nexus kept this work after an interruption. It needs a decision.' },
+  execution_authority_blocking: { title: 'Work is blocked by a change of permission', reason: 'The permission or the configuration of the agent changed while work was waiting.' },
+  executor_disconnected_with_work: { title: 'A machine is offline and has work', reason: 'The work continues when this machine connects again.' },
+  handoff_unclaimed_aged: { title: 'Nobody took this handoff', reason: 'It has been open for a long time without an agent.' },
+  result_unseen: { title: 'A result is ready', reason: 'You did not open it yet.' },
+  cleanup_attention: { title: 'A cleanup did not finish', reason: 'Nexus could not confirm that temporary data was removed.' },
+  external_blocked: { title: 'An observed harness waits for input', reason: 'Answer it in its own terminal. Nexus only observes this harness.' },
+  external_completion_unseen: { title: 'An observed harness finished', reason: 'Nexus only observes this harness and cannot confirm the result.' },
+  external_observation_stale: { title: 'An observed harness stopped reporting', reason: 'Nexus does not know what this harness does now.' },
 };
 
 export const attentionActionLabels: Record<AttentionAction, string> = {
-  inspect_approval: 'Open approval', respond_native: 'Open question', decide_native: 'Review permission',
-  inspect_handoff: 'Open handoff', verify_handoff: 'Review verification', inspect_operation: 'Inspect operation',
-  inspect_recovery: 'Inspect recovery', review_authority: 'Review authorization', inspect_executor: 'Open execution host',
-  inspect_result: 'Inspect result', inspect_cleanup: 'Inspect cleanup', inspect_delivery: 'Inspect delivery',
-  decide_approval: 'Review approval',
-  inspect_external_observation: 'Inspect external observation',
+  inspect_approval: 'See the action', respond_native: 'Answer', decide_native: 'Decide',
+  inspect_handoff: 'Open handoff', verify_handoff: 'Check the work', inspect_operation: 'See the work',
+  inspect_recovery: 'See the work', review_authority: 'See the permission', inspect_executor: 'See the machine',
+  inspect_result: 'See the result', inspect_cleanup: 'See the cleanup', inspect_delivery: 'See the message',
+  decide_approval: 'Decide',
+  inspect_external_observation: 'See the report',
 };
 
 const actionOrder: AttentionAction[] = [
@@ -37,11 +37,11 @@ const reviewActions = new Set<AttentionAction>(['respond_native', 'decide_native
 
 export function attentionDescription(item: Pick<AttentionOccurrence, 'kind'> & Partial<Pick<AttentionOccurrence, 'resolution'>>) {
   const description = Object.hasOwn(attentionKinds, item.kind) ? attentionKinds[item.kind]
-    : { title: 'Attention item', reason: 'Inspect the original record for its current state.' };
+    : { title: 'Something needs attention', reason: 'Open it to see its current state.' };
   if (item.kind.startsWith('external_')) return description;
-  if (item.resolution === 'expired') return { ...description, reason: 'This request has expired. Inspect the original record for its history.' };
+  if (item.resolution === 'expired') return { ...description, reason: 'This request expired.' };
   if (item.resolution === 'resolved' && item.kind !== 'result_unseen') {
-    return { ...description, reason: 'This episode is resolved at its source. Inspect the original record for its history.' };
+    return { ...description, reason: 'This is resolved.' };
   }
   return description;
 }

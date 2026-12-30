@@ -113,7 +113,8 @@ export function RuntimeOperations({agentId, binding, canStart, connectionTest = 
       setSessionId(view.resolution.session_id);
       const current = await runtimeApi.session(view.resolution.session_id, signal,fixedScope?.executor_id);
       if (!matches(current.scope)) throw new Error("The returned session does not match this selection.");
-      const children = await Promise.all(view.operation.follow_up_operation_ids.map(id => runtimeApi.operation(id, signal)));
+      // The turns after the original opening belong to whoever opened the session.
+      const children = await Promise.all((view.resolution.reuse ? [] : view.operation.follow_up_operation_ids).map(id => runtimeApi.operation(id, signal)));
       if (children.some(child => !matches(child.scope) || child.scope.session_id !== view.resolution.session_id)) {
         throw new Error("The initial turn does not match this session.");
       }
@@ -242,7 +243,7 @@ export function RuntimeOperations({agentId, binding, canStart, connectionTest = 
   const isObserved = (value: RuntimeOperation) => !!value.executor_stage &&
     !["RECEIVED_DURABLE", "PREPARED", "SUBMISSION_STARTED", "OUTCOME_UNKNOWN"].includes(value.executor_stage) &&
     value.admission_state !== "RECONCILING";
-  const observed = !!operation && isObserved(operation) && followUps.length === operation.follow_up_operation_ids.length && followUps.every(isObserved);
+  const observed = !!operation && isObserved(operation) && (!!resolution?.reuse || followUps.length === operation.follow_up_operation_ids.length) && followUps.every(isObserved);
   const canClear = !!saved && (exactContext?mayDiscardExactRequest(saved,observed):!saved.submissionAttempted || observed);
 
   const testPassed = connectionTest && saved?.request.intent === 'runtime.start' && !!operation &&

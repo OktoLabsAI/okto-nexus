@@ -726,7 +726,7 @@ export function PoliciesView({ workspace }: { workspace: string }) {
           </div>
           <p className="text-xs text-surface-500 dark:text-surface-400 mb-3">
             Named, versioned global policies — one append-only object unifying an{" "}
-            <b>audience</b> (who a holder may reach / be reached by) and{" "}
+            <b>audience</b> (whom a holder reaches and sees, and who reaches and sees it) and{" "}
             <b>governance</b> rules (denies + quotas). A policy stages until an
             agent binds it; enforcement is always-on and binding-driven.
           </p>

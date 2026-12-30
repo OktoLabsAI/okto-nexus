@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 import anyio.to_thread
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ....application.artifacts import ArtifactService
@@ -246,6 +246,9 @@ async def _read(request: Request, fn):
 # auto-by-identity). Validated declaratively so a malformed value is a 422
 # before anything persists; null passes (the reset-to-auto sentinel).
 _COLOR_PATTERN = r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+# Migration 195: the dashboard owns the drawings and shows its own face for a
+# name that it does not know, so only the form is checked here.
+_AVATAR_PATTERN = r"^(?:face|symbol):[a-z]{1,20}$"
 
 
 class CreateAgentBody(BaseModel):
@@ -259,6 +262,7 @@ class CreateAgentBody(BaseModel):
     permissions: dict[str, Any] | None = None
     # Display color (migration 024): null = auto-by-identity.
     color: str | None = Field(default=None, pattern=_COLOR_PATTERN)
+    avatar: str | None = Field(default=None, pattern=_AVATAR_PATTERN)
 
 
 class UpdateAgentBody(BaseModel):
@@ -276,6 +280,7 @@ class UpdateAgentBody(BaseModel):
     # Display color (migration 024): full-overwrite when present in the
     # payload (explicit null resets to auto-by-identity).
     color: str | None = Field(default=None, pattern=_COLOR_PATTERN)
+    avatar: str | None = Field(default=None, pattern=_AVATAR_PATTERN)
 
 
 class PresetBody(BaseModel):
@@ -336,6 +341,15 @@ class MetaHarnessSendBody(BaseModel):
     # No pydantic length fence: the domain's MAX_ARTIFACTS (20) owns the cap -
     # an over-limit list flows to create_message and maps back to 422 with the
     # {count, max} details, byte-parity with the MCP envelope.
+    artifact_ids: list[str] = Field(default_factory=list)
+
+
+class GroupMessageBody(BaseModel):
+    """One message from the person to several agents."""
+
+    agent_ids: list[str] = Field(min_length=1, max_length=100)
+    text: str = Field(min_length=1, max_length=200_000)
+    #: Files that were uploaded to one project. Each other project gets a copy.
     artifact_ids: list[str] = Field(default_factory=list)
 
 
@@ -555,6 +569,16 @@ def _artifact_service(deps) -> ArtifactService:
     return _build_artifact_service(deps)
 
 
+def _attached_files(deps, workspace_id: str, artifact_ids: list[str]) -> list[str]:
+    """Fail before anything is sent when a reference is stale or belongs to
+    another project. The operator read bypasses the audience of a file, but
+    never the isolation of the projects."""
+    refs, service = normalize_artifacts(artifact_ids), _artifact_service(deps)
+    for artifact_id in refs:
+        service.get_for_operator(workspace_id=workspace_id, artifact_id=artifact_id, include_content=False)
+    return refs
+
+
 def _approval_service(deps):
     """The PROCESS-WIDE ApprovalService built in bootstrap (spec 2948b2a2).
 
@@ -771,6 +795,15 @@ def build_router() -> APIRouter:
         except OktoNexusError as exc:
             return _map_error(exc)
         return _ok(snapshot)
+
+    @router.get("/team")
+    async def team(request: Request) -> JSONResponse:
+        """The agents as a team, for the start page."""
+        observability = request.app.state.observability
+        try:
+            return _ok(await _read(request, observability.team_snapshot))
+        except OktoNexusError as exc:
+            return _map_error(exc)
 
     @router.get("/messages")
     async def messages(
@@ -1761,7 +1794,7 @@ def build_router() -> APIRouter:
                 deps, uow, preset_id=body.preset_id, permissions=body.permissions)
             return create_agent_in_uow(deps, uow, auth, agent_id=body.agent_id,
                 role=body.role, capabilities=body.capabilities, metadata=body.metadata,
-                color=body.color, permissions=flags, preset_id=preset_id)
+                color=body.color, avatar=body.avatar, permissions=flags, preset_id=preset_id)
 
         try:
             _require_operator()
@@ -1783,6 +1816,7 @@ def build_router() -> APIRouter:
                 "preset_id": agent.preset_id,
                 "permissions": agent.permissions,
                 "color": agent.color,
+                "avatar": body.avatar,
                 "api_key": plaintext,
             }
         )
@@ -1790,13 +1824,16 @@ def build_router() -> APIRouter:
     @router.get("/agents")
     async def list_agents(request: Request) -> JSONResponse:
         deps = request.app.state.deps
+        contacts = request.app.state.mcp_contacts
 
         def _list(uow):
             from ....application.agent_connection_status import agent_connection_statuses, connection_presence
             from ....adapters.outbound.sqlite.delivery_failures import blocked_agents
             statuses, blocked = agent_connection_statuses(uow, deps.clock.now_iso()), blocked_agents(uow.connection)
-            return [_public_agent(agent) | {'connection': statuses.get(agent.agent_id),
+            harnesses, avatars = request.app.state.agent_console.harness_names(uow), deps.repos.agents.avatars(uow)
+            return [_public_agent(agent, avatars.get(agent.agent_id)) | {'harness': harnesses.get(agent.agent_id), 'connection': statuses.get(agent.agent_id),
                     'runtime_blocked': blocked.get(agent.agent_id),
+                    'mcp': contacts.get(agent.agent_id),
                     'presence': connection_presence(statuses.get(agent.agent_id), is_active=agent.is_active)}
                     for agent in deps.repos.agents.list(uow)]
 
@@ -1812,7 +1849,7 @@ def build_router() -> APIRouter:
                 return None
             from ....adapters.outbound.sqlite.delivery_failures import blocked_agents
             connection = agent_connection_statuses(uow, deps.clock.now_iso()).get(agent_id)
-            return _public_agent(agent) | {'connection': connection,
+            return _public_agent(agent, deps.repos.agents.avatars(uow).get(agent_id)) | {'connection': connection,
                 'runtime_blocked': blocked_agents(uow.connection).get(agent_id),
                 'presence': connection_presence(connection, is_active=agent.is_active)}
         result = await _read(request, _get)
@@ -1835,7 +1872,7 @@ def build_router() -> APIRouter:
             from ....application.agent_guard_carry import agent_edit
             with agent_edit(uow, agent_id) as edit:
                 _apply(uow, agents, existing)
-            return agents.get(uow, agent_id), edit.sessions_contained
+            return agents.get(uow, agent_id), agents.avatars(uow).get(agent_id), edit.sessions_contained
 
         def _apply(uow, agents, existing):
             capabilities = _normalise_capabilities(body.capabilities)
@@ -1909,6 +1946,8 @@ def build_router() -> APIRouter:
             # already validated by the request model.
             if "color" in sent:
                 agents.set_color(uow, agent_id=agent_id, color=body.color)
+            if "avatar" in sent:
+                agents.set_avatar(uow, agent_id=agent_id, avatar=body.avatar)
 
         try:
             _require_operator()
@@ -1917,10 +1956,12 @@ def build_router() -> APIRouter:
             return _map_error(exc)
         if updated is None:
             return _err(404, "NOT_FOUND", "agent not found")
-        agent, contained = updated
+        agent, avatar, contained = updated
+        if not agent.is_active:
+            await request.app.state.agent_console.retire(agent_id)
         # An authority change ends the open sessions at their next lease
         # renewal. Say so now instead of only in the log (#101).
-        return _ok(_public_agent(agent) | {"sessions_contained": contained})
+        return _ok(_public_agent(agent, avatar) | {"sessions_contained": contained})
 
     @router.post("/agents/{agent_id}/regenerate-key")
     async def regenerate_key(request: Request, agent_id: str) -> JSONResponse:
@@ -1968,6 +2009,7 @@ def build_router() -> APIRouter:
             return _map_error(exc)
         if not removed:
             return _err(404, "NOT_FOUND", "agent not found")
+        await request.app.state.agent_console.retire(agent_id)
         return _ok({"agent_id": agent_id, "deleted": True})
 
     # ------------------------------------------------------------------ #
@@ -2408,13 +2450,16 @@ def build_router() -> APIRouter:
         service = _artifact_service(request.app.state.deps)
 
         def _payload():
-            return service.payload_for_operator(
+            stored = service.stored_file_for_operator(workspace_id=workspace, artifact_id=artifact_id)
+            if stored is not None:
+                return stored.local_path, None, stored.media_type, stored.filename
+            return None, *service.payload_for_operator(
                 workspace_id=workspace, artifact_id=artifact_id
             )
 
         try:
             _require_operator()
-            payload, media_type, filename = await anyio.to_thread.run_sync(_payload)
+            path, payload, media_type, filename = await anyio.to_thread.run_sync(_payload)
         except OktoNexusError as exc:
             return _map_error(exc)
         encoded_filename = quote(filename, safe="")
@@ -2422,16 +2467,15 @@ def build_router() -> APIRouter:
             'text/html', 'application/xhtml+xml', 'image/svg+xml',
         }
         disposition = 'attachment' if active_document else 'inline'
-        return Response(
-            content=payload,
-            media_type=media_type,
-            headers={
-                "Content-Disposition": (f"{disposition}; filename*=UTF-8''{encoded_filename}"),
-                "Content-Security-Policy": "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'",
-                "X-Content-Type-Options": "nosniff",
-                "Cache-Control": "no-store",
-            },
-        )
+        headers = {
+            "Content-Disposition": (f"{disposition}; filename*=UTF-8''{encoded_filename}"),
+            "Content-Security-Policy": "sandbox; default-src 'none'; base-uri 'none'; form-action 'none'",
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+        }
+        if path is not None:  # It answers Range, which a video needs to start and to seek.
+            return FileResponse(path, media_type=media_type, headers=headers)
+        return Response(content=payload, media_type=media_type, headers=headers)
 
     @router.get("/artifacts/{artifact_id}")
     async def get_artifact_detail(
@@ -3451,17 +3495,7 @@ def build_router() -> APIRouter:
                     {"workspace": body.workspace},
                 )
 
-            artifact_refs = normalize_artifacts(body.artifact_ids)
-            artifact_service = _artifact_service(deps)
-            for artifact_id in artifact_refs:
-                # Fail before creating the message/handoff when a stale or
-                # cross-workspace reference is supplied.  The operator read
-                # bypasses audience filtering but never workspace isolation.
-                artifact_service.get_for_operator(
-                    workspace_id=body.workspace,
-                    artifact_id=artifact_id,
-                    include_content=False,
-                )
+            artifact_refs = _attached_files(deps, body.workspace, body.artifact_ids)
 
             target = (
                 {"strategy": "direct", "agent_id": body.to_agent_id}
@@ -3472,7 +3506,7 @@ def build_router() -> APIRouter:
                 result = _build_message_service(deps).create_message(
                     workspace_id=ws.workspace_id,
                     from_agent_id=OPERATOR_AGENT_ID,
-                    subject=body.subject or "Meta-harness message",
+                    subject=body.subject or None,
                     body=body.body,
                     target=target,
                     artifacts=artifact_refs,
@@ -3487,7 +3521,7 @@ def build_router() -> APIRouter:
                     ),
                     payload={
                         "kind": "meta_harness.request",
-                        "subject": body.subject or "Meta-harness handoff",
+                        **({"subject": body.subject} if body.subject else {}),
                         "body": body.body,
                         "artifacts": artifact_refs,
                     },
@@ -3504,6 +3538,36 @@ def build_router() -> APIRouter:
         except OktoNexusError as exc:
             return _map_error(exc)
         return _ok(result)
+
+    @router.post("/messages/group")
+    async def message_several_agents(request: Request, body: GroupMessageBody) -> JSONResponse:
+        """Send the same message to several agents. Each one answers by itself."""
+        deps = request.app.state.deps
+
+        def _send():
+            from ....application.meta_harness_workspaces import group_workspaces
+            refs, files = normalize_artifacts(body.artifact_ids), _artifact_service(deps)
+            with deps.connection_factory.unit_of_work(write=False) as uow:
+                missing = [name for name in body.agent_ids
+                           if name == OPERATOR_AGENT_ID or deps.repos.agents.get(uow, name) is None]
+                if missing:
+                    raise OktoNexusError(ErrorCode.NOT_FOUND, "Nexus does not have one of these agents.", {"agent_ids": missing})
+                groups = group_workspaces(uow, body.agent_ids, files=bool(refs),
+                                          runtime_available=deps.config.feature_harness_integrations)
+            attached = {workspace_id: [files.in_workspace(artifact_id=item, workspace_id=workspace_id, agent_id=OPERATOR_AGENT_ID)
+                                       for item in refs] for workspace_id in groups}
+            sent = [_build_message_service(deps).create_message(
+                workspace_id=workspace_id, from_agent_id=OPERATOR_AGENT_ID, body=body.text, artifacts=attached[workspace_id],
+                target={"strategy": "mixed", "rules": [{"strategy": "direct", "agent_id": name} for name in names]})
+                for workspace_id, names in groups.items()]
+            return {"message_ids": [item["message_id"] for item in sent if "message_id" in item],
+                    "approval_required": any("message_id" not in item for item in sent)}
+
+        try:
+            _require_operator()
+            return _ok(await anyio.to_thread.run_sync(_send))
+        except OktoNexusError as exc:
+            return _map_error(exc)
 
     # ------------------------------------------------------------------ #
     # Admin actions (FR6 of spec S2 - confirmed in the UI before calling)
@@ -3759,7 +3823,7 @@ def build_router() -> APIRouter:
     return router
 
 
-def _public_agent(agent) -> dict[str, Any]:
+def _public_agent(agent, avatar: str | None) -> dict[str, Any]:
     """The agent shape every non-issuing surface returns: NEVER the key.
 
     This is the OPERATOR dashboard surface, so it carries ``comm_scope``
@@ -3779,5 +3843,7 @@ def _public_agent(agent) -> dict[str, Any]:
         "preset_id": agent.preset_id,
         "tags": agent.tags,
         "comm_scope": agent.comm_scope,
+        "policy_audiences": list(agent.policy_audiences),
         "color": agent.color,
+        "avatar": avatar,
     }

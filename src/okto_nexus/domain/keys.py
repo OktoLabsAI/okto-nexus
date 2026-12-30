@@ -49,3 +49,20 @@ def is_well_formed_api_key(value: str) -> bool:
     if len(token) != _TOKEN_HEX_LEN:
         return False
     return all(ch in _HEX_DIGITS for ch in token)
+
+
+#: Key of one running harness. Log filters mask it with the other ``nxs_`` keys,
+#: and :func:`is_well_formed_api_key` refuses it as an agent key.
+CONSOLE_KEY_PREFIX = "nxs_console_"
+
+
+def new_console_key() -> str:
+    return CONSOLE_KEY_PREFIX + secrets.token_hex(24)
+
+
+#: Key of one turn of the Administrator. It opens the administration tools and nothing else.
+ADMINISTRATOR_KEY_PREFIX = "nxs_administrator_"
+
+
+def new_administrator_key() -> str:
+    return ADMINISTRATOR_KEY_PREFIX + secrets.token_hex(24)

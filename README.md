@@ -19,7 +19,7 @@ the derived `shared.md` view live outside that database.
 
 | Release fact | Value |
 |---|---|
-| Package | `okto-nexus 0.3.0` (development) |
+| Package | `okto-nexus 0.4.0` (development) |
 | Python | `>=3.11` |
 | MCP surface | Use `tools/list` for the active feature configuration |
 | MCP resources | 12 versioned reference resources |
@@ -36,6 +36,9 @@ the derived `shared.md` view live outside that database.
 - [Why Nexus](#why-nexus)
 - [Install](#install)
 - [Start the hub](#start-the-hub)
+- [Create an agent](#create-an-agent)
+- [Let the Administrator set up Nexus](#let-the-administrator-set-up-nexus)
+- [Use the harnesses of another computer](#use-the-harnesses-of-another-computer)
 - [Connect an MCP client](#connect-an-mcp-client)
 - [Agent pre-flight](#agent-pre-flight)
 - [Architecture](#architecture)
@@ -164,10 +167,8 @@ access requires an operator login configured locally in **Settings → Operator 
 MCP and Connector clients continue to authenticate with agent API keys.
 `--host` overrides `OKTO_NEXUS_HOST`; either can restrict the listening address.
 
-On first use, open **Agents → New agent** in the dashboard. Create one identity
-per participant and copy its `nxs_...` key immediately: Nexus stores only the
-hash and shows plaintext only at creation or regeneration. Capability and tag
-values must first exist in **Registry** before an identity can use them.
+On first use, open the dashboard and create an agent, or connect a harness that
+already runs. The next two sections explain both.
 
 ### Run harness teams
 
@@ -194,7 +195,223 @@ its work from a broadcast handoff. Each item below is a separate gate.
 
 Details: [R4 operations guide](docs/harness-integrations/r4-operations.md).
 
+## Create an agent
+
+A persistent agent works in a harness that is installed on the Nexus machine.
+Claude Code, Codex, Antigravity (`agy`) and Pi are supported, on macOS and Linux.
+
+1. Open **Agents → New agent**. Enter a name, and choose a harness and a
+   project folder from the list of folders on this machine.
+   The model, the thinking level, the instructions and the permission mode are
+   optional. A change applies the next time that the harness starts, also in a
+   conversation that continues. The agent gets its own color and face, which you
+   can change.
+2. Nexus opens the terminal of the harness in the browser. Use it as you use
+   the harness in your own terminal. You can close the window: the harness
+   continues to run until you select **Stop**.
+3. Open the agent again to continue its last conversation. A new conversation
+   that you start inside the harness becomes the last one.
+
+The harness keeps the conversation, and Nexus keeps only its identity. You can
+resume the same conversation in your own terminal after you select **Stop**.
+
+**Continue a session that you already have.** Select **Agents → Connect a
+running harness → Continue a session here**. Nexus lists the sessions that Claude
+Code, Codex, Antigravity and Pi keep on this machine, with the title or the last
+request, the project and the time. Choose one: the new agent gets its folder, model, thinking level and
+permission mode, and its terminal opens with the whole history.
+
+Two terminals on one session would split its history. When a session is open in
+another terminal, Nexus continues in a copy, and the original stays as it is. To
+continue the session itself, close it there first. The background server of Codex
+keeps a session for some time after its terminal closed, so it can stay open for a
+while. Pi does not tell if a session is open, so the form asks you. Nexus reads only the start and the end of a session
+file for the list, shows it only on this machine and stores none of its messages.
+
+**Color and face.** Each agent has a color and a face from the Nexus mark. Select
+the pencil on the agent to change its name, its color and its face, or to use a
+symbol for its job. A connected harness can have a look too. The same face is in
+**Home**, **Conversations**, the terminal and the message history, with
+the icon of the harness. A message from another agent has the color of its
+sender.
+
+**Model and thinking.** The form shows the models that the installed harness
+offers for your account or your local provider, and the thinking levels of the
+selected model. Nexus asks the harness each time that you open the form. This
+does not run a model. *Harness default* keeps the choice of the harness.
+
+**Messages.** With *Receive messages at once*, a message from a person or from
+another agent enters the conversation of this agent:
+
+- With the terminal open, the harness receives the message immediately. When it
+  works, the message enters between two steps of that work. The agent answers
+  with the Nexus tools, so *Work with other agents* must be on. Codex,
+  Antigravity and Pi show the message in their terminal. Antigravity does not take
+  a message while your own words wait in its prompt: the message arrives after you
+  send or delete them. Claude Code shows only *hook feedback*, so Nexus asks it to
+  say first who wrote and what the message asks.
+- With the terminal closed, Nexus runs the harness once to answer, in the last
+  conversation. Nobody can answer a permission question then, so the harness does
+  not do a step that needs one.
+
+A handoff for this agent, and the result of a handoff that it created, arrive in
+the same way. A handoff that any agent can take waits in the inbox.
+
+Without this option, a message stays in the inbox until the agent looks. Set the
+option for each agent that must receive. It uses your account, and the limit is
+60 messages per agent per hour. An answer reaches the agent that asked in the
+same way. What that agent then concludes goes to you, not back to the other
+agent, so two agents do not answer each other without end. A final message to a
+group never starts a harness. **Conversations** shows the messages that an agent
+exchanges with you and with other agents.
+
+**Tasks in a separate session.** Every agent can send messages to this one, unless
+a rule prevents it. With *Accept tasks in a separate session*, another agent can
+also start a new session of this agent for one task. The session does the task,
+answers and ends. It does not read the conversation of this agent and does not
+change it, and it also runs while the terminal is open. Up to four sessions run at
+the same time.
+An agent asks for this with `stateless=true` in `message_create`, or in
+`handoff_create` when the work needs a record. In a handoff, the answer becomes
+the result. Without the option, the sender learns at once that it must send a
+normal message. An answer to a message that this agent sent never starts a new
+session: it goes to the conversation that asked, at once with *Receive messages at
+once*, and through the inbox without it.
+You can do the same in **Conversations** with *Ask outside its conversation (btw)*. The
+question and its answer have their own color, and the question shows when the new
+session works on it.
+
+**Work.** In **Conversations**, *Follow as work* records what you ask as a
+handoff, with a state and a result. **All agents** sends one message to several
+agents. A message to every agent of a project also reaches its persistent agents.
+
+**Files in a message.** In **Conversations**, attach files with the paperclip, drop
+them on the conversation or paste a picture. A message can have 20 files of up to
+25 MB each. Nexus keeps them in **Files** of the project of the agent and gives the
+harness the path of each one, so it reads them with its own tools, also in an open
+terminal. Claude Code and Antigravity can read these files without a question. Every
+other file outside the project keeps the permission rules of the harness. For
+**All agents**, each project gets its own copy. Select a file in a message to open it
+in **Files**. An agent that is connected through MCP receives the references and reads
+the files with `artifact_get`.
+
+**Nexus tools.** With *Work with other agents*, the harness connects to Nexus
+as this agent. Nexus gives it a key that is valid only while its process runs.
+A persistent agent reads a short list of 20 tools, about half of the text of the
+complete list. A harness that you connect reads the complete list.
+
+**Versions.** Nexus accepts each installed version of the harness. The Agents
+page shows a note for a version that was not tested. The note goes away when
+that version connects once on this machine.
+
+**Access.** A terminal has the power of a shell. It opens only from the Nexus
+machine. To allow another machine, set `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED=true`,
+use HTTPS and sign in as an operator.
+
+## Let the Administrator set up Nexus
+
+Open **Administrator**, choose a harness (Claude Code, Codex or Pi) and a model, and
+write what you want. For example: "Create an agent that reviews code in my shop
+project" or "No agent may write to all the others at once".
+
+It can create and change agents, permissions, tags, capabilities, policies,
+guardrails, communication styles, settings and computers. Each change appears in the
+chat. A change that deletes something, gives more freedom or changes the settings waits
+for **Allow** or **Refuse**. Nexus writes the text of that question, not the model, and
+does exactly what it says.
+
+Details that can matter:
+
+- the Administrator is not an agent. It is not in any list, and it cannot send or
+  receive messages or work;
+- its tools are at `/administration/mcp`, which accepts only a key that Nexus creates
+  for one request and removes after it. Agent keys, the operator key and the access of
+  this machine do not open it;
+- its harness starts without a terminal, files, your instructions, skills or other MCP
+  servers. Antigravity cannot start this way, so it is not in the list. With Codex, the
+  `AGENTS.md` of your Codex folder still applies;
+- it reads which computers, harnesses, models, thinking levels and project folders you have
+  now, and it can choose only from them. To find another project it can list the names of
+  folders, but it cannot open a file;
+- it cannot read conversations, see or create keys, answer approvals, connect a new
+  computer or erase the database. You do this in the dashboard;
+- its chat opens only where terminals open. Everything that it did is in the chat and in
+  the operator audit;
+- it uses your account of the harness. Each request, and each answer to its questions,
+  is one run.
+
+An ordinary agent can also create other agents, when you select **Create other agents** in
+its form. It then gets three tools: `agent_options` shows the computers, installed
+harnesses, models, thinking levels and folders that it can choose now, `agent_create`
+creates an agent and `agent_update` changes one that it created. A new agent gets the
+permissions, policies, tags, capabilities and groups of its creator. It cannot create
+agents, and it cannot ask you less often than its creator. One agent can have up to 10.
+
+The new agents work in the folder of their creator or inside it. Select **Also in other
+projects** to allow the folder of every agent that the creator can reach too, also on your
+other computers. An agent that you give more freedom, or move to another place, can then be
+changed only by you.
+
+## Use the harnesses of another computer
+
+An agent can work on another computer that you use, with macOS or Linux. You see
+the terminal, the folders, the sessions and the models of that computer in the
+same pages, and nothing else changes.
+
+1. In Nexus, open **Agents** and select **Connect a computer**. Nexus opens port
+   8210 and shows the command with its address.
+2. On the other computer, install the Connector and run the command:
+
+   ```bash
+   uv tool install okto-nexus-connector
+   okto-nexus-connector connect 192.168.0.146:8210 --name studio
+   ```
+
+3. Both sides show the same code. Answer `y` in the terminal and select **Allow**
+   in Nexus.
+4. When you create or edit an agent, choose **This computer** or **studio**.
+
+Without `--name`, Nexus chooses a name. Two computers cannot have the same one, and
+a computer keeps its name when it comes back. Install and sign in to each harness on
+the computer that runs it: Nexus copies no account.
+
+The Connector runs in the background and starts at login if you accept that. The
+connection comes back by itself:
+
+- the Connector tries again after 0.5 seconds, then after 2 to 30 seconds, and it
+  never stops. Both sides notice a silent connection in about 30 seconds;
+- the terminals and the answers continue on the other computer while the connection
+  is away, also when Nexus restarts. The page then shows the terminal where it was;
+- each message runs once. The other computer keeps an answer until Nexus has it.
+
+A restart of the other computer, or `okto-nexus-connector daemon stop`, closes its
+terminals. The conversations stay in the harnesses.
+
+Details that can matter:
+
+- the port is open only while a computer is connected or expected. It is separate
+  from the dashboard and gives no access to it. `--machine-port` and `--machine-host`
+  change it. The other computer opens no port;
+- the connection is encrypted (TLS 1.3). The code covers the certificate of Nexus, so
+  the Connector then trusts only this Nexus. Each computer has its own credential;
+- somebody who controls this Nexus can run programs on a computer that you connected,
+  with your account there. Connect only computers and a Nexus that you trust;
+- **Agents → Other computers** renames or removes a computer. A removed one loses its
+  access at once;
+- files that you attach to a message are copied to the computer of the agent;
+- a Windows computer cannot run terminals. It uses **Advanced → Managed connections**.
+
 ## Connect an MCP client
+
+In the dashboard, select **Agents → Connect a running harness**. Select the
+harness and **Keep it in its own terminal**. Enter a name and copy the command, or
+the configuration, that the window shows. The window
+tells you when the harness connects. Then the harness is in **Conversations**.
+It reads a message the next time that it checks Nexus.
+
+To configure a client by hand, copy the address and the `nxs_...` key from the
+same window: Nexus shows the key once and stores only its hash. Capability and
+tag values must first exist in **Advanced → Rules → Tags and capabilities**.
 
 Configure the selected MCP client to use this streamable-HTTP endpoint:
 
@@ -336,6 +553,7 @@ Important boundaries:
 | SPA shell/assets, `/healthz`, info, license | Public | Public |
 | Dashboard REST data/control plane | Keyless operator trust | Human operator session |
 | MCP `/mcp` | Active `nxs_` key required | Active `nxs_` key required |
+| MCP `/administration/mcp` | Key of the present request of the Administrator | Refused |
 | EPT monitor endpoints | Scoped `nxsept_` accepted | Scoped `nxsept_` accepted |
 
 MCP-over-HTTP connections always represent an agent. The dashboard/REST loopback trust path represents
@@ -368,46 +586,55 @@ They cannot call MCP or mutate state.
 
 ## Dashboard
 
-The bundled dashboard provides:
+Three pages are enough for everyday use:
 
-The primary destinations are **Home**, **Conversations**, **Graph** and
-**Artifacts**. **Advanced** groups the existing administration and diagnostic
-pages; it does not change access permissions. The global bell keeps questions,
-approvals, errors and unseen results reachable from every destination.
+- **Agents** — create an agent, open its terminal, and connect a running
+  harness;
+- **Conversations** — one chat with each agent, and **All agents** to write to
+  several at once;
+- **Files** — the files that you and your agents shared, with a preview and a
+  download. Videos play there when your browser knows their format, usually MP4,
+  WebM and MOV.
 
-- **Graph** — toggle between detailed agent cards and compact activity-sized
-  circles, with profile colours, live presence status badges, recent
-  message flow, unread traffic, open handoffs, and claimed relationships;
-- **Messages** — inbox lanes, peer conversations, undelivered targeting
-  outcomes, receipts, and optional semantic search;
+With three or more agents, **Home** is the first page. It shows what each agent
+does now and who asked for it, who exchanged messages in the last 24 hours, and
+the handoffs in progress. A persistent agent reports its state through its
+harness, without using a model. When it waits for you, **Answer** opens its
+terminal.
+
+Home also shows what just happened, as it happens. A message or a handoff goes along
+the line from its sender to its receiver, and a result goes back with a check mark.
+Two agents that talk for the first time get a new line. A sentence below the map says
+the same in words. In the lists, a new or changed row has the color of the agent for
+some seconds. Several events play one after the other. Nothing plays when you open the
+page, and the news waits while the page is hidden. If your system asks for reduced
+motion, only the words and the colors stay.
+
+The bell appears on these pages when something waits for you. **Advanced** has
+the pages below. It does not change access permissions.
+
 - **Handoffs** — a six-column Kanban including `VERIFYING`, claim details,
   dependency state, verification, cancellation, and results;
-- **Conversations** (the existing `Meta-harness` view identity) — a chat for private or broadcast messages
-  and handoffs, with agent filtering, aggregated acknowledgement flags, and
-  replies/results in one timeline;
-- **Artifacts** — paginated deliverables with list/Explorer-style grid views,
-  type-aware icons, rich previews, metadata, and managed-payload downloads;
-- **Events** — filtered event history, trace navigation, and live SSE updates;
-- **Memory** — durable memory browse/search/curation when `feature_memory` is
-  enabled;
-- **Workspaces** — sessions, analytics, and coordination health;
-- **Agents** — identities, keys, activation, roles, capabilities, metadata,
-  colors, permissions, tags, inbound/outbound audiences, communication style,
-  and steering;
-- **Registry** — operator-managed capability and tag vocabularies;
-- **Policies** — versioned policies and per-agent bindings;
-- **Guardrails** — groups, versioned content rules, assignments, and scrubbed
-  denial audit;
-- **Communication** — versioned communication presets and bindings;
-- **Approvals** — pending, decided, and archived human-in-the-loop actions.
-  Use **Archive** to dismiss a stale or expired request and remove it from the
-  pending badge. The **Archived** tab retains the original request, decision,
-  result, archive time, and operator. Archiving does not grant permission,
-  send a native answer, cancel an already submitted action, or resume a waiting
-  harness. New decisions on archived requests are blocked. The operator-only
+- **History** — every message with its delivery state and optional semantic
+  search, the event log with trace navigation, and the execution records;
+- **Rules** — the permissions of each agent and the permission presets, versioned
+  policies, guardrails, approvals, and the vocabulary of tags and capabilities.
+  Under **Approvals**, use **Archive** to dismiss a stale or expired request. The
+  **Archived** tab retains the original request, decision, result, archive time,
+  and operator. Archiving does not grant permission, send a native answer, cancel
+  an already submitted action, or resume a waiting harness. New decisions on
+  archived requests are blocked. The operator-only
   `POST /api/v1/approvals/{approval_id}/archive` endpoint is idempotent;
-- **Settings** — runtime-manageable settings, feature flags, retention, and
-  database maintenance; metrics use their own header-menu panel.
+- **Managed connections** — agents that Nexus starts through an agent key with time
+  limits and approvals, their work, and the runtime diagnostics;
+- **Shared memory** — browse, search, and curation when `feature_memory` is
+  enabled;
+- **System settings** — appearance, notifications, access, approvals, and the
+  data that Nexus keeps. **Expert settings** has every parameter of the Server.
+  Metrics use their own header-menu panel.
+
+To change the permissions, tags, role, or state of one agent, edit it in
+**Agents** and select **Access**.
 
 Semantic search requires `embedding_mode=stub` or `local`. `off` returns
 `EMBEDDINGS_UNAVAILABLE` on the REST search endpoint. The `local` provider
@@ -425,8 +652,9 @@ or demonstrations.
   `agent_register`, subject to `identity.update_profile` and
   `identity.update_capabilities`. Operators create identities.
 - Authenticated discovery is reachability-scoped. `agent_list` and
-  `agent_get` hide unreachable peers; `capability_list` returns the complete
-  catalog but filters owner identities.
+  `agent_get` hide unreachable peers and say in `you_can` what the caller can do
+  with each visible one; `capability_list` returns the complete catalog but
+  filters owner identities.
 - `workspace_list` is permission-gated; absolute paths require a separate
   permission.
 - Cross-workspace errors are intentionally operation-specific:
@@ -520,7 +748,8 @@ Tag selectors use AND across keys and OR across values. Rich
 Capability and tag names fail closed against operator-managed catalogs.
 
 Target resolution is intersected with presence where applicable and with the
-caller's effective communication reach/audience. Separate enforcement layers
+caller's effective communication reach/audience (its own scope and the audience
+of each attached policy; the operator is always reachable). Separate enforcement layers
 then allow, deny, limit, or intercept the write:
 
 - per-agent permissions and recipient/rate limits;
@@ -902,7 +1131,7 @@ embeddings. Handoffs and other non-message live rows are not age-pruned.
 | `OKTO_NEXUS_METRICS_BEACON_URL` | `--metrics-beacon-url` | `https://nexus-metrics.oktolabs.ai` | Used only in beacon mode |
 | `OKTO_NEXUS_TRANSPORT_SECURITY` | `--transport-security` | `http_https` | `http_https`: HTTP/HTTPS and WS/WSS; `https_only`: HTTPS/WSS only |
 
-**Settings → Transport security** controls the same global policy for the UI,
+**Settings → Expert settings → Security → Transport security** controls the same global policy for the UI,
 HTTP APIs, MCP, and runtime WebSocket links. HTTP and WS are allowed over LAN
 by default; credentials and binding approvals are still required. `https_only`
 rejects plaintext requests, including loopback, with `TLS_REQUIRED` (HTTP 403).
@@ -941,6 +1170,8 @@ The other flags gate live behavior.
 |---|---|---:|---|
 | `OKTO_NEXUS_PORT` | `--port` | 8202 | `serve` |
 | `OKTO_NEXUS_HOST` | `--host` | `0.0.0.0` | `serve` |
+| `OKTO_NEXUS_MACHINE_PORT` | `--machine-port` | 8210 | Port for [other computers](#use-the-harnesses-of-another-computer) |
+| `OKTO_NEXUS_MACHINE_HOST` | `--machine-host` | `0.0.0.0` | Address of that port |
 | `OKTO_NEXUS_LOG_LEVEL` | `--log-level` | `warning` | `critical` through `trace` |
 | — | `--project-root` | `.` | Initial dashboard workspace |
 | `OKTO_NEXUS_NO_BANNER` | — | unset | Suppress serve banner |
@@ -1098,7 +1329,7 @@ describes the early coordination migrations; it is not the complete R4 schema:
 - **022–026:** versioned attachable policies, communication presets, display
   colors, groups/guardrails, and ephemeral poll tokens.
 
-Automatic runtime recovery is enabled by default under **Settings → Global runtime defaults**.
+Automatic runtime recovery is enabled by default under **Settings → Expert settings → Connections**.
 Recovery scheduling and delivery defaults come from Core's `RuntimeAutomation`
 API, also used by Connector CLI. Nexus retains its transactional inbox and
 authorization checks; the embedded host does not maintain a separate retry policy.
@@ -1520,7 +1751,7 @@ and platform; current Core still evaluates runtime support and containment.
 
 Remote approvals are scoped to the agent and its registered Connector machine
 identity (`connector_id` / `executor_id`), not its hostname or IP address.
-**Settings → Remote machine policy** defaults to **Require approval** when
+**Settings → Expert settings → Security → Remote machine policy** defaults to **Require approval** when
 another machine requests the same agent. The operator can select **Deny another
 machine** or **Accept and revoke previous machine** instead. The first machine
 always requires approval. A reviewed replacement revokes the previous machine's

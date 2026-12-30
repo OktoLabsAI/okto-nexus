@@ -134,7 +134,7 @@ def test_partial_inventory_preserves_prior_consent_but_never_accepts_execution(b
 
 
 @pytest.mark.parametrize('local_setup', ['codex_app_server', 'claude_stream', 'pi_rpc'], indirect=True)
-def test_lease_and_intent_use_selected_adapter_age_not_sibling_age(admitted_local):
+def test_lease_and_intent_use_selected_adapter_age_not_sibling_age(admitted_local, local_setup):
     from nexus_connector_core import R4_CONTRACT_REVISION
     from okto_nexus.application.execution_leases import ExecutionLeaseService
     from okto_nexus.errors import OktoNexusError

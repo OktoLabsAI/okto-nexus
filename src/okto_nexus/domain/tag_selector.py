@@ -64,6 +64,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 from ..errors import ErrorCode, OktoNexusError
+from .approvals import OPERATOR_AGENT_ID
 from .base import check_list_size
 
 __all__ = [
@@ -75,6 +76,7 @@ __all__ = [
     "iter_selector_pairs",
     "reachable",
     "scope_selector",
+    "scope_permits",
     "selector_matches",
     "validate_comm_scope",
     "validate_selector",
@@ -365,16 +367,31 @@ def _participant_field(participant: Any, key: str) -> Any:
     return getattr(participant, key, None)
 
 
+def scope_permits(holder: Any, direction: str, other: Any) -> bool:
+    """Whether ``holder`` lets ``other`` pass in one ``direction``.
+
+    Every source must permit it: the holder's own ``comm_scope`` and the
+    audience of each policy that it has. The person who operates Nexus is not
+    one of the agents, so no scope stands between the person and an agent.
+    """
+    if OPERATOR_AGENT_ID in (_participant_field(holder, "agent_id"), _participant_field(other, "agent_id")):
+        return True
+    tags = _participant_field(other, "tags")
+    scopes = (_participant_field(holder, "comm_scope"), *(_participant_field(holder, "policy_audiences") or ()))
+    return all(selector_matches(scope_selector(scope, direction), tags) for scope in scopes)
+
+
 def reachable(sender: Any, recipient: Any) -> bool:
     """Decide whether ``sender`` may communicate with ``recipient`` (F2).
 
     The single double-intersection predicate every surface shares::
 
-        selector_matches(sender.comm_scope.outbound, recipient.tags)
-        AND selector_matches(recipient.comm_scope.inbound, sender.tags)
+        scope_permits(sender, "outbound", recipient)
+        AND scope_permits(recipient, "inbound", sender)
 
     Both participants are duck-typed (mapping or object) carrying
-    ``agent_id``, ``tags`` and ``comm_scope``. Self carve-out: when both ids
+    ``agent_id``, ``tags``, ``comm_scope`` and ``policy_audiences``. Self
+    carve-out: when both ids
     are present and equal the answer is always ``True`` - an agent reaches
     itself regardless of its own selectors. Missing selectors permit their
     side (default-allow); like :func:`selector_matches` this never raises.
@@ -387,11 +404,7 @@ def reachable(sender: Any, recipient: Any) -> bool:
         and str(sender_id) == str(recipient_id)
     ):
         return True
-    outbound = scope_selector(_participant_field(sender, "comm_scope"), "outbound")
-    inbound = scope_selector(_participant_field(recipient, "comm_scope"), "inbound")
-    return selector_matches(
-        outbound, _participant_field(recipient, "tags")
-    ) and selector_matches(inbound, _participant_field(sender, "tags"))
+    return scope_permits(sender, "outbound", recipient) and scope_permits(recipient, "inbound", sender)
 
 
 def _value_covers(wanted: str, have: str) -> bool:

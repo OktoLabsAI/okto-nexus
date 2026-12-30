@@ -88,21 +88,21 @@ def _hash(operation: str, values: dict) -> str:
 
 def message_request_hash(*, subject, body, target, channel_id=None, artifacts=None,
                          parent_message_id=None, trace_id=None, session_id=None,
-                         source_session_key="", no_reply=False) -> str:
+                         source_session_key="", no_reply=False, stateless=False) -> str:
     """Explicit allowlist: authentication credentials cannot be arguments."""
     return _hash("message_create", dict(subject=subject, body=body, target=target,
         channel_id=channel_id, artifacts=artifacts, parent_message_id=parent_message_id,
         trace_id=trace_id, session_id=session_id, source_session_key=source_session_key,
-        no_reply=no_reply))
+        no_reply=no_reply, **({"stateless": True} if stateless else {})))
 
 
 def handoff_request_hash(*, target, visibility, payload=None, trace_id=None,
                          acceptance_criteria=None, verify_by=None, depends_on=None,
-                         session_id=None, source_session_key="") -> str:
+                         session_id=None, source_session_key="", stateless=False) -> str:
     return _hash("handoff_create", dict(target=target, visibility=visibility,
         payload=payload, trace_id=trace_id, acceptance_criteria=acceptance_criteria,
         verify_by=verify_by, depends_on=depends_on, session_id=session_id,
-        source_session_key=source_session_key))
+        source_session_key=source_session_key, **({"stateless": True} if stateless else {})))
 
 
 @dataclass(frozen=True, slots=True)

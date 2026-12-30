@@ -32,12 +32,30 @@ class Published:
         return True
 
 
+#: How much Core keeps after Nexus has it. Core refuses new work at 80 % of its
+#: own limit and removes nothing before that by itself.
+KEPT_EVENTS, KEPT_BYTES = 1024, 4 * 1024 * 1024
+_REMOVED_AT_ONCE = 4096
+
+
 class EmbeddedEventPublisher:
     def __init__(self, owner):
         self.owner = owner
         self.after = 0
         # Last event sequence this process sent to Core as an ACK, by stream.
         self._acked = {}
+        # What Core still keeps of it: the last removed sequence and the bytes since then.
+        self._kept = {}
+
+    async def _remove_committed(self, journal, stream, sequence, size=0):
+        """Nexus has these events. Without this, a long session refuses its next turn."""
+        removed, kept = self._kept.get(stream, (0, 0))
+        if sequence - removed < KEPT_EVENTS and kept + size < KEPT_BYTES:
+            self._kept[stream] = removed, kept + size
+            return
+        while (await journal.compact_acked(max_rows=_REMOVED_AT_ONCE))[0] == _REMOVED_AT_ONCE:
+            pass
+        self._kept[stream] = sequence, 0
 
     def _page(self, *, after=None, agent_id=None, session_id=None, live_only=False, unretired_only=False):
         predicates = ["l.server_id=?", "l.executor_id=?", "l.rowid>?"]
@@ -83,14 +101,16 @@ class EmbeddedEventPublisher:
             if self._acked.get(stream) != after:
                 await journal.acknowledge_events(cursor,after)
                 self._acked[stream] = after
+                await self._remove_committed(journal, stream, after)
             iterator = journal.events(cursor)
-            events, size = [], 0
+            events, size, stored = [], 0, 0
             try:
                 async for event in iterator:
                     value = asdict(event)
                     if value["operation_id"] is None:
                         value.pop("operation_id")
                     raw = canonical_json(value)
+                    original = len(raw)
                     value, artifact = externalize_event(value)
                     if artifact is not None:
                         channel = self.owner.channel
@@ -107,6 +127,7 @@ class EmbeddedEventPublisher:
                         break
                     events.append(value)
                     size += len(raw)
+                    stored += original
                     if len(events)==128:
                         break
             finally:
@@ -135,6 +156,7 @@ class EmbeddedEventPublisher:
                 dispatcher.wake()
             await journal.acknowledge_events(cursor,ack["sequence"])
             self._acked[stream] = ack["sequence"]
+            await self._remove_committed(journal, stream, ack["sequence"], stored)
             return Published(active, error_seen)
         return await self.owner.host.with_history(executor_id=scope["executor_id"],
             session_id=scope["session_id"],read=publish)

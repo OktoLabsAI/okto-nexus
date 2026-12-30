@@ -8,6 +8,8 @@ export default defineConfig({
   build: {
     outDir: "../src/okto_nexus/adapters/inbound/http/static",
     emptyOutDir: true,
+    // For an older target, the minifier breaks how xterm answers a harness that asks for a mode.
+    target: "es2021",
   },
   server: {
     port: 5202,

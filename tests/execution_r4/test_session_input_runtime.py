@@ -15,7 +15,8 @@ import test_local_realization as local_realization
 from fastapi.testclient import TestClient
 from nexus_connector_core import CoreError, OperationKey, RuntimeEvent
 from test_agent_recovery_isolation import eventually
-from test_embedded_dispatch import admit, connect_local, wait_receipt
+from test_embedded_dispatch import admit, connect_local
+from test_embedded_dispatch import wait_receipt as wait_operation_receipt
 from test_embedded_inventory import app_for as embedded_app
 
 from okto_nexus.application.execution_native_session_mapping import (
@@ -34,6 +35,17 @@ from okto_nexus.domain.session_interaction import InputAuthor, InputScope
 
 local_setup = local_realization.local_setup
 CODEX_THREAD = 'bdfe5b81-54cf-43cf-8001-5de670d3dd69'
+
+
+def wait_receipt(setup, operation, **options):
+    """Queued input needs the first capacity observation, which can follow the receipt."""
+    view = wait_operation_receipt(setup, operation, **options)
+    availability, scope = setup[0].runtime_availability, view['scope']
+    def observed():
+        host = availability.current_host(scope['server_id'], scope['executor_id'])
+        return host is None or scope['binding_id'] in host.observations
+    eventually(observed)
+    return view
 
 
 def emit_codex_configuration(client, native, server, executor, session, epoch):

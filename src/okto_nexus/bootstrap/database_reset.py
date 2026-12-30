@@ -103,6 +103,9 @@ async def _run(app, *, keep_agents, reset, context):
         counts, vacuumed = await asyncio.to_thread(reset)
         if not keep_agents:
             app.state.auth.invalidate_all()
+            machines = getattr(app.state, 'console_machines', None)
+            if machines is not None:
+                await machines.forget_all()
         return dict(deleted=counts, kept_agents=keep_agents, vacuumed=vacuumed, pending=False)
     finally:
         if drained:

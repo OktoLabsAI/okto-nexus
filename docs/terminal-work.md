@@ -168,7 +168,7 @@ and process its queue. Return to operational Home or use the terminal to
 check the same session.
 
 For a Server rollback, turn on **Pause new session messages** under
-**Settings → Runtime → Global runtime defaults** and save. This pauses new
+**Settings → Expert settings → Connections** and save. This pauses new
 messages from the session composer and native viewers while the current
 executor continues processing and reconciling accepted messages. Use
 **Pause queue** on the exact session if its pending messages need to wait.

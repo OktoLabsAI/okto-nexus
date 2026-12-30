@@ -67,12 +67,12 @@ test('after modal unmount, a blocked project guard prevents scope, route and con
     const choose=new Function('mayLeavePanel','localStorage','setWorkspace',compile(projectCallback))(
       ()=>allowed,{setItem:(...args)=>writes.push(args)},id=>scopes.push(id));
     const apply=new Function('pickWorkspace','setWorkspaceNotice','setConnectionTarget','setView','identityKey',compile(applyReturn))(
-      choose,text=>notices.push(text),target=>targets.push(target),view=>views.push(view),'operator-identity');
+      choose,text=>notices.push(text),target=>targets.push(target),(...page)=>views.push(page),'operator-identity');
     const target={kind:'connection',server_id:'server',executor_id:'executor',workspace_id:'confirmed-project',binding_id:'binding',agent_id:'agent'};
     apply({identityKey:'operator-identity',workspaceId:'confirmed-project',openContext,target});
     assert.deepEqual(scopes,allowed?['confirmed-project']:[]);
     assert.deepEqual(writes,allowed?[['okto-nexus-workspace','confirmed-project']]:[]);
-    assert.deepEqual(views,allowed&&!openContext?['Home']:[]);
+    assert.deepEqual(views,allowed&&!openContext?[['Remote','Work']]:[]);
     assert.deepEqual(targets,allowed&&openContext?[target]:[]);
     assert.equal(notices.length,allowed?0:1);
   }

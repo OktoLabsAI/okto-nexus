@@ -308,7 +308,9 @@ def _finish_setup(deps, context, owner, fresh, request, *, verified, settings):
             publication = stage_embedded_realization(scoped.connection_factory, owner=owner,
                 executor_id=request['executor_id'], access=access, context=context, request=dict(
                     client_intent_id=intent, local_consent_id=intent, approved=True, agent_id=agent_id,
-                    workspace_id=request.get('workspace_id'), workspace_label=configuration['workspace_label'],
+                    workspace_id=request.get('workspace_id'),
+                    # An existing workspace keeps its own name, whatever characters it has.
+                    workspace_label='' if request.get('workspace_id') else configuration['workspace_label'],
                     workspace_root=configuration['workspace_root'], provider_home=configuration['provider_home'],
                     secret_bindings=configuration['secret_bindings'], adapter_id=configuration['adapter_id'],
                     candidate_ref=request['candidate_ref'], inventory_revision=request['inventory_revision']))

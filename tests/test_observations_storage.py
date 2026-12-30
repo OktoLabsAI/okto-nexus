@@ -17,6 +17,7 @@ from okto_nexus.application.database_reset import clear_operational_history
 from okto_nexus.bootstrap.dependencies import build_repos
 from okto_nexus.domain.observations import parse_report, report_hash
 from okto_nexus.errors import ErrorCode, OktoNexusError
+from schema_versions import kept
 
 
 NOW = '2026-11-06T15:00:00.000000Z'
@@ -92,9 +93,8 @@ def test_upgrade_163_additive_no_seed_authority_and_repository_wiring(tmp_config
         assert expected[:3] == [164, 165, 166]
         assert MigrationRunner(factory).apply() == expected
         after = snapshot(factory)
-        for name in before:
-            if name != 'schema_migrations':
-                assert before[name] == after[name]
+        before.pop('schema_migrations')
+        assert kept(before, after) == before
         assert after['observation_installation'] == [(1, 0)]
         assert all(not rows for name, rows in after.items() if name.startswith('observation_') and name != 'observation_installation')
         with factory.unit_of_work(write=False) as uow:

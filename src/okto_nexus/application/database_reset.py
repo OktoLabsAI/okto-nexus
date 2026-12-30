@@ -9,6 +9,8 @@ INSTALLATION_TABLES = frozenset({
     'runtime_reset_generation', 'execution_embedded_store_bindings',
     'one_shot_policy_settings', 'one_shot_host_limits',
     'handoff_runtime_schedule_scan',
+    # The harness that the person chose. Its chat is history.
+    'administrator',
     # Retained configuration keeps its original authority episode. Canonical
     # source DELETE triggers remove only the anchors of erased history/resources.
     'attention_operation_epochs',
@@ -20,7 +22,7 @@ INSTALLATION_TABLES = frozenset({
 # Preserve the whole configured connection, including its original authority
 # and spent quota. A reset must not broaden or renew any permission.
 AGENT_CONFIGURATION_TABLES = frozenset({
-    'agents', 'agent_endpoints', 'runtime_profiles', 'runtime_execution_grants',
+    'agents', 'console_machines', 'agent_console_profiles', 'agent_native_sessions', 'agent_endpoints', 'runtime_profiles', 'runtime_execution_grants',
     'runtime_mcp_presets',
     'agent_connection_policies', 'agent_connection_methods', 'agent_connection_keys',
     'agent_execution_policies', 'agent_runtime_overrides', 'agent_runtime_policy_epochs',

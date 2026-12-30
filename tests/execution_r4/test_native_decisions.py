@@ -2,6 +2,7 @@
 import copy
 import json
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -259,6 +260,22 @@ def test_dispatch_revalidates_operator_decision_and_uses_control_lane(decision_s
         assert sent.frame["payload"]["request"]["params"]["authorization"] == "Bearer private-marker"
         with deps.connection_factory.unit_of_work(write=False) as uow:
             assert uow.connection.execute("SELECT used_executions FROM runtime_execution_grants").fetchone()[0] == budget
+
+
+def test_a_decision_is_ready_in_the_same_instant(decision_state, monkeypatch):
+    from okto_nexus.application import execution_dispatch
+    view = post(decision_state).json()
+    with decision_state[0].connection_factory.unit_of_work() as uow:
+        [written] = [row[0] for row in uow.connection.execute(
+            "SELECT next_attempt_at FROM execution_dispatch_outbox WHERE operation_id=?", (view["native_operation_id"],))]
+    # The clock of Windows gives the same time for some milliseconds.
+    monkeypatch.setattr(execution_dispatch, "utc_now_iso", lambda: written, raising=False)
+    monkeypatch.setattr(execution_dispatch, "datetime", type("Clock", (datetime,), {
+        "now": classmethod(lambda cls, zone=None: datetime.fromisoformat(written))}))
+    key = view["approval_key"]
+    reservation = execution_dispatch.reserve_execution_dispatch(decision_state[0].connection_factory,
+        server_id=key["server_id"], executor_id=key["executor_id"], remote_ready=True)
+    assert reservation.operation_id == view["native_operation_id"]
 
 
 @pytest.mark.parametrize("decision_state", ["input"], indirect=True)

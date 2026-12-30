@@ -1,0 +1,200 @@
+"""SQLite storage for persistent agents and their native sessions."""
+
+from __future__ import annotations
+
+import json
+
+from ....domain.agent_console import ConsoleProfile, ConsoleTurn, NativeSession
+
+_PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages, nexus_tools, thinking, accepts_calls, machine_id, folder, creates_agents, created_by, creates_elsewhere"
+_SESSION = "native_session_id, agent_id, workspace_id, harness, created_at, last_opened_at, copied_from"
+_SESSION_LIMIT = 50
+_TURN = ("t.turn_id, t.agent_id, t.stateless, m.message_id, m.workspace_id, m.from_agent_id, m.subject, m.body, t.final, "
+         "COALESCE(CASE WHEN json_valid(m.target) THEN json_extract(m.target, '$.strategy') END, '') = 'direct', "
+         "t.handoff_id, m.artifacts")
+#: Another session of the agent can take over a message, but never a call.
+_UNREAD = ("EXISTS (SELECT 1 FROM message_deliveries d WHERE d.message_id = t.message_id "
+           "AND d.recipient_agent_id = t.agent_id AND d.status = 'unread')")
+
+
+def _profile(row) -> ConsoleProfile:
+    *fields, answers, tools, thinking, calls, machine_id, folder, creates_agents, created_by, elsewhere = row
+    return ConsoleProfile(*fields, answers_messages=bool(answers), nexus_tools=bool(tools), thinking=thinking,
+                          accepts_calls=bool(calls), machine_id=machine_id, folder=folder,
+                          creates_agents=bool(creates_agents), created_by=created_by, creates_elsewhere=bool(elsewhere))
+
+
+def _turn(row) -> ConsoleTurn:
+    turn_id, agent_id, stateless, *message, final, direct, handoff_id, artifacts = row
+    return ConsoleTurn(turn_id, agent_id, bool(stateless), *message, final=bool(final), direct=bool(direct),
+                       handoff_id=handoff_id, artifacts=tuple(json.loads(artifacts or "[]")))
+
+
+class SqliteAgentConsoleRepository:
+    def profile(self, uow, agent_id):
+        row = uow.connection.execute(
+            f"SELECT {_PROFILE} FROM agent_console_profiles WHERE agent_id = ?", (agent_id,)).fetchone()
+        return _profile(row) if row is not None else None
+
+    def profiles(self, uow):
+        columns = ", ".join("p." + name for name in _PROFILE.split(", "))
+        return [(_profile(tuple(row)[:-1]), row[-1]) for row in uow.connection.execute(
+            f"SELECT {columns}, COALESCE(p.folder, w.root_realpath) FROM agent_console_profiles p "
+            "JOIN workspaces w USING (workspace_id) ORDER BY p.created_at, p.agent_id")]
+
+    def save_profile(self, uow, profile, now):
+        uow.connection.execute(
+            f"INSERT INTO agent_console_profiles ({_PROFILE}, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(agent_id) DO UPDATE SET workspace_id=excluded.workspace_id, harness=excluded.harness, "
+            "model=excluded.model, instructions=excluded.instructions, "
+            "permission_mode=excluded.permission_mode, answers_messages=excluded.answers_messages, "
+            "nexus_tools=excluded.nexus_tools, thinking=excluded.thinking, accepts_calls=excluded.accepts_calls, "
+            "machine_id=excluded.machine_id, folder=excluded.folder, creates_agents=excluded.creates_agents, "
+            "creates_elsewhere=excluded.creates_elsewhere, "
+            "updated_at=excluded.updated_at",
+            (profile.agent_id, profile.workspace_id, profile.harness, profile.model, profile.instructions,
+             profile.permission_mode, int(profile.answers_messages), int(profile.nexus_tools), profile.thinking,
+             int(profile.accepts_calls), profile.machine_id, profile.folder, int(profile.creates_agents),
+             profile.created_by, int(profile.creates_elsewhere), now, now))
+
+    def created_by(self, uow, agent_id):
+        return uow.connection.execute("SELECT COUNT(*) FROM agent_console_profiles WHERE created_by = ?", (agent_id,)).fetchone()[0]
+
+    # -- messages that ask for an answer ---------------------------------
+
+    def call(self, uow, *, agent_id, message_id, now, final=False, handoff_id=None):
+        """One task for a separate session. The caller checked that the agent accepts it."""
+        uow.connection.execute("INSERT INTO agent_console_turns (agent_id, message_id, stateless, final, created_at, handoff_id) "
+                               "VALUES (?, ?, 1, ?, ?, ?)", (agent_id, message_id, int(final), now, handoff_id))
+
+    def enqueue_turn(self, uow, *, agent_id, message_id, final, now, tools=False):
+        """Only an agent that answers messages receives a turn. ``tools``: and that has the Nexus tools."""
+        return uow.connection.execute(
+            "INSERT INTO agent_console_turns (agent_id, message_id, final, created_at) "
+            "SELECT agent_id, ?, ?, ? FROM agent_console_profiles WHERE agent_id = ? AND answers_messages = 1 "
+            "AND nexus_tools >= ?", (message_id, int(final), now, agent_id, int(tools))).rowcount > 0
+
+    def _waiting(self, uow, *, since, per_agent, online):
+        """Waiting turns of the agents that are below their hourly limit. ``online`` are
+        the other computers that are connected. The agents of the rest keep waiting."""
+        return [_turn(row) for row in uow.connection.execute(
+            f"SELECT {_TURN} FROM agent_console_turns t JOIN messages m USING (message_id) JOIN agents a USING (agent_id) "
+            "JOIN agent_console_profiles p USING (agent_id) WHERE t.state = 'waiting' AND a.is_active = 1 "
+            "AND (p.machine_id IS NULL OR p.machine_id IN (SELECT value FROM json_each(?))) "
+            f"AND (t.stateless = 1 OR (p.answers_messages = 1 AND {_UNREAD})) AND (SELECT COUNT(*) FROM "
+            "agent_console_turns r WHERE r.agent_id = t.agent_id AND r.started_at > ?) < ? ORDER BY t.turn_id",
+            (json.dumps(sorted(online)), since, per_agent))]
+
+    def live_turns(self, uow, *, agents, since, per_agent, online):
+        """The oldest waiting message of each agent with an open terminal."""
+        first = {}
+        for turn in self._waiting(uow, since=since, per_agent=per_agent, online=online):
+            if turn.agent_id in agents and not turn.stateless:
+                first.setdefault(turn.agent_id, turn)
+        return list(first.values())
+
+    def delivered(self, uow, turn_id, now):
+        """The open conversation has it. It counts for the hourly limit too."""
+        uow.connection.execute("UPDATE agent_console_turns SET state = 'answered', started_at = ?, finished_at = ? "
+                               "WHERE turn_id = ?", (now, now, turn_id))
+
+    def claim_turns(self, uow, *, busy, terminals, limit, since, per_agent, now, online):
+        """The oldest waiting turn of each free conversation, and every call. An
+        open terminal holds the turns that continue its conversation."""
+        # A person or a client that already read the message took it over.
+        uow.connection.execute(
+            "UPDATE agent_console_turns AS t SET state = 'skipped', finished_at = ? WHERE state = 'waiting' "
+            f"AND stateless = 0 AND NOT {_UNREAD}", (now,))
+        claimed, taken = [], set(busy)
+        for turn in self._waiting(uow, since=since, per_agent=per_agent, online=online):
+            if turn.final and not turn.direct and not turn.stateless:
+                if turn.agent_id not in terminals:  # It stays unread in the inbox.
+                    self.set_turn(uow, turn.turn_id, "skipped", now)
+                continue
+            if len(claimed) >= limit:
+                break
+            if not turn.stateless:
+                if turn.agent_id in taken or turn.agent_id in terminals:
+                    continue
+                taken.add(turn.agent_id)
+            uow.connection.execute("UPDATE agent_console_turns SET state = 'running', started_at = ? WHERE turn_id = ?",
+                                   (now, turn.turn_id))
+            claimed.append(turn)
+        return claimed
+
+    def interrupted_turns(self, uow):
+        return [_turn(row) for row in uow.connection.execute(
+            f"SELECT {_TURN} FROM agent_console_turns t JOIN messages m USING (message_id) WHERE t.state = 'running' "
+            "ORDER BY t.turn_id")]
+
+    def turn(self, uow, turn_id):
+        row = uow.connection.execute(f"SELECT {_TURN} FROM agent_console_turns t JOIN messages m USING (message_id) "
+                                     "WHERE t.turn_id = ?", (turn_id,)).fetchone()
+        return _turn(row) if row is not None else None
+
+    def set_turn(self, uow, turn_id, state, now):
+        waiting = state == "waiting"
+        uow.connection.execute(
+            "UPDATE agent_console_turns SET state = ?, started_at = CASE WHEN ? THEN NULL ELSE started_at END, "
+            "finished_at = ? WHERE turn_id = ?", (state, waiting, None if waiting else now, turn_id))
+
+    def answer(self, uow, *, agent_id, message_id):
+        """``(state, answer)`` of one message, or ``None``."""
+        row = uow.connection.execute(
+            "SELECT t.state, (SELECT r.body FROM messages r WHERE r.parent_message_id = t.message_id "
+            "AND r.from_agent_id = t.agent_id ORDER BY r.rowid DESC LIMIT 1) FROM agent_console_turns t "
+            "WHERE t.agent_id = ? AND t.message_id = ?", (agent_id, message_id)).fetchone()
+        return tuple(row) if row is not None else None
+
+    def handoff_payload(self, uow, handoff_id):
+        row = uow.connection.execute("SELECT payload FROM handoffs WHERE handoff_id = ?", (handoff_id,)).fetchone()
+        return row[0] if row is not None else None
+
+    def confirm_version(self, uow, *, harness, version, now):
+        uow.connection.execute("INSERT OR IGNORE INTO agent_console_versions (harness, version, confirmed_at) "
+                               "VALUES (?,?,?)", (harness, version, now))
+
+    def confirmed_versions(self, uow):
+        return {tuple(row) for row in uow.connection.execute("SELECT harness, version FROM agent_console_versions")}
+
+    def drop_waiting_turns(self, uow, agent_id):
+        """Messages stay in the inbox. A call that waits keeps its turn, because its sender expects an answer."""
+        uow.connection.execute("DELETE FROM agent_console_turns WHERE agent_id = ? AND state = 'waiting' AND stateless = 0",
+                               (agent_id,))
+
+    def turn_counts(self, uow, *, since):
+        """``{agent_id: (waiting, started since)}``"""
+        return {row[0]: (row[1], row[2]) for row in uow.connection.execute(
+            "SELECT agent_id, SUM(state = 'waiting'), SUM(COALESCE(started_at, '') > ?) "
+            "FROM agent_console_turns GROUP BY agent_id", (since,))}
+
+    def sessions(self, uow, agent_id):
+        return [NativeSession(*row) for row in uow.connection.execute(
+            f"SELECT {_SESSION} FROM agent_native_sessions WHERE agent_id = ? "
+            "ORDER BY last_opened_at DESC, rowid DESC LIMIT ?", (agent_id, _SESSION_LIMIT))]
+
+    def session_owners(self, uow):
+        return dict(uow.connection.execute("SELECT native_session_id, agent_id FROM agent_native_sessions").fetchall())
+
+    def add_session(self, uow, *, native_session_id, profile, now, copied_from=None):
+        uow.connection.execute(
+            f"INSERT INTO agent_native_sessions ({_SESSION}) VALUES (?,?,?,?,?,?,?)",
+            (native_session_id, profile.agent_id, profile.workspace_id, profile.harness, now, now, copied_from))
+
+    def renew_session(self, uow, native_session_id, *, identity, now):
+        uow.connection.execute("UPDATE agent_native_sessions SET native_session_id = ?, last_opened_at = ? "
+                               "WHERE native_session_id = ?", (identity, now, native_session_id))
+
+    def report_session(self, uow, *, native_session_id, profile, at):
+        """Record a conversation that the person chose inside the harness. A
+        conversation of another agent stays with that agent."""
+        uow.connection.execute(
+            f"INSERT INTO agent_native_sessions ({_SESSION}) VALUES (?,?,?,?,?,?,NULL) "
+            "ON CONFLICT(native_session_id) DO UPDATE SET last_opened_at = excluded.last_opened_at "
+            "WHERE agent_id = excluded.agent_id AND last_opened_at < excluded.last_opened_at",
+            (native_session_id, profile.agent_id, profile.workspace_id, profile.harness, at, at))
+
+    def touch_session(self, uow, native_session_id, now):
+        uow.connection.execute(
+            "UPDATE agent_native_sessions SET last_opened_at = ? WHERE native_session_id = ?",
+            (now, native_session_id))

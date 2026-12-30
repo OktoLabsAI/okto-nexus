@@ -3883,6 +3883,143 @@
         "tests/execution_r4/test_canonical_context_observation.py::test_close_cancels_pending_context_without_replaying_unknown_into_new_session"
       ],
       "source_sha256": "5be8aaf5393b4093c2d8e92658c5e2396205c03bf1af3482c4e1a3afb9055392"
+    },
+    {
+      "test": "tests/test_agent_connections_dashboard.py::test_agent_connection_policy_issue_copy_and_revoke",
+      "reason": "Commit 83834912 removed the legacy connection policy, its scoped nxsconn keys and their panel from the dashboard. The present page shows the Connector command and a new agent key.",
+      "replacements": [
+        "tests/execution_r4/test_canonical_connection_keys.py::test_scoped_key_issuance_and_opening_routes_are_removed",
+        "tests/execution_r4/test_canonical_connection_keys.py::test_retained_scoped_key_cannot_authenticate_or_resolve",
+        "tests/execution_r4/test_r4_agent_connections_dashboard.py::test_agent_connections_save_remote_policy_and_local_configuration",
+        "tests/execution_r4/test_r4_agent_connections_dashboard.py::test_access_shows_the_mcp_address_with_a_new_key"
+      ],
+      "source_sha256": "3327f0132d15e5eff84d79b0c6beaf53be5cea746e5eaae2d628f4f5beb6507e"
+    },
+    {
+      "test": "tests/test_agent_connections_dashboard.py::test_empty_agent_can_configure_endpoint_and_execute_copied_command",
+      "reason": "Commit 83834912 removed the endpoint setup form and the copied opening command. An agent without a connection now uses the connection steps, with Test and one atomic Finish.",
+      "replacements": [
+        "tests/execution_r4/test_canonical_connection_keys.py::test_scoped_key_issuance_and_opening_routes_are_removed",
+        "tests/execution_r4/test_canonical_connection_keys.py::test_retained_scoped_key_cannot_authenticate_or_resolve",
+        "tests/execution_r4/test_embedded_preparation_dashboard.py::test_local_connection_is_saved_without_start_and_retries_same_request"
+      ],
+      "source_sha256": "1e9bb41501e01e40c71b885e235c6348894a44fc5f73abc2ab86599163a9fcc9"
+    },
+    {
+      "test": "tests/test_runtime_diagnostics_dashboard.py::test_session_capabilities_show_qualified_profile_restrictions",
+      "reason": "Canonical discovery reports recorded lifecycle facts and never per-session capabilities. Core inventory qualification gates the start; Diagnostics must not claim readiness.",
+      "replacements": [
+        "tests/execution_r4/test_runtime_diagnostics_dashboard.py::test_session_card_shows_recorded_state_without_claiming_readiness",
+        "tests/execution_r4/test_runtime_options.py::test_unqualified_inventory_can_be_prepared_but_never_started"
+      ],
+      "source_sha256": "89c10b7502baa3cccadd680ddb75fef93cacfacb3ac84c7baa9d93f6cca1e689"
+    },
+    {
+      "test": "tests/test_runtime_diagnostics_dashboard.py::test_unknown_operation_shows_cause_without_success_or_retry",
+      "reason": "Diagnostics lists canonical Core records. The browser test now creates them with a canonical session instead of the removed legacy opener.",
+      "replacements": [
+        "tests/execution_r4/test_runtime_diagnostics_dashboard.py::test_unknown_operation_shows_cause_without_success_or_retry"
+      ],
+      "source_sha256": "fb824ecb06d2e4ea24dc69c1e21f0bd039f00529f3038a6ac2364b5b36a4efff"
+    },
+    {
+      "test": "tests/test_runtime_diagnostics_dashboard.py::test_detached_external_runtime_is_not_presented_as_terminated",
+      "reason": "External Claude attach was removed, so no new session can be detached from an external process.",
+      "replacements": [
+        "tests/execution_r4/test_attach_removed.py::test_removed_attach_cannot_open_through_legacy_public_routes",
+        "tests/execution_r4/test_attach_removed.py::test_attach_retirement_disables_only_old_endpoints_and_preserves_records",
+        "tests/execution_r4/test_attach_removed.py::test_attach_removed_from_dashboard_and_catalog"
+      ],
+      "source_sha256": "bc729c4347ba62057326739734d1d407bbb227e83d6a0f5709a5424993e77378"
+    },
+    {
+      "test": "tests/test_runtime_diagnostics_dashboard.py::test_multiple_bindings_explain_selection_instead_of_choosing_an_executor",
+      "reason": "Canonical discovery records no ready owner, so the page lists the competing connections and claims no readiness. The refusal without an effect is unchanged.",
+      "replacements": [
+        "tests/execution_r4/test_runtime_diagnostics_dashboard.py::test_ambiguous_connections_are_listed_without_choosing_an_executor",
+        "tests/execution_r4/test_harness_canonical.py::test_implicit_open_refuses_competing_targets_without_native_effect"
+      ],
+      "source_sha256": "26bc04f8d825ea345d727d485d17dd241899c0a6ddda5b770063818e25985509"
+    },
+    {
+      "test": "tests/test_runtime_diagnostics_dashboard.py::test_authority_change_clears_previously_visible_operator_metadata",
+      "reason": "The dashboard no longer holds an operator key. The browser test now removes the operator access of the computer.",
+      "replacements": [
+        "tests/execution_r4/test_runtime_diagnostics_dashboard.py::test_authority_change_clears_previously_visible_operator_metadata"
+      ],
+      "source_sha256": "45ce3fa7fcb011fc511b0649e74c38abe6252735a018078e02b2158af93382a1"
+    },
+    {
+      "test": "tests/test_runtime_diagnostics_dashboard.py::test_disabled_admission_still_shows_operator_recovery_records",
+      "reason": "Diagnostics lists canonical Core records. The browser test now creates them with a canonical session instead of the removed legacy opener.",
+      "replacements": [
+        "tests/execution_r4/test_runtime_diagnostics_dashboard.py::test_disabled_admission_still_shows_operator_recovery_records"
+      ],
+      "source_sha256": "612881d1b0a274cc80591171e72a01ba5dedcec207c92635584a90bd1a6e96e0"
+    },
+    {
+      "test": "tests/test_runtime_diagnostics_dashboard.py::test_native_approval_navigation_uses_existing_canonical_view",
+      "reason": "Diagnostics lists canonical Core records. The browser test now creates them with a canonical session instead of the removed legacy opener.",
+      "replacements": [
+        "tests/execution_r4/test_runtime_diagnostics_dashboard.py::test_native_approval_navigation_uses_existing_canonical_view"
+      ],
+      "source_sha256": "d062b794672140dab949115a11bc77192a740846d4d8244242f7de8dbfed92e0"
+    },
+    {
+      "test": "tests/test_runtime_diagnostics_dashboard.py::test_managed_work_diagnostic_does_not_label_work_as_conversation",
+      "reason": "Diagnostics lists canonical Core records. The browser test now creates them with a canonical session instead of the removed legacy opener.",
+      "replacements": [
+        "tests/execution_r4/test_runtime_diagnostics_dashboard.py::test_managed_work_diagnostic_does_not_label_work_as_conversation"
+      ],
+      "source_sha256": "01116f1e25fab27d813bcee7c330fc0718b24efa3ad622698597f2e5dc6580ab"
+    },
+    {
+      "test": "tests/test_runtime_input_dashboard.py::test_dashboard_submits_explicit_native_answer",
+      "reason": "Legacy runtime_native_approvals records have no producer. The browser test now answers a canonical native request, and the result is read on the pipe of the synthetic peer.",
+      "replacements": [
+        "tests/execution_r4/test_runtime_input_dashboard.py::test_dashboard_submits_explicit_native_answer"
+      ],
+      "source_sha256": "a15b381de44a510dc2615015b621108e79d9736734fadf5f622879efbe01c119"
+    },
+    {
+      "test": "tests/test_runtime_input_dashboard.py::test_dashboard_form_preserves_types_and_never_selects_native_defaults",
+      "reason": "Legacy runtime_native_approvals records have no producer. The browser test now answers a canonical native request, and the result is read on the pipe of the synthetic peer.",
+      "replacements": [
+        "tests/execution_r4/test_runtime_input_dashboard.py::test_dashboard_form_preserves_types_and_never_selects_native_defaults"
+      ],
+      "source_sha256": "188a7d76f35aaf5f11ab3db647334a9df2f85661f8c6dce5e3331f7280a8d1b7"
+    },
+    {
+      "test": "tests/test_runtime_input_dashboard.py::test_dashboard_claude_question_keeps_original_input_and_explicit_answer",
+      "reason": "Legacy runtime_native_approvals records have no producer. The browser test now answers a canonical native request, and the result is read on the pipe of the synthetic peer.",
+      "replacements": [
+        "tests/execution_r4/test_runtime_input_dashboard.py::test_dashboard_claude_question_keeps_original_input_and_explicit_answer"
+      ],
+      "source_sha256": "7118a5094000770bcf2357b858de683b29e043b61d500ae2f4b1e229c93a31b9"
+    },
+    {
+      "test": "tests/test_runtime_input_dashboard.py::test_dashboard_rejects_question_without_fabricating_answer",
+      "reason": "Legacy runtime_native_approvals records have no producer. The browser test now answers a canonical native request, and the result is read on the pipe of the synthetic peer.",
+      "replacements": [
+        "tests/execution_r4/test_runtime_input_dashboard.py::test_dashboard_rejects_question_without_fabricating_answer"
+      ],
+      "source_sha256": "915abd925dc892b7d79045cb9b8b25a57eb1cd59c7f4c98c926778f1e3565088"
+    },
+    {
+      "test": "tests/test_runtime_input_dashboard.py::test_dashboard_native_permission_remains_explicit_and_separate_from_input",
+      "reason": "Legacy runtime_native_approvals records have no producer. The browser test now answers a canonical native request, and the result is read on the pipe of the synthetic peer.",
+      "replacements": [
+        "tests/execution_r4/test_runtime_input_dashboard.py::test_dashboard_native_permission_remains_explicit_and_separate_from_input"
+      ],
+      "source_sha256": "91fca93e894161c05612de132f3e0cb174178245e5bd461b9221fcbd047ceeca"
+    },
+    {
+      "test": "tests/test_runtime_input_dashboard.py::test_dashboard_expired_request_shows_delivery_state_without_answer_control",
+      "reason": "Legacy runtime_native_approvals records have no producer. The browser test now answers a canonical native request, and the result is read on the pipe of the synthetic peer.",
+      "replacements": [
+        "tests/execution_r4/test_runtime_input_dashboard.py::test_dashboard_expired_request_shows_its_state_without_answer_control"
+      ],
+      "source_sha256": "99f27f27910dbd6b009f3f6d25027a5b16b9e832f6e8fc06c39f69acde715268"
     }
   ]
 }

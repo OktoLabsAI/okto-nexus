@@ -23,7 +23,7 @@ def _agent(data):
     if not data or not data.get('agent'):
         return None
     value = dict(data['agent'])
-    for key in ('permissions', 'tags', 'comm_scope'):
+    for key in ('permissions', 'tags', 'comm_scope', 'policy_audiences'):
         value[key] = _json(value[key])
     return SimpleNamespace(**value)
 

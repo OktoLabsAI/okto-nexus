@@ -284,7 +284,7 @@ class PermissionSet:
         return OktoNexusError(
             ErrorCode.PERMISSION_DENIED,
             f"Agent does not have the '{path}' permission. "
-            "An operator can grant it on the dashboard (Agents -> Permissions).",
+            "An operator can grant it on the dashboard (Advanced -> Rules -> Permissions).",
             {"required_permission": path},
         )
 
@@ -292,3 +292,20 @@ class PermissionSet:
         """Raise ``PERMISSION_DENIED`` unless ``group.flag`` is allowed."""
         if not self.allows(group, flag):
             raise self.denial(group, flag)
+
+
+def gained_permissions(before: Any, after: Any) -> list[str]:
+    """What ``after`` allows and ``before`` did not, as ``group.name``. ``None`` has no restriction."""
+    def value(flags: Any, group: str, name: str, default: Any) -> Any:
+        stored = flags.get(group) if isinstance(flags, dict) else None
+        return stored.get(name, default) if isinstance(stored, dict) else default
+
+    gained = []
+    for group, names in PERMISSION_REGISTRY.items():
+        for name, default in names.items():
+            old, new = (value(flags, group, name, default) for flags in (before, after))
+            # A limit of 0 is unlimited.
+            more = bool(old) and (not new or new > old) if group == "limits" else bool(new) and not old
+            if more:
+                gained.append(f"{group}.{name}")
+    return gained

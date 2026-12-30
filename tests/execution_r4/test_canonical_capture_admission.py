@@ -150,18 +150,45 @@ def test_core_quota_compacts_acked_events_and_preserves_server_history(connected
     journal = setup[2].portal.call(journal_of)
     prefix = events(setup)
     # The first committed Server page is acknowledged by the normal publisher.
-    # Keep only six productive rows; the next real turn must reclaim old ACKs.
-    journal.limits = JournalLimits(total_event_rows=8, reserved_event_rows=2)
+    # Keep only eight productive rows; the next real turn must reclaim old ACKs.
+    journal.limits = JournalLimits(total_event_rows=10, reserved_event_rows=2)
     second = admit(setup, binding, 'quota-second-turn', 'turn.submit', session_id=sid, text='Second response after compaction')
     wait_receipt(setup, second, stages=('SUCCEEDED',))
     eventually(lambda: any(e.get('operation_id') == second['operation_id'] and e['payload'].get('delivery_phase') == 'terminal' for e in events(setup)))
     history = events(setup)
     assert history[:len(prefix)] == prefix
-    assert len(history) > 8
+    assert len(history) > 10
     assert journal._run_sync(lambda db: db.execute('SELECT count(*) FROM events').fetchone()[0]) <= 8
     assert [e['sequence'] for e in history] == list(range(1, len(history) + 1))
     assert len(peers) == 1 and not owner.agents.blocked
     wait_receipt(setup, admit(setup, binding, 'quota-close', 'runtime.close', session_id=sid), stages=('SUCCEEDED',))
+
+
+def test_a_long_session_accepts_its_next_turn(connected_local, monkeypatch):
+    """Core refuses work at 80 % of its event limit, so Nexus removes what it already has."""
+    from nexus_connector_core.journal import JournalLimits
+    from okto_nexus.bootstrap import embedded_events
+    monkeypatch.setattr(embedded_events, 'KEPT_EVENTS', 5)
+    setup, binding, _ = connected_local
+    install_native(connected_local, _FAKE_SERVER_SOURCE)
+    sid = opened(setup, binding, 'long-open')
+    owner = setup[1].state.embedded_dispatch_owner
+    async def journal_of():
+        return (await owner.sessions[sid]['executor']._runtime())._journal
+    journal = setup[2].portal.call(journal_of)
+    # Every turn leaves six events or more. Without the removal, the second one is refused.
+    journal.limits = JournalLimits(total_event_rows=14, reserved_event_rows=2)
+    def stored():
+        return journal._run_sync(lambda db: db.execute('SELECT count(*) FROM events').fetchone()[0])
+    for number in range(4):
+        turn = admit(setup, binding, f'long-turn-{number}', 'turn.submit', session_id=sid, text=f'Turn {number}')
+        wait_receipt(setup, turn, stages=('SUCCEEDED',))
+        eventually(lambda: any(e.get('operation_id') == turn['operation_id'] and e['payload'].get('delivery_phase') == 'terminal' for e in events(setup)))
+        eventually(lambda: stored() < 5)
+    # Nexus keeps the complete history.
+    history = events(setup)
+    assert [event['sequence'] for event in history] == list(range(1, len(history) + 1)) and len(history) > 14
+    wait_receipt(setup, admit(setup, binding, 'long-close', 'runtime.close', session_id=sid), stages=('SUCCEEDED',))
 
 
 def test_prewrite_quota_refusal_keeps_healthy_harness_available(connected_local):

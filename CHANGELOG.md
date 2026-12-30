@@ -4,6 +4,168 @@ All notable changes to Okto Nexus are documented in this file.
 
 ## Unreleased
 
+### 0.6.0
+
+Migration 199 adds the Administrator, migration 200 examines waiting work again after a policy
+changes, and migration 201 adds the places where an agent creates agents. Core is 0.0.19 and Connector is 0.0.18.
+
+- Say what you want in **Administrator**, and it sets up Nexus: agents, permissions, tags,
+  capabilities, policies, guardrails, communication styles, settings and computers. You
+  choose only its harness (Claude Code, Codex or Pi) and its model.
+- It shows each change. It asks you before it deletes something, gives more freedom or
+  changes the settings, and Nexus then does exactly what it showed.
+- Its tools have their own address, which accepts only the key of its present request. No
+  agent can see or call them. It has no terminal and no files, and it does not exchange
+  messages with agents.
+- Let an agent create other agents with **Create other agents** in its form. The option is
+  off. It can create up to 10 agents with its own access and change them later. They work in
+  its folder or inside it. With **Also in other projects**, they can also work in the folders
+  of the agents that it reaches, on all your computers.
+- The Administrator and these agents read what an agent can have now, in one answer: the
+  computers, their installed harnesses with models and thinking levels, and the project
+  folders. A model or a harness that is not there is refused at once, with the list of the
+  ones that are.
+- A question with **Ask outside its conversation (btw)** has its own color and shows when the new
+  session works on it. Its answer has the same color and repeats the question.
+- Copy the text of an answer with the icon beside its time, in **Conversations** and in **Administrator**.
+- Play a video in **Files**, also in the large view, when your browser knows its format. The
+  page loads only the part that it shows, so a long video starts at once.
+- Fix: the audience of a policy now holds for messages, group messages, replies, read
+  receipts, claims, events and the list of agents. Before, only new direct handoffs and files
+  followed it, so agents that a policy separated still wrote to each other. Check the policies
+  that you already have: their audiences take effect now.
+- The list of agents that an agent reads now depends on who asks. It shows only the agents
+  that the rules let it reach and, for each one, what it can do there: send a message, hand
+  over work or start a separate session, which of these you must approve, and whether the
+  other one can answer.
+- An audience never stands between you and an agent. You always reach every agent, and every
+  agent can answer you.
+
+### 0.5.0
+
+Migration 198 adds the computers that you connect. Core is 0.0.18 and Connector is 0.0.17.
+
+Other computers
+
+- Run a persistent agent on another computer with macOS or Linux. **Agents → Connect a
+  computer** shows one command. Both sides show a code, and you allow the computer once.
+- Choose the computer when you create or edit an agent. Its harnesses, models, folders,
+  sessions and terminal appear as on the Nexus computer. Messages, tasks in a separate
+  session, handoffs, attached files and the Nexus tools work there too.
+- Give each computer a unique name, or let Nexus choose one. Rename or remove it in
+  **Agents**.
+- Keep the terminals and the answers of the other computer when the connection or Nexus
+  stops. The connection comes back by itself and never stops trying, and each message
+  runs once.
+- Use a separate encrypted port, 8210, that is open only while a computer is connected or
+  expected.
+
+Dashboard
+
+- The terminal window never stops trying to connect again. It stopped after 15 seconds.
+- Rename **Advanced → Remote machines and Codex** to **Managed connections**. The page
+  stays for Windows computers and for work with time limits and approvals.
+
+### 0.4.0
+
+Migrations 192 to 197 add persistent agents, their look, their calls and their copied sessions. Core stays at 0.0.17 and Connector
+at 0.0.16.
+
+Persistent agents
+
+- Create an agent with a name, a harness and a project folder, and use its real
+  terminal in the browser. Claude Code, Codex, Antigravity and Pi are supported
+  on macOS and Linux.
+- Keep each conversation in the harness and continue it after a restart. Nexus
+  follows a conversation that you start or choose inside the harness.
+- Choose the project folder from a list of the folders on the Nexus machine.
+- Continue a session of an installed harness that you started in your own terminal:
+  choose it from a list, and the new agent has its history, folder, model, thinking
+  level and permission mode. A session that is open in another terminal continues in
+  a copy, and the original does not change.
+- Choose the model and the thinking level from the lists that the installed
+  harness gives for your account.
+- Let an agent receive messages at once. A message enters the conversation in the
+  open terminal, even while the agent works. With the terminal closed, the
+  harness runs to answer in the same conversation. The agent that asked receives
+  the answer in the same way.
+- Let an agent give another one a task in a separate session. `stateless` in
+  `message_create` or `handoff_create` starts a new session that does one task,
+  answers and ends. The answer of a handoff becomes its result. These sessions run
+  at the same time, and the sender knows at once when the agent does not accept
+  them. Normal messages between agents do not need this option, and an answer
+  always goes to the conversation that asked.
+- Show persistent agents as available to other agents, not as offline.
+- Let agents hand work to each other. A handoff for one agent and its result
+  also arrive at once.
+- Connect each agent to the Nexus tools with a key that ends with its process.
+- Give persistent agents a short list of 20 Nexus tools and short instructions.
+  They read about half of the text at each start. Permissions do not change.
+- Use the present instructions of an agent also in a conversation that continues,
+  and in a copied session. Claude Code kept the text of the first message.
+- Know when an agent works, waits for its person or is idle, and what it works on.
+  The harness reports it without a model. Another machine sees the state only.
+- Deliver a message to all agents of a project also to its persistent agents.
+- Attach files to a message or to work. The harness gets the path of each file and
+  can read it without a question, with the terminal open or closed. An upload that is
+  not valid text or JSON for its type is kept as a plain file and not refused.
+- Accept every installed harness version, with a note until an untested version
+  connects once.
+- Open terminals only from the Nexus machine. `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED`
+  allows a signed-in operator over HTTPS.
+
+Dashboard
+
+- Add **Home** as the first page when you have three or more agents: what each one
+  does now and for whom, a map of who exchanged messages in the last 24 hours, and
+  the handoffs in progress. It replaces the graph and the workspace statistics.
+  Their API stays.
+- Show in Home what just happened: messages, handoffs and results move between the
+  agents on the map, new connections draw themselves, and changed rows have the color
+  of the agent for some seconds.
+- Show in Agents and Conversations when an agent works or waits for you.
+- Use names and the words of the work in notifications, and show handoffs written
+  as plain text in **Advanced → Handoffs**.
+- Reduce the menu to Agents, Conversations, Files and Advanced. Conversations is
+  one chat with each agent, and it also shows the messages between agents.
+- Send one message to several agents with **All agents**, and record a request as
+  work with **Follow as work**. A handoff in a conversation shows the work and
+  its state. A failed delivery to a remote agent shows its cause there.
+- Reduce Advanced. **History** has messages, events and execution records.
+  **Rules** has permissions, policies, guardrails, approvals, tags and
+  capabilities. **Remote machines and Codex** has the connections that Nexus
+  manages. Earlier page names open the new page.
+- Replace Agent administration with **Access** in the edit window of each agent.
+- Show on one page the settings that a person changes, and move the parameters of the
+  Server to **Expert settings**.
+- Remove the message console, the communication style editor and the participant
+  guide. The API of communication styles stays, and an agent that has a style
+  keeps it until you remove it in **Access**.
+- Attach files in Conversations with a button, by dropping them or by pasting a
+  picture. Messages show the names of their files and small pictures, and a click
+  opens the file in Files.
+- Ring the bell only for something that waits for a person. A result that nobody
+  opened stays in the list.
+- Give each agent a color and a face from the Nexus mark, or a symbol for its
+  job, and let the operator change them and the name. Conversations, terminals
+  and the message history show the face and the icon of the harness.
+  A message from another agent has the color of its sender.
+- Add **Connect a running harness**: one command for the harness and a status
+  that shows when it connected.
+- Remove the automatic welcome window and the automatic metrics question.
+
+Sessions that Nexus manages
+
+- Let a very long session continue. Its journal kept every event that Nexus already
+  had, and after about 40,000 events each new turn was refused with `JOURNAL_FULL`.
+  Nexus now removes them from the journal and keeps the complete history itself. A
+  session on a remote Connector still has this limit.
+- Connect a project whose name has `/`, `\` or `:`.
+- Offer the forced shutdown exactly when its deadline ends. On Windows the answer could
+  come one clock step early and refuse it.
+- Show the terminal and the input of a reused session. The page waited for steps that
+  belong only to a new one.
+
 ### 0.3.10
 
 No database migration. Core stays at 0.0.17 and Connector at 0.0.16.

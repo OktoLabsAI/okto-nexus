@@ -8,7 +8,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import {
   ChartColumn,
   ChevronDown,
-  Compass,
   HelpCircle,
   Info,
   Lock,
@@ -24,24 +23,13 @@ import { AboutModal } from "./components/AboutModal";
 import { HelpModal } from "./components/HelpModal";
 import { LiveChip } from "./components/LiveChip";
 import { MetricsSettingsPanel } from "./components/MetricsSettingsPanel";
-import {
-  dismissMetricsPrompt,
-  isMetricsPromptDismissed,
-} from "./components/metricsConsentStorage";
-import { OnboardingModal } from "./components/onboarding/OnboardingModal";
 import {ProjectConnectFlow} from './components/onboarding/ProjectConnectFlow';
 import {AgentActionModal} from './components/AgentActionModal';
 import {HomeInspection} from './components/home/HomeInspection';
 import {clearExactRuntimeRequests} from './components/home/exactRuntimeOperations';
 import type {HomeTarget} from './homeTypes';
-import { shouldOfferIntroduction } from './components/onboarding/onboardingStorage';
-import {
-  isCompleted as onboardingDone,
-  reset as resetOnboarding,
-} from "./components/onboarding/onboardingStorage";
 import {
   api,
-  type GraphSnapshot,
   type NexusInfo,
   type NexusEvent,
 } from "./api";
@@ -56,23 +44,26 @@ import {
   writeSeenMarker,
 } from "./operatorUnread";
 import { useTheme } from "./hooks/useTheme";
-import { GraphView } from "./views/GraphView";
-import { HomeView } from "./views/HomeView";
+import {HomeView} from './views/HomeView';
+import {isTeam} from './teamPresentation';
+import {agentIdentity} from './agentIdentity';
 import {clearHomeContinuationRequests} from "./components/home/continuation";
 import {OperationalHome} from "./components/home/OperationalHome";
 import type {HomeAttentionReturn} from "./homeEntryInspection";
-import { AgentsView } from "./views/AgentsView";
+import {ConsolesView} from './views/ConsolesView';
+import {PermissionsView} from './views/PermissionsView';
+import {RemoteConnectionsView} from './views/RemoteConnectionsView';
+import {TabbedPage} from './components/TabbedPage';
 import { MessagesView } from "./views/MessagesView";
 import { HandoffsView } from "./views/HandoffsView";
-import { MetaHarnessView } from "./views/MetaHarnessView";
+import { ChatView } from './views/ChatView';
+import {AdministratorView} from './views/AdministratorView';
 import { EventsView } from "./views/EventsView";
 import { MemoryView } from "./views/MemoryView";
 import { ArtifactsView } from "./views/ArtifactsView";
-import { WorkspacesView } from "./views/WorkspacesView";
 import { RegistryView } from "./views/RegistryView";
 import { PoliciesView } from "./views/PoliciesView";
 import { GuardrailsView } from "./views/GuardrailsView";
-import { CommunicationView } from "./views/CommunicationView";
 import { ApprovalsView } from "./views/ApprovalsView";
 import { RuntimesView } from "./views/RuntimesView";
 import { ExecutionLogView } from "./views/ExecutionLogView";
@@ -90,7 +81,7 @@ import {getNavigationBreadcrumb, getNavigationEntry, type ViewId} from './naviga
 import {AdvancedView} from './views/AdvancedView';
 import {useScopedAttentionSummary} from './hooks/useScopedAttentionSummary';
 import {NavigationSidebar} from './components/NavigationSidebar';
-import {GlobalAttentionButton} from './components/GlobalAttentionButton';
+import {GlobalAttentionButton, attentionCount} from './components/GlobalAttentionButton';
 import {OperatorSignIn} from './components/OperatorSignIn';
 import {clearConversationDrafts} from './components/SessionConversation';
 
@@ -181,7 +172,11 @@ function Dashboard({
   homeAttentionReturn: {current: HomeAttentionReturn | null};
 }) {
   const { theme, toggle } = useTheme();
-  const [view, setViewState] = useState<View>("Home");
+  // The last answer decides the first page at once. The start page is for several agents.
+  const [team, setTeam] = useState(() => localStorage.getItem('okto-nexus-team') === 'yes');
+  const [view, setViewState] = useState<View>(team ? 'Home' : 'Consoles');
+  const started = useRef(false);
+  const names = useRef(new Map<string, string>());
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 767px)').matches);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const navigationToggleRef=useRef<HTMLButtonElement>(null);
@@ -208,23 +203,30 @@ function Dashboard({
   const mayLeaveSettings = () => mayLeavePanel() && (!settingsPending.current || window.confirm('Discard unsaved settings and leave this page?'));
   const viewRef = useRef<View>(view);
   viewRef.current = view;
-  // Operator notifications (#78). visitBaseline is the "seen" marker from
-  // before the operator opened Messages or Meta-harness. Meta-harness uses it
-  // for the "new since your last visit" divider.
-  const [visitBaseline, setVisitBaseline] = useState<string | null>(null);
-  const setView = useCallback((next: View) => {
+  // The open tab of each page that has several. A page remembers its tab.
+  const [tabs, setTabs] = useState<Partial<Record<View, string>>>({});
+  const setView = useCallback((next: View, tab?: string) => {
     if (!mayLeavePanel()) return;
     if (!settingsPending.current || window.confirm('Discard unsaved settings and leave this page?')) {
       settingsPending.current = false;
-      if (OPERATOR_VIEWS.includes(next) && !OPERATOR_VIEWS.includes(viewRef.current)) {
-        setVisitBaseline(readSeenMarker());
-      }
+      started.current = true;
       setViewState(next);
+      if (tab) setTabs(current => ({...current, [next]: tab}));
       setMobileMenuOpen(false);
     }
   }, []);
+  // The everyday pages show only what a person can act on. The rest is in Advanced.
+  const simple = view === 'Home' || view === 'Consoles' || view === 'Chat' || view === 'Artifacts' || view === 'Attention' || view === 'Administrator';
+  const [chatAgent, setChatAgent] = useState<string | null>(null);
+  const [openFile, setOpenFile] = useState<string | null>(null);
+  const [terminalAgent, setTerminalAgent] = useState<string | null>(null);
+  const openChat = useCallback((agentId: string) => {setChatAgent(agentId); setView('Chat');}, [setView]);
   const [info, setInfo] = useState<NexusInfo | null>(null);
   const homeEnabled = info?.features?.feature_home !== false;
+  const pageTabs = (getNavigationEntry(view).tabs ?? []).filter(name => homeEnabled || view !== 'Remote' || name !== 'Work');
+  const tab = pageTabs.find(name => name === tabs[view]) ?? pageTabs[0];
+  // The project does not change what these pages show, or the page has its own selector.
+  const everyProject = ['Advanced', 'Settings', 'Remote'].includes(view) || ['Permissions', 'Tags and capabilities'].includes(tab);
   const [sidebarOpen, setSidebarOpen] = useState(
     () => localStorage.getItem("okto-nexus-sidebar") !== "closed",
   );
@@ -239,8 +241,7 @@ function Dashboard({
   const [workspaceNotice, setWorkspaceNotice] = useState<string | null>(null);
   // The workspace SCOPE is the user's choice and survives reloads: the
   // serve's default only applies when nothing was ever picked (otherwise a
-  // default pointing at an empty workspace silently hides the whole graph
-  // right after the first render - the "edges vanish on refresh" effect).
+  // default pointing at an empty workspace silently hides everything).
   const [workspace, setWorkspace] = useState<string>(
     () => localStorage.getItem("okto-nexus-workspace") ?? "all",
   );
@@ -290,14 +291,13 @@ function Dashboard({
     setWorkspace(id);
     return true;
   };
-  const [graph, setGraph] = useState<GraphSnapshot | null>(null);
   const [eventLog, setEventLog] = useState<NexusEvent[]>([]);
   // Trajectory filter for the Events screen (R-I1). Lifted here so a
   // TraceChip click on ANY screen can switch views with the filter applied.
   const [eventTrace, setEventTrace] = useState("");
   const openTrace = useCallback((traceId: string) => {
     setEventTrace(traceId);
-    setView("Events");
+    setView("History", "Events");
   }, []);
   const [refreshTick, setRefreshTick] = useState(0);
   useEffect(() => {
@@ -317,13 +317,12 @@ function Dashboard({
   const [operatorUnread, setOperatorUnread] = useState(0);
   const [operatorTick, setOperatorTick] = useState(0);
   const [toasts, setToasts] = useState<
-    { id: string; title: string; text: string }[]
+    { id: string; from: string; title: string; text: string }[]
   >([]);
   const reportedRef = useRef<Set<string> | null>(null);
   const [showMenu, setShowMenu] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [connectFlowOpen,setConnectFlowOpen]=useState(false);
   const [connectFlowEntryMode,setConnectFlowEntryMode]=useState<'choose'|'add'>('choose');
   const [connectionTarget,setConnectionTarget]=useState<HomeTarget|null>(null);
@@ -337,7 +336,7 @@ function Dashboard({
       setWorkspaceNotice('Keep or close the current draft before changing projects.');return;
     }
     if(next.openContext){if(next.target)setConnectionTarget(next.target);}
-    else setView('Home');
+    else setView('Remote', 'Work');
   };
   useEffect(()=>{
     // The owning modal must unmount before the existing navigation guard can
@@ -350,10 +349,7 @@ function Dashboard({
     window.addEventListener('nexus-auth-expired',clear);window.addEventListener('nexus-operator-logout',clear);
     return()=>{window.removeEventListener('nexus-auth-expired',clear);window.removeEventListener('nexus-operator-logout',clear);};
   },[]);
-  const [introductionChecked, setIntroductionChecked] = useState(false);
-  const [metricsPanel, setMetricsPanel] = useState<"menu" | "prompt" | null>(
-    null,
-  );
+  const [metricsPanel, setMetricsPanel] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const memoryEnabled = Boolean(info?.features?.feature_memory);
 
@@ -373,47 +369,13 @@ function Dashboard({
     return () => document.removeEventListener("mousedown", onClick);
   }, []);
 
-  // A browser-local flag alone cannot identify a new Nexus installation.
-  useEffect(() => {
-    let active = true;
-    if (onboardingDone()) {setIntroductionChecked(true);return;}
-    api.agents().then(result => {
-      if (active && shouldOfferIntroduction(onboardingDone(), result.items)) setOnboardingOpen(true);
-    }).catch(() => undefined).finally(() => {if (active) setIntroductionChecked(true);});
-    return () => {active = false;};
-  }, []);
-
-  useEffect(() => {
-    if (!introductionChecked || onboardingOpen || metricsPanel) return;
-    if (isMetricsPromptDismissed()) return;
-    let active = true;
-    api
-      .metricsSummary()
-      .then((summary) => {
-        if (!active) return;
-        if (summary.mode === "disabled") {
-          setMetricsPanel("prompt");
-        } else {
-          dismissMetricsPrompt();
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [introductionChecked, onboardingOpen, metricsPanel]);
-
-  const closeMetricsPanel = () => {
-    if (metricsPanel === "prompt") dismissMetricsPrompt();
-    setMetricsPanel(null);
-  };
 
   useEffect(() => {
     loadInfo().catch(() => undefined);
   }, [loadInfo, refreshTick]);
 
   useEffect(() => {
-    if (!memoryEnabled && view === "Memory") setView("Graph");
+    if (!memoryEnabled && view === "Memory") setView("Advanced");
   }, [memoryEnabled, view]);
 
   const toggleSidebar = () => {
@@ -424,37 +386,20 @@ function Dashboard({
     });
   };
 
-  // Dedupe: a Live tick that fetches an UNCHANGED snapshot must not touch
-  // state at all - otherwise every SSE event rebuilds the whole Sigma scene
-  // (layout + camera) for nothing.
-  const lastSnapshotRef = useRef<string>("");
-  const workspaceRef = useRef(workspace);
-  workspaceRef.current = workspace;
-  const loadGraph = useCallback(async () => {
-    try {
-      const snapshot = await api.graph(workspace);
-      // A late answer for a scope that is no longer selected must not
-      // replace the graph of the new scope.
-      if (workspaceRef.current !== workspace) return;
-      const fingerprint = JSON.stringify({
-        n: snapshot.nodes,
-        e: snapshot.edges,
-        w: snapshot.workspace_id,
-      });
-      if (fingerprint === lastSnapshotRef.current) return;
-      lastSnapshotRef.current = fingerprint;
-      setGraph(snapshot);
-    } catch {
-      /* surfaced by the views */
-    }
-  }, [workspace]);
+  useEffect(() => {
+    let active = true;
+    api.agents().then(({items}) => {
+      if (!active) return;
+      const next = isTeam(items);
+      names.current = new Map(items.map(item => [item.agent_id, agentIdentity(item).name]));
+      localStorage.setItem('okto-nexus-team', next ? 'yes' : 'no');
+      setTeam(next);
+      if (!started.current) {started.current = true; setViewState(next ? 'Home' : 'Consoles');}
+    }).catch(() => undefined);
+    return () => {active = false;};
+  }, [view, refreshTick]);
 
-  // Incremental updates (FR6): an SSE event triggers a TARGETED refetch of
-  // the graph snapshot and feeds the live tail - never a full page reload.
-  // DEBOUNCED: connecting replays a backlog and busy swarms emit bursts;
-  // one trailing fetch 400ms after the last event of a burst replaces the
-  // fetch-per-event storm that froze the page on load.
-  const refetchTimerRef = useRef<number | undefined>(undefined);
+  // An event feeds the live list and tells the open page to read again.
   const sseStatus = useSSE(
     useCallback(
       (event: NexusEvent) => {
@@ -465,29 +410,17 @@ function Dashboard({
         // the dedicated tick (badge + Approvals screen refetch on it).
         if (event.type.startsWith("approval.")) setApprovalTick((t) => t + 1);
         if (event.type === "message.created") setOperatorTick((t) => t + 1);
-        window.clearTimeout(refetchTimerRef.current);
-        refetchTimerRef.current = window.setTimeout(loadGraph, 400);
       },
-      [loadGraph],
+      [],
     ),
   );
-
-  useEffect(() => {
-    loadGraph();
-  }, [loadGraph, refreshTick]);
-
-  useEffect(() => {
-    if (view !== "Graph") return;
-    const timer = window.setInterval(loadGraph, 5000);
-    return () => window.clearInterval(timer);
-  }, [loadGraph, view]);
 
   const loadApprovalCount = useCallback(() => {attention.refresh();globalAttention.refresh();},
     [attention.refresh, globalAttention.refresh]);
 
   // Unread messages for the operator. The first answer only seeds the list of
   // reported messages, so opening the dashboard does not toast old messages.
-  // While Messages or Meta-harness is open, the messages count as seen.
+  // While Conversations is open, the messages count as seen.
   const loadOperatorUnread = useCallback(async () => {
     try {
       const data = await api.operatorUnread(readSeenMarker());
@@ -504,14 +437,16 @@ function Dashboard({
       fresh.forEach((item) => reported.add(item.message_id));
       const shown = fresh.slice(-3);
       shown.forEach((item) =>
-        notifyInBackground(item, () => setView("Meta-harness")),
+        notifyInBackground(item, () => openChat(item.from_agent_id), names.current.get(item.from_agent_id)),
       );
+      if (viewRef.current === 'Chat') return; // The conversation is on the page.
       setToasts((current) =>
         [
           ...current,
           ...shown.map((item) => ({
             id: item.message_id,
-            title: toastTitle(item),
+            from: item.from_agent_id,
+            title: toastTitle(item, names.current.get(item.from_agent_id)),
             text: toastText(item),
           })),
         ].slice(-3),
@@ -555,11 +490,9 @@ function Dashboard({
     };
     reload();
     window.addEventListener("nexus-workspaces-changed", reload);
-    const timer = view === "Meta-harness" ? window.setInterval(reload, 10000) : undefined;
     return () => {
       active = false;
       window.removeEventListener("nexus-workspaces-changed", reload);
-      if (timer !== undefined) window.clearInterval(timer);
     };
   }, [refreshTick, view]);
 
@@ -602,8 +535,7 @@ function Dashboard({
   // Default scope = the serve's --project-root workspace (AC1) - applied
   // ONLY when the user never picked a scope on this browser AND the default
   // actually has activity (sessions). A serve started from an unrelated cwd
-  // produces an EMPTY default workspace; auto-scoping to it blanks the graph
-  // right after the first paint - the "edges vanish on refresh" effect.
+  // produces an EMPTY default workspace, and every page would look empty.
   useEffect(() => {
     if (localStorage.getItem("okto-nexus-workspace")) return;
     Promise.all([loadInfo(), api.sessions()])
@@ -641,14 +573,14 @@ function Dashboard({
         </button>
         <BrandMark />
         <nav aria-label="Breadcrumb" className="text-sm text-surface-500 dark:text-surface-400 flex flex-wrap items-center gap-1 min-w-0">
-          {getNavigationBreadcrumb(view).map((crumb, index, crumbs) => <span key={`${crumb.id}-${index}`} className="min-w-0">
+          {!simple && getNavigationBreadcrumb(view).map((crumb, index, crumbs) => <span key={`${crumb.id}-${index}`} className="min-w-0">
             <span aria-hidden="true"> / </span>
             {index === crumbs.length - 1 ? <span aria-current="page">{crumb.label}</span>
               : <button type="button" className="underline focus-visible:ring-2" onClick={() => setView(crumb.id)}>{crumb.label}</button>}
           </span>)}
         </nav>
-        <div className="ml-auto w-full sm:w-auto min-w-0 flex items-center gap-2 text-xs">
-          {view!=='Home'&&<label className="flex min-w-0 flex-1 sm:flex-none items-center gap-2">
+        <div className={`ml-auto ${simple && view !== 'Artifacts' ? '' : 'w-full'} sm:w-auto min-w-0 flex items-center gap-2 text-xs`}>
+          {(simple?view==='Artifacts'&&workspaces.length>1:!everyProject)&&<label className="flex min-w-0 flex-1 sm:flex-none items-center gap-2">
           <span className="font-medium">Project</span>
           <select
             value={workspace}
@@ -675,9 +607,9 @@ function Dashboard({
             ))}
           </select>
           </label>}
-          <GlobalAttentionButton state={globalAttention.state} onOpen={() => {globalAttention.refresh();setView('Attention');}}/>
-          <LiveChip status={sseStatus} />
-          {!(view==='Home'&&homeEnabled)&&<button
+          <GlobalAttentionButton state={globalAttention.state} onOpen={() => {globalAttention.refresh();setView('Attention');}} quiet={simple}/>
+          {(!simple || sseStatus !== 'live') && <LiveChip status={sseStatus} />}
+          {!simple&&!(view==='Remote'&&tab==='Work')&&<button
             className="btn btn-secondary !px-2"
             onClick={() => setRefreshTick((t) => t + 1)}
             title={`Refresh ${getNavigationEntry(view).label}`}
@@ -730,7 +662,7 @@ function Dashboard({
                 <button
                   onClick={() => {
                     setShowMenu(false);
-                    setMetricsPanel("menu");
+                    setMetricsPanel(true);
                   }}
                   className="w-full text-left px-4 py-2 text-sm text-surface-700 dark:text-surface-300 hover:bg-surface-50 dark:hover:bg-surface-700 flex items-center gap-2"
                   data-testid="menu-metrics"
@@ -750,18 +682,6 @@ function Dashboard({
                   {theme === "dark" ? "Light Mode" : "Dark Mode"}
                 </button>
                 <hr className="my-1 border-surface-200 dark:border-surface-700" />
-                <button
-                  onClick={() => {
-                    setShowMenu(false);
-                    resetOnboarding();
-                    setOnboardingOpen(true);
-                  }}
-                  className="w-full text-left px-4 py-2 text-sm text-surface-700 dark:text-surface-300 hover:bg-surface-50 dark:hover:bg-surface-700 flex items-center gap-2"
-                  data-testid="menu-getting-started"
-                >
-                  <Compass size={14} />
-                  Getting started
-                </button>
                 <button
                   onClick={() => {
                     setShowMenu(false);
@@ -792,9 +712,6 @@ function Dashboard({
 
       {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
       {aboutOpen && <AboutModal onClose={() => setAboutOpen(false)} />}
-      {onboardingOpen && (
-        <OnboardingModal onClose={() => setOnboardingOpen(false)} onOpenAgents={() => {setOnboardingOpen(false);openConnectFlow();}} />
-      )}
       {connectFlowOpen&&<AgentActionModal title={connectFlowEntryMode==='add'?'Add harness':'Connect a project agent'} presentation="drawer" wide testId="project-connect-detail" onClose={()=>setConnectFlowOpen(false)}>
         <ProjectConnectFlow entryMode={connectFlowEntryMode} identityKey={identityKey} workspace={workspaces.find(item=>item.workspace_id===workspace)??null} serverOrigin={window.location.origin}
           onClose={()=>setConnectFlowOpen(false)} onResume={item=>{setConnectFlowOpen(false);setPendingConnectionReturn({identityKey,workspaceId:item.workspace_id,openContext:true,
@@ -807,15 +724,10 @@ function Dashboard({
         <HomeInspection target={connectionTarget} serverId={connectionTarget.server_id} workspace={connectionTarget.workspace_id} onClose={()=>setConnectionTarget(null)}
           onChanged={()=>{setRefreshTick(value=>value+1);attention.refresh();}}/>
       </AgentActionModal>}
-      {metricsPanel && !onboardingOpen && (
-        <MetricsSettingsPanel
-          initialPrompt={metricsPanel === "prompt"}
-          onClose={closeMetricsPanel}
-          onSaved={async () => {
-            dismissMetricsPrompt();
-            await loadInfo();
-          }}
-        />
+      {/* Nothing covers the page at the start. The guide and the metrics choice
+          stay in the application menu. Metrics stay off until someone enables them. */}
+      {metricsPanel && (
+        <MetricsSettingsPanel onClose={() => setMetricsPanel(false)} onSaved={loadInfo} />
       )}
 
       {workspaceNotice && (
@@ -852,28 +764,23 @@ function Dashboard({
         data-testid="nav-sidebar"
       >
         <div className="w-56 flex flex-col h-full">
-          <NavigationSidebar view={view} onNavigate={setView} unread={operatorUnread}/>
+          <NavigationSidebar view={view} onNavigate={setView} unread={operatorUnread} team={team}/>
         </div>
       </aside>
 
       <main className="flex-1 min-w-0 overflow-hidden">
-          {view === 'Home' && <div className="h-full flex flex-col min-h-0">
-            <div className="min-h-0 flex-1">
-              {homeEnabled
-                ? <OperationalHome key={workspace} workspace={workspace} workspaces={workspaces} identityKey={identityKey} attentionReturn={homeAttentionReturn}
-                    presentationVersion={info?.home_presentation_versions?.includes(2)?2:1}
-                    refreshTick={refreshTick} latestEvent={latestHomeEvent} streamStatus={sseStatus} onNavigate={setView}
-                    onAttentionChanged={attention.refresh} onSetupAgent={openAddHarness} onWorkspaceChange={pickWorkspace} registerLeaveGuard={registerHomeLeaveGuard}/>
-                : <HomeView key={workspace} workspace={workspace} refreshTick={refreshTick} attention={attention.state}
-                    onRefreshAttention={attention.refresh} onNavigate={setView} workspaces={workspaces} onWorkspaceChange={pickWorkspace} onSetupAgent={openConnectFlow}/>}
-            </div>
-          </div>}
+          {view === 'Home' && <HomeView liveTick={liveTick} waiting={attentionCount(globalAttention.state) ?? 0} onChat={openChat} onHandoffs={() => setView('Handoffs')}
+            onTerminal={agentId => {setTerminalAgent(agentId); setView('Consoles');}} onAttention={() => {globalAttention.refresh(); setView('Attention');}}/>}
+          {view === 'Consoles' && <ConsolesView projects={workspaces.flatMap(item => item.root_realpath && !item.path_redacted ? [item.root_realpath] : [])}
+            open={terminalAgent} onOpened={() => setTerminalAgent(null)} onMessage={openChat}/>}
+          {view === 'Chat' && <ChatView selected={chatAgent} onSelect={setChatAgent} liveTick={liveTick} onAgents={() => setView('Consoles')} onFiles={artifactId => {setOpenFile(artifactId); setView('Artifacts');}}
+            onOpenTerminal={agentId => {setTerminalAgent(agentId); setView('Consoles');}}/>}
+          {view === 'Administrator' && <AdministratorView/>}
           {view === 'Advanced' && <AdvancedView memoryEnabled={memoryEnabled} onNavigate={setView}/>}
           {view === 'Attention' && <div className="h-full flex flex-col min-h-0">
-            <p className="px-4 pt-3 text-xs text-surface-500">All projects and Server incidents. The project selector does not filter this queue.</p>
             {attention.state.status === 'disabled' && <div className="px-4 pt-3 flex flex-wrap gap-2">
-              <button className="btn btn-secondary" onClick={() => setView('Approvals')}>Review approvals</button>
-              <button className="btn btn-secondary" onClick={() => setView('Meta-harness')}>Open Conversations</button>
+              <button className="btn btn-secondary" onClick={() => setView('Rules', 'Approvals')}>Review approvals</button>
+              <button className="btn btn-secondary" onClick={() => setView('Chat')}>Open Conversations</button>
             </div>}
             <div className="min-h-0 flex-1"><AttentionView
             state={{...attention.state, notice: attention.state.notice ?? attentionNavigationNotice}}
@@ -881,50 +788,33 @@ function Dashboard({
             onRefresh={attention.refresh} onLoadMore={attention.loadMore}
             onSeen={attention.markSeen} onSnooze={attention.snooze} onOpen={openAttention}
           /></div></div>}
-          {view === "Graph" && (
-            <GraphView
-              graph={graph}
-              workspace={workspace}
-              onChanged={loadGraph}
-              theme={theme}
-              liveTick={liveTick}
-              sseStatus={sseStatus}
-            />
-          )}
-          {view === "Messages" && (
-            <MessagesView
-              workspace={workspace}
-              liveTick={liveTick}
-              sseStatus={sseStatus}
-              onOpenTrace={openTrace}
-            />
-          )}
           {view === "Handoffs" && (
             <HandoffsView
               workspace={workspace}
               refreshTick={refreshTick}
-              onChanged={loadGraph}
             />
           )}
-          {view === "Meta-harness" && (
-            <div className="h-full flex flex-col min-h-0"><div className="shrink-0 px-4 pt-3 flex justify-end"><button type="button" className="btn btn-secondary" onClick={openConnectFlow}>Connect or resume</button></div>
-            <div className="min-h-0 flex-1"><MetaHarnessView
-              workspace={workspace}
-              workspaces={workspaces}
-              liveTick={liveTick}
-              newSince={visitBaseline}
-            /></div></div>
-          )}
-          {view === "Events" && (
-            <EventsView
-              workspace={workspace}
-              log={eventLog}
-              liveTick={liveTick}
-              sseStatus={sseStatus}
-              trace={eventTrace}
-              onTraceChange={setEventTrace}
-            />
-          )}
+          {view === 'History' && <TabbedPage label="History" tabs={pageTabs} tab={tab} onTab={name => setView('History', name)}>
+            {tab === 'Messages' && <MessagesView workspace={workspace} liveTick={liveTick} sseStatus={sseStatus} onOpenTrace={openTrace}/>}
+            {tab === 'Events' && <EventsView workspace={workspace} log={eventLog} liveTick={liveTick} sseStatus={sseStatus}
+              trace={eventTrace} onTraceChange={setEventTrace}/>}
+            {tab === 'Execution records' && <ExecutionLogView workspace={workspace}/>}
+          </TabbedPage>}
+          {view === 'Rules' && <TabbedPage label="Rules" tabs={pageTabs} tab={tab} onTab={name => setView('Rules', name)}>
+            {tab === 'Permissions' && <PermissionsView/>}
+            {tab === 'Policies' && <PoliciesView workspace={workspace}/>}
+            {tab === 'Guardrails' && <GuardrailsView workspace={workspace}/>}
+            {tab === 'Approvals' && <ApprovalsView workspace={workspace} refreshTick={approvalTick + refreshTick} onChanged={loadApprovalCount}/>}
+            {tab === 'Tags and capabilities' && <RegistryView/>}
+          </TabbedPage>}
+          {view === 'Remote' && <TabbedPage label="Managed connections" tabs={pageTabs} tab={tab} onTab={name => setView('Remote', name)}>
+            {tab === 'Connections' && <RemoteConnectionsView workspace={workspace} onConnect={openConnectFlow}/>}
+            {tab === 'Work' && <OperationalHome key={workspace} workspace={workspace} workspaces={workspaces} identityKey={identityKey} attentionReturn={homeAttentionReturn}
+              presentationVersion={info?.home_presentation_versions?.includes(2)?2:1}
+              refreshTick={refreshTick} latestEvent={latestHomeEvent} streamStatus={sseStatus} onNavigate={setView}
+              onAttentionChanged={attention.refresh} onSetupAgent={openAddHarness} onWorkspaceChange={pickWorkspace} registerLeaveGuard={registerHomeLeaveGuard}/>}
+            {tab === 'Diagnostics' && <RuntimesView onApprovals={() => setView('Rules', 'Approvals')}/>}
+          </TabbedPage>}
           {view === "Memory" && memoryEnabled && (
             <MemoryView
               workspace={workspace}
@@ -933,26 +823,7 @@ function Dashboard({
             />
           )}
           {view === "Artifacts" && (
-            <ArtifactsView workspace={workspace} liveTick={liveTick} />
-          )}
-          {view === "Workspaces" && (
-            <WorkspacesView scope={workspace} refreshTick={refreshTick} />
-          )}
-          {view === "Agents" && (
-            <AgentsView onChanged={loadGraph} workspace={workspace} />
-          )}
-          {view === "Registry" && <RegistryView />}
-          {view === "Runtimes" && <RuntimesView onApprovals={() => setView("Approvals")} />}
-          {view === "Execution log" && <ExecutionLogView workspace={workspace} />}
-          {view === "Policies" && <PoliciesView workspace={workspace} />}
-          {view === "Guardrails" && <GuardrailsView workspace={workspace} />}
-          {view === "Communication" && <CommunicationView />}
-          {view === "Approvals" && (
-            <ApprovalsView
-              workspace={workspace}
-              refreshTick={approvalTick + refreshTick}
-              onChanged={loadApprovalCount}
-            />
+            <ArtifactsView workspace={workspace} liveTick={liveTick} open={openFile} onOpened={() => setOpenFile(null)} />
           )}
           {view === "Settings" && <SettingsView onSettingsApplied={loadInfo} onPendingChange={onSettingsPending}/>}
       </main>
@@ -978,9 +849,9 @@ function Dashboard({
                 className="min-w-0 flex-1 text-left"
                 onClick={() => {
                   setToasts((current) => current.filter((t) => t.id !== toast.id));
-                  setView("Meta-harness");
+                  openChat(toast.from);
                 }}
-                title="Open Conversations"
+                title="Open the conversation"
               >
                 <div className="font-semibold text-surface-800 dark:text-surface-100">
                   {toast.title}

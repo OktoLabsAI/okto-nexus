@@ -11,7 +11,7 @@ import sys
 
 import pytest
 import uvicorn
-from nexus_connector_core import InstallationCandidate
+from nexus_connector_core import CoreError, InstallationCandidate
 from nexus_connector_core.discovery import fingerprint
 
 from okto_nexus.adapters.outbound.sqlite.execution_agent_revisions import current_agent_revisions
@@ -25,6 +25,20 @@ from okto_nexus.bootstrap.handoff_runtime_scheduler import build_handoff_runtime
 from okto_nexus.domain.base import iso_plus
 from test_binding_operator import onboarding, prepare_operator
 from test_runtime_policy_defaults import save
+
+
+
+async def reserve_when_fresh(attempts, attempt_id, *, seconds=10):
+    """The scheduler tries again after a stale observation, and so does this direct caller."""
+    loop = asyncio.get_running_loop()
+    until = loop.time() + seconds
+    while True:
+        try:
+            return await attempts.reserve(attempt_id)
+        except CoreError as error:
+            if error.code != 'STALE_OBSERVATION' or loop.time() > until:
+                raise
+        await asyncio.sleep(.1)
 
 
 def bind(client, headers, proposal, name):
@@ -346,7 +360,7 @@ def test_one_candidate_selects_authorized_unambiguous_executor_without_busy_fall
                 expected = (first if mode == 'busy_affinity' else
                             min((first, second), key=lambda row: row['endpoint_id']) if mode == 'group' else second)
                 assert selected.principal.endpoint_id == expected['endpoint_id']
-                held = await attempts.reserve(selected.request.attempt_id)
+                held = await reserve_when_fresh(attempts, selected.request.attempt_id)
                 if mode == 'busy_affinity':
                     assert held.state == 'NOT_AVAILABLE' and held.reason in {'BUSY_AFFINITY', 'EARLIER_WORK_PENDING'}
                     assert not (await attempts.release(selected.request.attempt_id)).active

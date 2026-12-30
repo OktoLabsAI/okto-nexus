@@ -46,6 +46,12 @@ def test_expired_remote_ticket_cannot_execute_and_recovers_original_identity(onb
 
     monkeypatch.setattr(SqliteHandoffCandidateRepository, 'request', short_request)
 
+    def published_inventory_is_known():
+        current = query(setup, 'SELECT publication_sequence FROM execution_inventory_current WHERE executor_id=?',
+                        (binding['executor_id'],))
+        return [row[0] for row in current] == [receipt[0] for (_, executor_id), receipt
+            in deps.execution_fresh_publications.items() if executor_id == binding['executor_id']]
+
     async def run():
         async with running_pair(onboarding, records, tmp_path) as command:
             made = tool(client, headers['other']['Authorization'].removeprefix('Bearer '), 'handoff_create',
@@ -67,6 +73,9 @@ def test_expired_remote_ticket_cannot_execute_and_recovers_original_identity(onb
                             raise
                         await asyncio.sleep(.05)
             assert held.state == 'RESERVED'
+            async with asyncio.timeout(1):  # A new publication is fresh a moment after its commit.
+                while not published_inventory_is_known():
+                    await asyncio.sleep(.01)
             claimed = attempts.claim(page.attempt_ids[0])
             remote = deps.runtime_availability
             calls = []

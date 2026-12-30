@@ -77,7 +77,7 @@ def test_c02_g08_new_unmapped_cwd_basename_review_cancel_emits_honest_final_stat
     profile=c.home/'terminal/profiles/cancel-review.json'
     assert profile.read_bytes()==retained[0]
     assert counts(c)==before and c.t.probes==c.t.turns==[]
-    out=Path(os.environ['QC_DERIVATIVE_OUTPUT'])
+    out=Path(os.environ.get('QC_DERIVATIVE_OUTPUT') or c.home)
     c02=dict(mode=mode,cwd_unmapped=True,git_metadata_usable=False,basename_suggestion_identified=mode=='quick',legacy_selectors_preserved=mode=='legacy',
         new_workspace_offer_printed=True,physical_root_preserved=True,
         before_consent_counts=before,after_cancel_counts=counts(c),tests=0,probes=0,

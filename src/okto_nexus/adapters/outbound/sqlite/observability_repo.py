@@ -13,12 +13,16 @@ from typing import Any
 
 from .delivery_failures import failure_of
 from ....application.ports import UnitOfWork
+from ....domain.approvals import OPERATOR_AGENT_ID
 from ....domain.handoff import (
     EVENT_CLAIMED,
     EVENT_COMPLETED,
     EVENT_CREATED,
     EVENT_REJECTED,
+    TERMINAL_STATUSES,
+    work_text,
 )
+from ....domain.message_files import work_files
 from ....domain.messages import READ_RECEIPT_KIND
 from ....errors import OktoNexusError, db_error_from_exception
 from .handoff_repo import dependency_aggregates_for
@@ -31,6 +35,10 @@ MAX_CHANNELS = 500
 
 #: Characters of the body that the messages list shows under the subject.
 MESSAGE_PREVIEW_CHARS = 120
+#: Characters of the work that a handoff notice shows in a conversation.
+HANDOFF_TEXT_CHARS = 2000
+#: Characters of the work in a list that shows one line of each.
+WORK_LINE_CHARS = 400
 
 
 def _is_receipt_sql(body: str) -> str:
@@ -92,8 +100,54 @@ def _loads(text: str | None) -> Any:
         return None
 
 
+def _work(text: str | None) -> Any:
+    """The payload of a handoff. Agents also write the work as plain text."""
+    value = _loads(text)
+    return text if value is None else value
+
+
 def _db_error(action: str, exc: sqlite3.Error) -> OktoNexusError:
     return db_error_from_exception(action, exc)
+
+
+def _references(artifacts: Any) -> list[str]:
+    return [item for item in artifacts if isinstance(item, str)] if isinstance(artifacts, list) else []
+
+
+def _message_files(conn, named: dict[str, list[str]]) -> dict[tuple[str, str], dict[str, Any]]:
+    """What the page shows of each attached file, by its project and identity."""
+    wanted = sorted({ref for refs in named.values() for ref in refs})
+    found = {}
+    for start in range(0, len(wanted), 500):
+        part = wanted[start:start + 500]
+        for row in conn.execute(
+                "SELECT workspace_id, artifact_id, COALESCE(name, filename, artifact_id) AS name, media_type, size_bytes "
+                f"FROM artifacts WHERE artifact_id IN ({','.join('?' * len(part))})", part):
+            found[row["workspace_id"], row["artifact_id"]] = {
+                "artifact_id": row["artifact_id"], "name": row["name"], "media_type": row["media_type"],
+                "size_bytes": row["size_bytes"] or 0}
+    return found
+
+
+def _separate_sessions(conn, message_ids: tuple[str, ...]) -> dict[str, dict[str, Any]]:
+    """Questions that a new session answers outside the conversation of the agent
+    (``asked``: each agent and its state), and their answers (``answers``: the question)."""
+    found: dict[str, dict[str, Any]] = {}
+    if not message_ids:
+        return found
+    marks = ",".join("?" * len(message_ids))
+    for message_id, agent_id, state in conn.execute(
+            "SELECT message_id, agent_id, state FROM agent_console_turns WHERE stateless = 1 "
+            f"AND message_id IN ({marks}) ORDER BY turn_id", message_ids):
+        found.setdefault(message_id, {}).setdefault("asked", []).append({"agent_id": agent_id, "state": state})
+    # The answer to a handoff is its result, which names the work and not the message.
+    for message_id, question in conn.execute(
+            "SELECT m.message_id, t.message_id FROM messages m JOIN agent_console_turns t ON t.agent_id = m.from_agent_id "
+            "AND t.stateless = 1 AND (t.message_id = m.parent_message_id OR t.handoff_id = CASE WHEN json_valid(m.body) "
+            "AND json_extract(m.body, '$.kind') LIKE 'handoff.%' THEN json_extract(m.body, '$.handoff_id') END) "
+            f"WHERE m.message_id IN ({marks})", message_ids):
+        found.setdefault(message_id, {})["answers"] = question
+    return found
 
 
 def _delivery_row(conn, delivery) -> dict[str, Any]:
@@ -112,10 +166,11 @@ class SqliteObservabilityQueries:
             rows = uow.connection.execute(
                 """
                 SELECT a.agent_id, a.role, a.capabilities, a.last_seen_at,
-                       a.api_key_hash, a.is_active, a.tags, a.color,
+                       a.api_key_hash, a.is_active, a.tags, a.color, a.metadata, v.avatar,
                        COUNT(s.session_id) AS active_sessions,
                        MAX(s.last_heartbeat_at) AS last_heartbeat_at
                 FROM agents a
+                LEFT JOIN agent_avatars v ON v.agent_id = a.agent_id
                 LEFT JOIN sessions s
                     ON s.agent_id = a.agent_id AND s.status = 'active'
                 WHERE a.deleted_at IS NULL
@@ -137,6 +192,8 @@ class SqliteObservabilityQueries:
                 "last_heartbeat_at": row["last_heartbeat_at"],
                 "tags": _loads(row["tags"]) or {},
                 "color": row["color"],
+                "avatar": row["avatar"],
+                "metadata": _loads(row["metadata"]) or {},
             }
             for row in rows
         ]
@@ -347,7 +404,7 @@ class SqliteObservabilityQueries:
                 "AND json_extract(target, '$.agent_id') = ?) OR claimed_by = ?)"
             )
             params.extend((to_agent_id, to_agent_id))
-        sql += f" ORDER BY created_at DESC, handoff_id LIMIT {MAX_HANDOFFS}"
+        sql += f" ORDER BY created_at DESC, rowid DESC LIMIT {MAX_HANDOFFS}"
         try:
             rows = uow.connection.execute(sql, tuple(params)).fetchall()
         except sqlite3.Error as exc:
@@ -363,7 +420,7 @@ class SqliteObservabilityQueries:
                 "from_agent_id": row["from_agent_id"],
                 "claimed_by": row["claimed_by"],
                 "target": _loads(row["target"]),
-                "payload": _loads(row["payload"]),
+                "payload": _work(row["payload"]),
                 "visibility": row["visibility"],
                 "lease_expires_at": row["lease_expires_at"],
                 "claim_epoch": row["claim_epoch"],
@@ -387,6 +444,32 @@ class SqliteObservabilityQueries:
                 item["rejected_reason"] = row["rejected_reason"]
             items.append(item)
         return items
+
+    def team_work(self, uow: UnitOfWork, *, since_iso: str, limit: int, ended_limit: int) -> dict[str, Any]:
+        ended = f"({','.join('?' for _ in TERMINAL_STATUSES)})"
+        states = sorted(TERMINAL_STATUSES)
+        columns = ("handoff_id, status, from_agent_id AS sender, COALESCE(claimed_by, "
+                   "json_extract(CASE WHEN json_valid(target) THEN target ELSE '{}' END, '$.agent_id')) AS worker, "
+                   "payload, created_at, updated_at")
+        try:
+            active = uow.connection.execute(
+                f"SELECT {columns} FROM handoffs WHERE status NOT IN {ended} "
+                "ORDER BY updated_at DESC, handoff_id LIMIT ?", (*states, limit)).fetchall()
+            done = uow.connection.execute(
+                f"SELECT {columns} FROM handoffs WHERE status IN {ended} AND updated_at >= ? "
+                "ORDER BY updated_at DESC, handoff_id LIMIT ?", (*states, since_iso, ended_limit)).fetchall()
+            total, completed = uow.connection.execute(
+                f"SELECT SUM(status NOT IN {ended}), SUM(status = 'COMPLETED' AND updated_at >= ?) FROM handoffs",
+                (*states, since_iso)).fetchone()
+        except sqlite3.Error as exc:
+            raise _db_error("reading the work of the team", exc) from exc
+
+        def shape(row):
+            return {"handoff_id": row["handoff_id"], "status": row["status"], "from": row["sender"], "to": row["worker"],
+                    "text": work_text(row["payload"], WORK_LINE_CHARS), "created_at": row["created_at"],
+                    "updated_at": row["updated_at"] or row["created_at"]}
+        return {"active": [shape(row) for row in active], "ended": [shape(row) for row in done],
+                "active_total": int(total or 0), "completed": int(completed or 0)}
 
     def handoff_runtime_facts(self, uow, handoff_ids):
         from .handoff_runtime_views import SqliteHandoffRuntimeViewRepository
@@ -502,6 +585,7 @@ class SqliteObservabilityQueries:
         include_body: bool = False,
         message_id: str | None = None,
         include_receipts: bool = False,
+        between_agents: bool = False,
     ) -> tuple[list[dict[str, Any]], int]:
         where = ["1=1"]
         params: list[Any] = []
@@ -510,6 +594,10 @@ class SqliteObservabilityQueries:
             params.append(message_id)
         elif not include_receipts:
             where.append("NOT " + _is_receipt_sql("m.body"))
+        if between_agents:
+            where.append("m.from_agent_id <> ? AND EXISTS (SELECT 1 FROM message_deliveries db "
+                         "WHERE db.message_id = m.message_id AND db.recipient_agent_id <> ?)")
+            params.extend((OPERATOR_AGENT_ID, OPERATOR_AGENT_ID))
         if workspace_id is not None:
             where.append("m.workspace_id = ?")
             params.append(workspace_id)
@@ -579,7 +667,7 @@ class SqliteObservabilityQueries:
                        m.created_at, m.subject, m.body, m.target, m.artifacts,
                        m.trace_id, {_is_receipt_sql("m.body")} AS is_receipt
                 FROM messages m WHERE {where_sql}
-                ORDER BY m.created_at DESC, m.message_id
+                ORDER BY m.created_at DESC, m.rowid DESC
                 LIMIT ? OFFSET ?
                 """,
                 tuple(params) + (page_size, offset),
@@ -594,6 +682,21 @@ class SqliteObservabilityQueries:
                     f'SELECT publication_message_id,delivery_outcome,output_truncated,relay_state,relay_reason FROM runtime_results '
                     f'WHERE publication_message_id IN ({placeholders})',
                     tuple(row['message_id'] for row in rows)).fetchall()}
+            # A handoff notice names the work only by its id. The person reads
+            # the work itself and its present state.
+            handoffs = {}
+            if rows:
+                handoffs = {r[0]: r for r in uow.connection.execute(
+                    f"""SELECT m.message_id, h.handoff_id, h.status, h.payload
+                    FROM messages m JOIN handoffs h ON h.workspace_id = m.workspace_id AND h.handoff_id =
+                        CASE WHEN json_valid(m.body) AND json_extract(m.body, '$.kind') LIKE 'handoff.%'
+                             THEN json_extract(m.body, '$.handoff_id') END
+                    WHERE m.message_id IN ({placeholders})""",
+                    tuple(row['message_id'] for row in rows))}
+            named = {row["message_id"]: _references(_loads(row["artifacts"])) or (
+                work_files(handoffs[row["message_id"]][3]) if row["message_id"] in handoffs else []) for row in rows}
+            files = _message_files(uow.connection, named)
+            separate = _separate_sessions(uow.connection, tuple(row["message_id"] for row in rows))
             items: list[dict[str, Any]] = []
             for row in rows:
                 deliveries = uow.connection.execute(
@@ -620,8 +723,15 @@ class SqliteObservabilityQueries:
                     "preview": body[:MESSAGE_PREVIEW_CHARS],
                     "deliveries": [_delivery_row(uow.connection, d) for d in deliveries],
                 }
-                if include_body:
+                work = handoffs.get(row["message_id"])
+                # A preview that cuts the data of a notice cannot be read.
+                if include_body or work is not None:
                     item["body"] = body
+                    if work is not None:
+                        item["handoff"] = {"handoff_id": work[1], "status": work[2],
+                                           "text": work_text(work[3], HANDOFF_TEXT_CHARS)}
+                if row["message_id"] in separate:
+                    item["separate"] = separate[row["message_id"]]
                 result = runtime_results.get(row['message_id'])
                 if result is not None:
                     item['runtime_result'] = {
@@ -633,6 +743,10 @@ class SqliteObservabilityQueries:
                 artifacts = _loads(row["artifacts"])
                 if isinstance(artifacts, list) and artifacts:
                     item["artifacts"] = artifacts
+                if named[row["message_id"]]:
+                    # A name for the person. A file that is gone has none.
+                    item["files"] = [files.get((row["workspace_id"], ref), {"artifact_id": ref})
+                                     for ref in named[row["message_id"]]]
                 items.append(item)
         except sqlite3.Error as exc:
             raise _db_error("reading message history", exc) from exc
@@ -675,18 +789,28 @@ class SqliteObservabilityQueries:
             rows = uow.connection.execute(
                 f"""
                 SELECT m.message_id, m.workspace_id, m.from_agent_id, m.subject,
-                       substr(m.body, 1, 160) AS preview, d.created_at
+                       substr(m.body, 1, 160) AS preview, d.created_at,
+                       CASE WHEN json_valid(m.body) THEN json_extract(m.body, '$.kind') END AS notice, h.payload AS work
                 FROM message_deliveries d
                 JOIN messages m ON m.message_id = d.message_id
+                LEFT JOIN handoffs h ON h.workspace_id = m.workspace_id AND h.handoff_id =
+                    CASE WHEN json_valid(m.body) AND json_extract(m.body, '$.kind') LIKE 'handoff.%'
+                         THEN json_extract(m.body, '$.handoff_id') END
                 WHERE {where}
-                ORDER BY d.created_at DESC, m.message_id
+                ORDER BY d.created_at DESC, m.rowid DESC
                 LIMIT ?
                 """,
                 (*params, limit),
             ).fetchall()
         except sqlite3.Error as exc:
             raise _db_error("reading unread deliveries", exc) from exc
-        return [dict(row) for row in rows], total
+        items = []
+        for row in rows:
+            item = {name: row[name] for name in ("message_id", "workspace_id", "from_agent_id", "subject", "preview", "created_at")}
+            if row["work"] is not None:  # The words of the work, because the notice has only an id.
+                item["handoff"] = {"kind": row["notice"], "text": work_text(row["work"], WORK_LINE_CHARS)}
+            items.append(item)
+        return items, total
 
     def conversation_peers(self, uow: UnitOfWork, *, agent_id: str) -> dict[str, Any]:
         """Aggregate conversation partners + failed-send count in SQL.
@@ -903,7 +1027,7 @@ class SqliteObservabilityQueries:
                 SELECT message_id, from_agent_id, body, created_at
                 FROM messages
                 WHERE workspace_id = ? AND created_at >= ?
-                ORDER BY created_at DESC, message_id
+                ORDER BY created_at DESC, rowid DESC
                 LIMIT ?
                 """,
                 (workspace_id, since_iso, int(limit)),

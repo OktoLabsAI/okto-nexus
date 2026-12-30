@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Search, X } from "lucide-react";
 import type { AgentRow } from "../api";
+import { AgentFace } from "./AgentAvatar";
 
 export function AgentSelect({
   value,
@@ -61,6 +62,7 @@ export function AgentSelect({
         className="flex items-center gap-1.5 rounded-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 px-2 py-1.5 text-xs min-w-[150px] focus:outline-none focus:ring-2 focus:ring-accent-500/40"
       >
         {label && <span className="text-surface-400 shrink-0">{label}:</span>}
+        {value && <AgentFace id={value} agents={agents} size={16}/>}
         <span
           className={`font-mono truncate ${
             value ? "text-surface-800 dark:text-surface-200" : "text-surface-400"
@@ -120,6 +122,7 @@ export function AgentSelect({
                     : ""
                 }`}
               >
+                <AgentFace id={a.agent_id} agents={agents}/>
                 <span className="font-mono text-surface-700 dark:text-surface-300 truncate">
                   {a.agent_id}
                 </span>

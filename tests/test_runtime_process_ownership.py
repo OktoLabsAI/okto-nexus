@@ -86,6 +86,7 @@ def test_wedged_starts_and_controls_hold_bounded_slots(tmp_path):
     assert supervisor.list_live() == []
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="This test harness owns its processes only on Windows and Linux")
 def test_real_codex_transport_handshake_timeout_kills_owned_fixture(tmp_path):
     # Production Codex transport, fixture executable intentionally never replies.
     marker = tmp_path / "pid"

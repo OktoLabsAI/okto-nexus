@@ -128,6 +128,7 @@ def build_service(deps: Any) -> IdentityService:
         event_emitter=getattr(deps, "event_emitter", None),
         stale_ttl_seconds=deps.config.session_stale_ttl_seconds,
         capability_catalog=repos.capability_catalog,
+        governance=_build_governance(deps),
     )
 
 
@@ -308,7 +309,7 @@ def register(server: Any, deps: Any) -> None:
     @server.tool()
     @tool_envelope
     def agent_list() -> dict[str, Any]:
-        """List reachable agents with presence (present=online, stale, offline) and connection (location/status). Runtime state overrides activity. Online does not guarantee delivery."""
+        """List the agents that you can reach: presence (present=online, stale, offline), connection and you_can: what the rules let you do with each one (message_create, handoff_create, stateless)."""
         caller = get_authenticated_agent()
         return {
             "agents": service.agent_list(
@@ -321,7 +322,7 @@ def register(server: Any, deps: Any) -> None:
     def agent_get(
         agent_id: Annotated[str, Field(description=_P_GET_AGENT_ID)],
     ) -> dict[str, Any]:
-        """Get a reachable agent's profile, presence (present=online/stale/offline), and connection (location/status). Unreachable agents return NOT_FOUND. Online does not guarantee delivery."""
+        """Get a reachable agent's profile, presence (present=online/stale/offline), connection and you_can. Unreachable agents return NOT_FOUND."""
         caller = get_authenticated_agent()
         return service.agent_get(
             agent_id=agent_id,

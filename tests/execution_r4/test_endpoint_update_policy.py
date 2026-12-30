@@ -11,6 +11,7 @@ from okto_nexus.adapters.outbound.sqlite.migrations import MigrationRunner, _def
 from okto_nexus.application.execution_leases import _agent_guard
 from okto_nexus.config import NexusConfig
 from okto_nexus.errors import ErrorCode, OktoNexusError
+from schema_versions import versions_after
 
 
 def state(setup, binding):
@@ -93,7 +94,7 @@ def test_migration_155_adds_column_and_append_only_table_to_existing_rows(tmp_pa
         conn.execute("INSERT INTO agents(agent_id,created_at) VALUES(?,?)", ("agent", now))
         conn.execute("INSERT INTO agent_endpoints(endpoint_id,agent_id,workspace_id,adapter_id,protocol,created_at,updated_at) "
                      "VALUES(?,?,?,?,?,?,?)", ("endpoint", "agent", "workspace", "fixture", "nxl-r4", now, now))
-    assert MigrationRunner(factory).apply() == [155, 156, 157]
+    assert MigrationRunner(factory).apply() == versions_after(154)
     assert MigrationRunner(factory).apply() == []
     row = lambda *v: ("s", "e", "a", "ref", v[1], "r", "review", "hub", "hub", "b2", now)
     insert = ("INSERT INTO execution_installation_succession(server_id,executor_id,adapter_id,stable_ref,decision,"

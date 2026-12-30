@@ -1,16 +1,15 @@
 // Operator notifications (issue #78). "Unread" is the server-side delivery
-// state that the Messages screen shows: a delivery to the operator that is
+// state of a message: a delivery to the operator that is
 // still in the unread state. The browser keeps one marker, the created_at of
 // the newest unread delivery that the operator has already seen. Messages at
-// or before the marker do not count for the badge, the toast or the divider.
+// or before the marker do not count for the badge or the toast.
 
 export const OPERATOR = "operator";
 export const OPERATOR_SEEN_KEY = "okto-nexus-operator-seen";
 export const BROWSER_NOTIFY_KEY = "okto-nexus-operator-notify";
 
-// The views that show operator messages. Opening one of them marks the
-// unread messages as seen.
-export const OPERATOR_VIEWS: readonly string[] = ["Messages", "Meta-harness"];
+// The page that shows the messages for the operator. Opening it marks them as seen.
+export const OPERATOR_VIEWS: readonly string[] = ["Chat"];
 
 export interface OperatorUnreadItem {
   message_id: string;
@@ -19,6 +18,8 @@ export interface OperatorUnreadItem {
   subject: string | null;
   preview: string;
   created_at: string;
+  // Present when the message is about work that was handed over.
+  handoff?: { kind: string; text: string };
 }
 
 export interface OperatorUnread {
@@ -33,20 +34,6 @@ export function newItems(
   reported: ReadonlySet<string>,
 ): OperatorUnreadItem[] {
   return items.filter((item) => !reported.has(item.message_id));
-}
-
-// True when a message row has an unread delivery to the operator that is
-// newer than the marker (any unread delivery when there is no marker).
-export function isNewForOperator(
-  deliveries: { recipient_agent_id: string; status: string; created_at: string }[],
-  marker: string | null | undefined,
-): boolean {
-  return deliveries.some(
-    (delivery) =>
-      delivery.recipient_agent_id === OPERATOR &&
-      delivery.status === "unread" &&
-      (!marker || delivery.created_at > marker),
-  );
 }
 
 export function readSeenMarker(): string | null {
@@ -94,21 +81,32 @@ export async function setBrowserNotify(on: boolean): Promise<boolean> {
   return granted;
 }
 
-export function toastTitle(item: OperatorUnreadItem): string {
-  return `New message from ${item.from_agent_id}`;
+const TITLES: Record<string, string> = {
+  "handoff.directed": "gave you work",
+  "handoff.completed": "finished the work",
+  "handoff.rejected": "did not accept the work",
+  "handoff.verification_requested": "asks you to check the work",
+};
+/** ``name`` is what the person calls the agent. Without it, its id. */
+export function toastTitle(item: OperatorUnreadItem, name = item.from_agent_id): string {
+  const about = item.handoff && TITLES[item.handoff.kind];
+  return about ? `${name} ${about}` : `New message from ${name}`;
 }
 
+/** The words of the message. The subject of an answer can have only an id. */
 export function toastText(item: OperatorUnreadItem): string {
-  return item.subject || item.preview || "(no subject)";
+  const words = item.handoff?.text || (/\b(hof|msg)_[0-9a-f]/.test(item.subject ?? "") ? "" : item.subject) || item.preview;
+  return words.split("\n").find((line) => line.trim())?.trim() || "(no text)";
 }
 
 // Show a browser notification for an item while the tab is in the background.
 export function notifyInBackground(
   item: OperatorUnreadItem,
   onClick: () => void,
+  name?: string,
 ): void {
   if (!document.hidden || !browserNotifyEnabled()) return;
-  const note = new Notification(toastTitle(item), {
+  const note = new Notification(toastTitle(item, name), {
     body: toastText(item),
     tag: item.message_id,
   });

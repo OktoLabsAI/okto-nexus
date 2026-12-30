@@ -75,6 +75,8 @@ def test_bare_two_families_explicit_choice_or_cancel(cli, monkeypatch, tmp_path,
         assert prompt == 'Harness: '
         return answer
     monkeypatch.setattr('builtins.input', choose)
+    # This machine can have a real login folder.
+    monkeypatch.setattr('nexus_connector_core.discover_provider_home', lambda adapter: None)
     code = c.run(['connect', '--plan', '--no-chat'])
     out = capsys.readouterr().out
     assert prompts == ['Harness: ']

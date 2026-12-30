@@ -8,5 +8,7 @@ export function handoffLabel(handoff: Pick<GraphHandoff, "handoff_id" | "payload
       if (typeof value === "string" && value.trim()) return value.trim();
     }
   }
-  return handoff.handoff_id;
+  // Agents often write the work as plain text.
+  const line = typeof payload === "string" ? payload.trim().split("\n")[0].trim() : "";
+  return line ? (line.length > 120 ? line.slice(0, 119) + "…" : line) : handoff.handoff_id;
 }

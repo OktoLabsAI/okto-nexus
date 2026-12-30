@@ -173,7 +173,7 @@ export function OperationalHome({workspace, workspaces, identityKey, refreshTick
   onAttentionChanged, onSetupAgent, onWorkspaceChange, registerLeaveGuard, attentionReturn, presentationVersion:offeredPresentationVersion=1}: {
   workspace: string; workspaces: WorkspaceListItem[]; identityKey: string; refreshTick: number;
   latestEvent: HomeInvalidation | null; streamStatus: HomeStreamStatus;
-  onNavigate: (view: 'Agents' | 'Attention' | 'Graph' | 'Meta-harness') => void; onAttentionChanged: () => void; onSetupAgent: () => void;
+  onNavigate: (view: 'Attention') => void; onAttentionChanged: () => void; onSetupAgent: () => void;
   registerLeaveGuard: (guard: (() => boolean) | null) => void;
   attentionReturn: {current: HomeAttentionReturn | null};
   onWorkspaceChange?:(id:string)=>void;
@@ -341,7 +341,7 @@ export function OperationalHome({workspace, workspaces, identityKey, refreshTick
   const firstHarness=isFirstHarnessBoardEmpty(snapshot,blocked||state.status!=='ready',filtered);
   return <PageContainer testId="operational-home" className="space-y-5">
     <header className="flex flex-wrap justify-between items-start gap-3">
-      <div><h1 ref={heading} tabIndex={-1} className="text-2xl font-semibold">Home</h1>
+      <div><h1 ref={heading} tabIndex={-1} className="text-xl font-semibold">Work of the connections</h1>
         {presentationVersion===1&&<p className="text-sm text-surface-500 mt-1">Follow work, questions and deliveries.</p>}
         <p className="text-sm text-surface-500 mt-2">Follow each harness below. Open an activity to see its exact context, or add a harness to this project.</p></div>
       <div className="flex flex-wrap gap-2">

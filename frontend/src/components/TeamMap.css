@@ -1,0 +1,34 @@
+.team-map-agent { position: absolute; display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -20px); transition: opacity .15s; }
+.team-link-line { stroke: #cbd5e1; transition: stroke .3s, stroke-width .6s; }
+.dark .team-link-line { stroke: #475569; }
+.team-link-on .team-link-line { stroke: #64748b; }
+.dark .team-link-on .team-link-line { stroke: #cbd5e1; }
+.team-link-busy .team-link-line { stroke: #0284c7; }
+.dark .team-link-busy .team-link-line { stroke: #38bdf8; }
+/* Two agents that talk for the first time: the line grows from the sender. */
+.team-link-new .team-link-line { animation: team-draw .8s cubic-bezier(.45, 0, .35, 1); }
+@keyframes team-draw { from { stroke-dasharray: 0 1.1; } to { stroke-dasharray: 1.1 0; } }
+.team-link-new .team-link-signal { animation: team-late .3s .8s backwards, team-signal 1.4s linear infinite; }
+@keyframes team-late { from { opacity: 0; } }
+/* One thing that happens now. */
+.team-sign { display: inline-flex; align-items: center; gap: 3px; height: 26px; min-width: 26px; padding: 0 6px; justify-content: center; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1;
+  box-shadow: 0 0 0 2px #fff, 0 4px 10px rgb(15 23 42 / .25); transform: translate(-50%, -50%); animation: team-sign linear both; }
+.dark .team-sign { box-shadow: 0 0 0 2px #0f172a, 0 4px 10px rgb(0 0 0 / .5); }
+@keyframes team-sign {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(.3); }
+  14%, 80% { opacity: 1; transform: translate(-50%, -50%); }
+  90% { opacity: 1; transform: translate(-50%, -50%) scale(1.25); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(.5); }
+}
+.team-ring { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border: 3px solid; border-radius: 999px; opacity: 0; animation: team-ring .8s ease-out; }
+@keyframes team-ring { 0% { opacity: .9; transform: scale(.85); } 100% { opacity: 0; transform: scale(1.9); } }
+.team-said { display: inline-block; color: #334155; font-weight: 500; animation: team-said .3s ease-out; }
+.dark .team-said { color: #e2e8f0; }
+@keyframes team-said { from { opacity: 0; transform: translateY(4px); } }
+/* A message of the last minute goes from its sender to the other agent. */
+.team-link-signal { stroke: #0284c7; stroke-dasharray: 2 22; animation: team-signal 1.4s linear infinite; }
+.dark .team-link-signal { stroke: #38bdf8; }
+@keyframes team-signal { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+.team-link-target { outline: none; }
+.team-link:focus-within .team-link-line { stroke: #0284c7; }
+@media (prefers-reduced-motion: reduce) { .team-link-signal { animation: none; } }

@@ -7,6 +7,7 @@ historical transition time. SQLite's UTC clock matches receipt persistence.
 import json
 
 from ....application.attention_operations import handoff_eligible, operator_policy
+from .policy_repo import policy_audiences
 
 # Every emitted operation/message/handoff retains its non-null workspace.
 WORKSPACE_BOUND = True
@@ -86,7 +87,7 @@ def build_policy(uow, *, config, access, context, now):
 # Filters restrict canonical rows before relationship aggregates and before
 # the outer engine calls the pure classifier. No per-source LIMIT may hide
 # occurrences from exact summary counts or the final keyset page.
-SOURCE_SQL = """
+SOURCE_SQL = f"""
 WITH operations AS (
     SELECT o.*,x.dispatch_state,x.attempt_no,
         r.stage,r.receipt_revision,r.received_at,
@@ -117,12 +118,14 @@ WITH operations AS (
               'handoff',json_object('workspace_id',h.workspace_id,'target',json(h.target),
                   'visibility',h.visibility,'created_at',h.created_at),
               'creator',json_object('agent_id',h.from_agent_id,'tags',json(COALESCE(creator.tags,'null')),
-                  'comm_scope',json(COALESCE(creator.comm_scope,'null'))),
+                  'comm_scope',json(COALESCE(creator.comm_scope,'null')),
+                  'policy_audiences',json({policy_audiences("creator")})),
               'candidate',json_object('agent_id',candidate.agent_id,'workspace_id',h.workspace_id,
                   'role',candidate.role,'is_active',candidate.is_active,
                   'capabilities',json(COALESCE(candidate.capabilities,'[]')),
                   'tags',json(COALESCE(candidate.tags,'null')),
                   'comm_scope',json(COALESCE(candidate.comm_scope,'null')),
+                  'policy_audiences',json({policy_audiences("candidate")}),
                   'permissions',json(COALESCE(candidate.permissions,'null')))),:now)=1)
 ), waiting_handoffs AS (
     SELECT h.*,CASE WHEN julianday(last_dependency_at)>julianday(COALESCE(updated_at,created_at))

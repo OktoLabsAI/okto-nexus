@@ -116,9 +116,9 @@ from ..domain.handoff import (
     validate_verify_by,
 )
 from .execution_tools import resolve_tool_workspace as resolve_workspace_id
-from ..domain.inbox import DELIVERY_UNREAD, new_delivery_id
+from ..domain.inbox import DELIVERY_READ, DELIVERY_UNREAD, new_delivery_id
 from ..domain.routing import RoutingAgent, can_agent_see_event, is_agent_eligible
-from ..domain.tag_selector import reachable, scope_selector, selector_matches
+from ..domain.tag_selector import reachable, scope_permits
 from ..domain.targets import (
     iter_target_capabilities,
     iter_target_selectors,
@@ -206,8 +206,10 @@ class HandoffService:
         runtime_schedule: Any = None,
         execution_claims: Any = None,
         coordination_requests=None,
+        console_answers: Any = None,
     ) -> None:
         self._cf = connection_factory
+        self._console_answers = console_answers or (lambda: None)
         self._handoffs = handoffs
         self._clock = clock
         self._config = config
@@ -305,6 +307,7 @@ class HandoffService:
         session_id: Any = None,
         session_secret: Any = None,
         client_request_id: Any = None,
+        stateless: Any = False,
         _approved_execution: bool = False,
         _creator_binding: str | None = None,
         _source_session_key: str | None = None,
@@ -332,6 +335,10 @@ class HandoffService:
         ``notified``); the notification wakes the recipient - claiming still
         happens via ``handoff_claim``.
 
+        ``stateless=True`` asks Nexus to start a separate session of the direct
+        target for this work alone. Nexus claims the handoff for that session
+        and records its final answer as the result, so nothing waits in an inbox.
+
         Raises ``WORKSPACE_REQUIRED``/``WORKSPACE_UNRESOLVED`` for workspace
         resolution, ``VALIDATION_ERROR`` for a missing ``from_agent_id`` or an
         invalid target/visibility, and ``CONTENT_TOO_LARGE`` for an oversized
@@ -357,6 +364,13 @@ class HandoffService:
             )
         normalized_target = validate_target(target)
         normalized_visibility = normalize_visibility(visibility)
+        if type(stateless) is not bool:
+            raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "stateless must be a boolean.", {})
+        if stateless and (normalized_target["strategy"] != "direct" or acceptance_criteria is not None
+                          or depends_on is not None):
+            raise OktoNexusError(ErrorCode.VALIDATION_ERROR,
+                "A stateless handoff starts at once and ends with one answer. It needs a direct target, and it takes "
+                "no acceptance_criteria and no depends_on.", {"target": normalized_target})
         self._check_inline_size("payload", payload)
         payload_text = self._serialize_payload(payload)
         # Trace resolution (D3/D4/D6): the flag is read LIVE at the start of
@@ -500,7 +514,7 @@ class HandoffService:
                     request_hash=handoff_request_hash(target=normalized_target, visibility=normalized_visibility,
                         payload=payload, trace_id=explicit_trace, acceptance_criteria=criteria_list,
                         verify_by=verify_by_descriptor, depends_on=depends_list, session_id=session_id,
-                        source_session_key=origin.source_session_key))
+                        source_session_key=origin.source_session_key, stateless=stateless))
                 recovered = coordination.replay()
                 if recovered is not None:
                     return recovered
@@ -574,6 +588,8 @@ class HandoffService:
                         # Success-with-warning (S2): never silent, never fatal
                         # (lazy re-evaluation lets a later registrant claim).
                         extras["warning"] = _ZERO_ELIGIBLE_WARNING
+            if stateless:
+                self._require_callable(uow, sender_id=from_agent_id, recipient_id=normalized_target["agent_id"])
             if (
                 self._guardrails is not None
                 and self._guardrails.has_enabled_assignments(uow)
@@ -637,6 +653,8 @@ class HandoffService:
                         # failed while the approval sat pending refuses the
                         # re-execution instead of persisting a dead edge.
                         approval_kwargs["depends_on"] = depends_list
+                    if stateless:
+                        approval_kwargs["stateless"] = True
                     coordination_context = coordination.approval_context() if coordination is not None else None
                     if coordination_context:
                         approval_kwargs.update(client_request_id=client_request_id,
@@ -736,8 +754,9 @@ class HandoffService:
                     body=body,
                     now=now,
                     trace_id=handoff.trace_id,
+                    call=handoff.handoff_id if stateless else None,
                 ):
-                    extras["notified"] = [named]
+                    extras["stateless" if stateless else "notified"] = True if stateless else [named]
             elif strategy == 'broadcast' or getattr(self._config, 'feature_harness_integrations', False):
                 self._notify_runtime_pool(uow, handoff=handoff, now=now, blocked=born_blocked)
             if coordination is not None:
@@ -1026,6 +1045,39 @@ class HandoffService:
         if "runtime_operation" in response:
             self.wake_claim_dispatch()
         return response
+
+    # -- one separate session for one handoff ------------------------------
+
+    def _require_callable(self, uow, *, sender_id: str, recipient_id: str) -> None:
+        answers = self._console_answers()
+        if answers is None:
+            raise OktoNexusError(ErrorCode.CONFLICT, "This Nexus cannot start sessions of agents.", {"stateless": True})
+        answers.callable(uow, sender_id=sender_id, recipient_ids=[recipient_id])
+        if not permission_set_for(self._agents, uow, recipient_id).allows("handoffs", "work"):
+            raise OktoNexusError(ErrorCode.CONFLICT, "This agent has no permission to work on handoffs.",
+                                 {"stateless": True, "recipients": [recipient_id]})
+
+    def claim_call(self, *, workspace_id: str, handoff_id: str, agent_id: str) -> dict[str, Any]:
+        """Claim for the session that this process starts. No client holds a session secret here."""
+        now = self._clock.now_iso()
+        with self._cf.unit_of_work() as uow:
+            return self._claim_in_transaction(uow, workspace_id=workspace_id, logical_workspace=True,
+                handoff_id=handoff_id, agent_id=agent_id, session_id=None, session_secret=None,
+                runtime_endpoint_id=None, execution_grant_id=None, idempotency_key=None, claim_epoch=None,
+                completion_mode="authenticated_nexus_call", context=None, now=now, scoped_existing=False,
+                lease_expires_at=iso_plus(now, int(self._config.handoff_lease_ttl_seconds)))
+
+    def finish_call(self, *, workspace_id: str, handoff_id: str, agent_id: str, result: str | None = None,
+                    reason: str | None = None) -> None:
+        """Record what that session answered. The claim cannot expire while it runs."""
+        with self._cf.unit_of_work(write=False) as uow:
+            handoff = self._load_in_workspace(uow, workspace_id, handoff_id)
+        work = dict(workspace_id=workspace_id, handoff_id=handoff_id, agent_id=agent_id,
+                    claim_epoch=handoff.claim_epoch if handoff.status == STATUS_CLAIMED else None)
+        if reason is not None:
+            self.handoff_reject(**work, reason=reason)
+        else:
+            self.handoff_complete(**work, result=result)
 
     def wake_claim_dispatch(self):
         # A caller supplying its transaction invokes this only after commit.
@@ -2589,8 +2641,16 @@ class HandoffService:
         body: Mapping[str, Any],
         now: str,
         trace_id: str | None = None,
+        offer: bool = False,
+        call: str | None = None,
     ) -> bool:
         """Land ONE synthetic notification in ``recipient_agent_id``'s inbox.
+
+        A persistent agent that receives messages at once also receives the
+        notice at once. An ``offer`` goes to several agents and only one can
+        claim it, so it starts no harness and waits in the inbox. A ``call``
+        names the handoff of a separate session. The notice is only the record
+        of it, so it is already read and no other session takes it.
 
         Reuses the messages + message_deliveries lanes (no new transport, no
         new event type) inside the CALLER's unit of work. Skipped (``False``)
@@ -2611,15 +2671,13 @@ class HandoffService:
             # Only the recipient's INBOUND leg gates a notification (F2): a
             # lifecycle notice must never be lost to the NOTIFIER's outbound
             # selector - the communication it reports already happened.
-            inbound = scope_selector(getattr(recipient, "comm_scope", None), "inbound")
-            if inbound is not None:
-                sender = (
-                    self._agents.get(uow, str(from_agent_id))
-                    if _is_nonempty_str(from_agent_id)
-                    else None
-                )
-                if not selector_matches(inbound, getattr(sender, "tags", None)):
-                    return False
+            sender = (
+                self._agents.get(uow, str(from_agent_id))
+                if _is_nonempty_str(from_agent_id)
+                else None
+            )
+            if not scope_permits(recipient, "inbound", sender or {"agent_id": from_agent_id}):
+                return False
         message = self._messages.create(
             uow,
             message_id=new_id("msg"),
@@ -2641,15 +2699,21 @@ class HandoffService:
             delivery_id=new_delivery_id(),
             message_id=message.message_id,
             recipient_agent_id=recipient_agent_id,
-            status=DELIVERY_UNREAD,
+            status=DELIVERY_READ if call else DELIVERY_UNREAD,
             created_at=now,
         )
+        if call:
+            self._console_answers().call(uow, message=message, recipient_id=recipient_agent_id, handoff_id=call)
+            return True
         if self._runtime_notifications is not None:
             from .runtime_handoff_notifications import queue
             queue(uow, message=message, delivery=delivery, agents=self._agents,
                   handoffs=self._handoffs, now=now, governance=self._governance,
                   notifications=self._runtime_notifications,
                   runtime_enabled=bool(getattr(self._config, 'feature_harness_integrations', False)))
+        answers = None if offer else self._console_answers()
+        if answers is not None:
+            answers.enqueue_handoff(uow, message=message, recipient_id=recipient_agent_id)
         return True
 
     def _notify_runtime_pool(self, uow, *, handoff, now, blocked=False, event_type='handoff.created'):
@@ -2662,7 +2726,7 @@ class HandoffService:
                     from_agent_id=handoff.from_agent_id, subject=f'handoff {handoff.handoff_id} available' + (' (blocked)' if blocked else ''),
                     body=dict(kind=event_type, handoff_id=handoff.handoff_id, from_agent_id=handoff.from_agent_id,
                               blocked=blocked, next_step='handoff_claim with this handoff_id when dependencies are satisfied; the first eligible claimant wins'),
-                    now=now, trace_id=handoff.trace_id)
+                    now=now, trace_id=handoff.trace_id, offer=True)
 
     def _notify_creator_outcome(
         self,

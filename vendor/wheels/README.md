@@ -1,6 +1,16 @@
 # Current development dependency
 
-Nexus 0.3.10 and Connector 0.0.16 use Core 0.0.17 from `8b4d504d92e6e20de5ebb00f3ebcc84361edc4e9`.
+Nexus 0.6.0 and Connector 0.0.18 use Core 0.0.19 from `b385a8bb426dad86f248a89dc3c1038a2b7d3678`.
+The Connector CI wheel is from `fa0e50b36af46253b5c191d00323ff9dfe256862`.
+Both wheel hashes are pinned in `vendor/ci/manifest.json`.
+
+## Previous development dependency
+
+Nexus 0.5.0 and Connector 0.0.17 use Core 0.0.18 from `813eadada4c6c1c470a428a25475aa01b738a4e2`.
+The Connector CI wheel is from `1500456a2eb5cab36f660757519e370864983a27`.
+Both wheel hashes are pinned in `vendor/ci/manifest.json`.
+
+Nexus 0.4.0, Nexus 0.3.10 and Connector 0.0.16 use Core 0.0.17 from `8b4d504d92e6e20de5ebb00f3ebcc84361edc4e9`.
 The Connector CI wheel is from `1839b1fdd017a64d81ec8df1702c76c2cd42f444`.
 Both wheel hashes are pinned in `vendor/ci/manifest.json`.
 
@@ -8,8 +18,6 @@ Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `db402559ea571365dbe83833f
 The unpublished wheel SHA-256 is `f8a3dcb553613b23f380e38c09f183f6cfd809ccd08188a824da8075b9585876`.
 Core checks the retired Pi file immediately before spawn and confirms the original native branch before publishing the opening.
 The Nexus CI manifest identifies the Connector wheel from `558cecf345a74074e34421cf81464006eedbd9ab`.
-
-## Previous development dependency
 
 Nexus 0.3.8 and Connector 0.0.15 use Core 0.0.16 from `184a821fcb2bcd9fe3fa716a2109dcf7fc293447`.
 The unpublished wheel SHA-256 is `e0041fbfcb0ef230d6b5d31754c7e91e6977778caf43d6c0228ee338e52047f0`.

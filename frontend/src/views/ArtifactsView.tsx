@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import {
   AlertTriangle,
   CalendarDays,
@@ -32,7 +32,9 @@ import {
 import { Markdown } from "../components/Markdown";
 import { PageContainer } from "../components/PageContainer";
 import { ResizablePanel } from "../components/ResizablePanel";
+import { VideoPreview } from "../components/VideoPreview";
 import { useWorkspaceName } from "../components/WorkspaceNames";
+import { isVideo } from "../videoFiles";
 
 const inputCls =
   "rounded-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-accent-500/40";
@@ -103,7 +105,7 @@ function ArtifactIcon({
   if (isImageArtifact(item)) {
     return <FileImage {...iconProps} className={`text-violet-500 ${className}`} />;
   }
-  if (mediaType.startsWith("video/")) {
+  if (isVideo(item)) {
     return <FileVideo {...iconProps} className={`text-fuchsia-500 ${className}`} />;
   }
   if (mediaType.startsWith("audio/")) {
@@ -147,10 +149,12 @@ function ArtifactIcon({
 
 function ArtifactRow({
   item,
+  agentName,
   active,
   onClick,
 }: {
   item: ArtifactItem;
+  agentName: string;
   active: boolean;
   onClick: () => void;
 }) {
@@ -176,7 +180,7 @@ function ArtifactRow({
         </span>
       </div>
       <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] text-surface-500 dark:text-surface-400">
-        <span className="truncate">{item.created_by || "anonymous"}</span>
+        <span className="truncate">{agentName}</span>
         <span>&middot;</span>
         <span className="truncate">{workspaceName}</span>
         <span>&middot;</span>
@@ -261,10 +265,10 @@ function ProducerFilter({
   };
   const label =
     value.length === 0
-      ? "All producers"
+      ? "All agents"
       : value.length === 1
         ? value[0]
-        : `${value.length} producers`;
+        : `${value.length} agents`;
 
   return (
     <div ref={rootRef} className="relative">
@@ -338,10 +342,12 @@ function ProducerFilter({
 function ContentPreview({
   artifact,
   blobUrl,
+  videoPosition,
   expanded = false,
 }: {
   artifact: ArtifactDetail;
   blobUrl: string | null;
+  videoPosition: MutableRefObject<number>;
   expanded?: boolean;
 }) {
   if (!artifact.available) {
@@ -363,6 +369,10 @@ function ContentPreview({
   }
   if (isPdfArtifact(artifact) && blobUrl) {
     return <iframe title={artifact.filename} src={blobUrl} className={`${expanded ? "h-full min-h-[70vh]" : "h-[55vh]"} w-full rounded-lg border border-surface-200 dark:border-surface-700`} />;
+  }
+  if (isVideo(artifact)) {
+    return <VideoPreview key={artifact.artifact_id} address={api.artifactAddress(artifact.workspace_id, artifact.artifact_id)}
+      name={artifact.name || artifact.filename} position={videoPosition} expanded={expanded} />;
   }
   if (artifact.content == null) {
     return (
@@ -752,11 +762,13 @@ function RichPreview({ artifact }: { artifact: ArtifactDetail }) {
 function ExpandedArtifactModal({
   artifact,
   blobUrl,
+  videoPosition,
   onClose,
   onDownload,
 }: {
   artifact: ArtifactDetail;
   blobUrl: string | null;
+  videoPosition: MutableRefObject<number>;
   onClose: () => void;
   onDownload: () => void;
 }) {
@@ -826,7 +838,7 @@ function ExpandedArtifactModal({
         </header>
         <div className="min-h-0 flex-1 overflow-auto p-4 sm:p-6">
           {imagePreview ? (
-            <ContentPreview artifact={artifact} blobUrl={blobUrl} expanded />
+            <ContentPreview artifact={artifact} blobUrl={blobUrl} videoPosition={videoPosition} expanded />
           ) : richCapable && mode === "rich" ? (
             <RichPreview artifact={artifact} />
           ) : artifact.content != null ? (
@@ -842,7 +854,7 @@ function ExpandedArtifactModal({
                 : artifact.content}
             </pre>
           ) : (
-            <ContentPreview artifact={artifact} blobUrl={blobUrl} expanded />
+            <ContentPreview artifact={artifact} blobUrl={blobUrl} videoPosition={videoPosition} expanded />
           )}
         </div>
       </div>
@@ -853,9 +865,14 @@ function ExpandedArtifactModal({
 export function ArtifactsView({
   workspace,
   liveTick,
+  open = null,
+  onOpened,
 }: {
   workspace: string;
   liveTick?: number;
+  /** A file of a message. It can belong to another project, or to a later page. */
+  open?: string | null;
+  onOpened?: () => void;
 }) {
   const [queryInput, setQueryInput] = useState("");
   const [query, setQuery] = useState("");
@@ -872,11 +889,21 @@ export function ArtifactsView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const videoPosition = useRef(0);
   const [expanded, setExpanded] = useState(false);
   const [viewMode, setViewMode] = useState<ArtifactViewMode>(() =>
     localStorage.getItem(VIEW_STORAGE_KEY) === "grid" ? "grid" : "list",
   );
   const listRequestRef = useRef(0);
+  const asked = useRef<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const detailedFilter = !!(type || producerIds.length || dateFrom || dateTo);
+  const showFilters = filtersOpen || detailedFilter;
+  const filtered = detailedFilter || !!query;
+  const agentName = (id: string | null) => {
+    const name = agents.find((agent) => agent.agent_id === id)?.metadata?.display_name;
+    return typeof name === "string" && name ? name : id || "Unknown";
+  };
 
   const changeViewMode = (mode: ArtifactViewMode) => {
     localStorage.setItem(VIEW_STORAGE_KEY, mode);
@@ -923,7 +950,7 @@ export function ArtifactsView({
         setError(null);
         setSelected((current) => {
           if (!current) return null;
-          return data.items.some((item) => item.artifact_id === current.artifact_id)
+          return current.artifact_id === asked.current || data.items.some((item) => item.artifact_id === current.artifact_id)
             ? current
             : null;
         });
@@ -946,10 +973,11 @@ export function ArtifactsView({
   }, [liveTick, fetchList]);
 
   const openDetail = useCallback(
-    (artifactId: string) => {
+    (artifactId: string, project = workspace) => {
       api
-        .artifactDetail(workspace, artifactId)
+        .artifactDetail(project, artifactId)
         .then((detail) => {
+          videoPosition.current = 0;
           setSelected(detail);
           setExpanded(false);
           setError(null);
@@ -958,6 +986,12 @@ export function ArtifactsView({
     },
     [workspace],
   );
+  useEffect(() => {
+    if (!open) return;
+    asked.current = open;
+    openDetail(open, "all");
+    onOpened?.();
+  }, [open, openDetail, onOpened]);
 
   useEffect(() => {
     setBlobUrl(null);
@@ -970,7 +1004,7 @@ export function ArtifactsView({
     let active = true;
     let nextUrl: string | null = null;
     api
-      .artifactBlob(workspace, selected.artifact_id)
+      .artifactBlob(selected.workspace_id, selected.artifact_id)
       .then((blob) => {
         if (!active) return;
         nextUrl = URL.createObjectURL(blob);
@@ -986,7 +1020,7 @@ export function ArtifactsView({
   const download = useCallback(() => {
     if (!selected) return;
     api
-      .artifactBlob(workspace, selected.artifact_id)
+      .artifactBlob(selected.workspace_id, selected.artifact_id)
       .then((blob) => {
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement("a");
@@ -1011,15 +1045,15 @@ export function ArtifactsView({
         <header className="border-b border-surface-200 px-4 py-3 dark:border-surface-700/60">
           <div className="flex flex-wrap items-center gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-surface-900 dark:text-surface-100">Artifacts</h2>
-              <p className="text-xs text-surface-500">Managed payloads produced by agents</p>
+              <h2 className="text-sm font-semibold text-surface-900 dark:text-surface-100">Files</h2>
+              <p className="text-xs text-surface-500">Files that you and your agents shared</p>
             </div>
             <span className="chip bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300">
-              {total} artifact{total === 1 ? "" : "s"}
+              {total} file{total === 1 ? "" : "s"}
             </span>
             <div
               className="ml-auto flex rounded-lg border border-surface-200 bg-surface-50 p-0.5 dark:border-surface-700 dark:bg-surface-800"
-              aria-label="Artifact view"
+              aria-label="File view"
             >
               <button
                 type="button"
@@ -1045,8 +1079,8 @@ export function ArtifactsView({
               </button>
             </div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <ProducerFilter
+          {(total > 0 || filtered) && <div className="mt-3 flex flex-wrap items-center gap-2">
+            {showFilters && <><ProducerFilter
               agents={agents}
               value={producerIds}
               onChange={(next) => {
@@ -1056,10 +1090,10 @@ export function ArtifactsView({
             />
             <div className="flex items-center gap-1.5 text-xs text-surface-500">
               <CalendarDays size={13} className="shrink-0 text-surface-400" />
-              <span>Produced</span>
+              <span>Shared</span>
             </div>
             <label className="relative flex items-center gap-1.5">
-              <span className="sr-only">Produced from</span>
+              <span className="sr-only">Shared from</span>
               <input
                 type="date"
                 value={dateFrom}
@@ -1069,14 +1103,14 @@ export function ArtifactsView({
                   setPage(1);
                 }}
                 className={inputCls}
-                aria-label="Produced from"
-                title="Produced from"
+                aria-label="Shared from"
+                title="Shared from"
                 data-testid="artifact-date-from"
               />
             </label>
             <span className="text-xs text-surface-400">to</span>
             <label>
-              <span className="sr-only">Produced through</span>
+              <span className="sr-only">Shared until</span>
               <input
                 type="date"
                 value={dateTo}
@@ -1086,20 +1120,20 @@ export function ArtifactsView({
                   setPage(1);
                 }}
                 className={inputCls}
-                aria-label="Produced through"
-                title="Produced through"
+                aria-label="Shared until"
+                title="Shared until"
                 data-testid="artifact-date-to"
               />
-            </label>
-            <div className="ml-auto flex items-center gap-2">
+            </label></>}
+            <div className={`flex items-center gap-2 ${showFilters ? "ml-auto" : ""}`}>
               <label className="relative">
                 <Search size={13} className="absolute left-2 top-2 text-surface-400" />
                 <input
                   value={queryInput}
                   onChange={(event) => setQueryInput(event.target.value)}
-                  placeholder="Search artifacts"
+                  placeholder="Search files"
                   className={`${inputCls} w-52 pl-7 pr-7`}
-                  aria-label="Search artifacts"
+                  aria-label="Search files"
                 />
                 {queryInput && (
                   <button type="button" onClick={() => setQueryInput("")} className="absolute right-2 top-1.5 text-surface-400" aria-label="Clear search">
@@ -1107,34 +1141,36 @@ export function ArtifactsView({
                   </button>
                 )}
               </label>
-              <select
+              {showFilters && <select
                 value={type}
                 onChange={(event) => {
                   setType(event.target.value);
                   setPage(1);
                 }}
                 className={inputCls}
-                aria-label="Artifact type"
+                aria-label="File type"
               >
                 <option value="">All types</option>
-                <option value="file">Files</option>
+                <option value="file">Other files</option>
                 <option value="text">Text</option>
                 <option value="json">JSON</option>
                 <option value="markdown">Markdown</option>
                 <option value="html">HTML</option>
-              </select>
+              </select>}
+              <button type="button" className="btn btn-secondary !px-2 !py-1 text-xs" aria-expanded={showFilters} disabled={detailedFilter}
+                title={detailedFilter ? "Clear the filters to hide them" : undefined} onClick={() => setFiltersOpen((value) => !value)}>Filters</button>
             </div>
-          </div>
+          </div>}
         </header>
         {error && <div className="m-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-950/30 dark:text-red-300">{error}</div>}
         <div className="min-h-0 flex-1 overflow-y-auto">
           {loading && items.length === 0 ? (
-            <div className="p-8 text-center text-sm text-surface-500">Loading artifacts…</div>
+            <div className="p-8 text-center text-sm text-surface-500">Loading files…</div>
           ) : items.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center text-surface-500">
               <FileText size={30} className="text-surface-300 dark:text-surface-600" />
-              <p className="text-sm">No artifacts match this workspace and filter.</p>
-              <p className="max-w-sm text-xs">Artifacts appear here after an agent uses <code>artifact_put</code>.</p>
+              <p className="text-sm">{filtered ? "No file matches this search." : "No files yet"}</p>
+              <p className="max-w-sm text-xs">{filtered ? "Change the search or the filters." : "Ask an agent to share a file. It appears here."}</p>
             </div>
           ) : viewMode === "grid" ? (
             <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-3 p-4">
@@ -1149,7 +1185,7 @@ export function ArtifactsView({
             </div>
           ) : (
             items.map((item) => (
-              <ArtifactRow key={item.artifact_id} item={item} active={selected?.artifact_id === item.artifact_id} onClick={() => openDetail(item.artifact_id)} />
+              <ArtifactRow key={item.artifact_id} item={item} agentName={agentName(item.created_by)} active={selected?.artifact_id === item.artifact_id} onClick={() => openDetail(item.artifact_id)} />
             ))
           )}
         </div>
@@ -1164,7 +1200,7 @@ export function ArtifactsView({
                 onClick={() => setPage((current) => Math.max(1, current - 1))}
                 disabled={page <= 1 || loading}
                 className="btn btn-secondary !px-2 !py-1 disabled:cursor-not-allowed disabled:opacity-40"
-                aria-label="Previous artifacts page"
+                aria-label="Previous files page"
                 data-testid="artifact-page-previous"
               >
                 <ChevronLeft size={14} /> Previous
@@ -1174,7 +1210,7 @@ export function ArtifactsView({
                 onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
                 disabled={page >= totalPages || loading}
                 className="btn btn-secondary !px-2 !py-1 disabled:cursor-not-allowed disabled:opacity-40"
-                aria-label="Next artifacts page"
+                aria-label="Next files page"
                 data-testid="artifact-page-next"
               >
                 Next <ChevronRight size={14} />
@@ -1192,28 +1228,32 @@ export function ArtifactsView({
               <h3 className="truncate text-sm font-semibold text-surface-900 dark:text-surface-100">{selected.name || selected.filename}</h3>
               <p className="truncate text-xs text-surface-500">{selected.filename}</p>
             </div>
-            <button type="button" onClick={() => setExpanded(true)} className="rounded p-1 text-surface-400 hover:bg-surface-100 hover:text-accent-600 dark:hover:bg-surface-800" aria-label="Open expanded artifact preview" title="Open expanded">
+            <button type="button" onClick={() => setExpanded(true)} className="rounded p-1 text-surface-400 hover:bg-surface-100 hover:text-accent-600 dark:hover:bg-surface-800" aria-label="Open a larger preview" title="Open expanded">
               <Maximize2 size={16} />
             </button>
-            <button type="button" onClick={() => setSelected(null)} className="rounded p-1 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label="Close artifact detail"><X size={16} /></button>
+            <button type="button" onClick={() => setSelected(null)} className="rounded p-1 text-surface-400 hover:bg-surface-100 dark:hover:bg-surface-800" aria-label="Close file details"><X size={16} /></button>
           </div>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pt-4">
             <div className="grid grid-cols-2 gap-3 text-xs">
               <Info label="Type" value={selected.artifact_type} />
               <Info label="Size" value={bytes(selected.size_bytes)} />
-              <Info label="Agent" value={selected.created_by || "anonymous"} />
+              <Info label="Agent" value={agentName(selected.created_by)} />
               <Info label="Created" value={dateTime(selected.created_at)} />
-            </div>
-            <div className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs ${selected.managed ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300" : "bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-300"}`}>
-              {selected.managed ? <HardDrive size={15} /> : <Database size={15} />}
-              {selected.managed ? "Payload stored in the configured artifact adapter" : "Legacy database record"}
             </div>
             <div>
               <div className="mb-2 flex items-center justify-between">
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-surface-500">Preview</h4>
                 {selected.available && <button type="button" onClick={download} className="flex items-center gap-1 rounded-lg border border-surface-200 px-2 py-1 text-xs text-surface-700 hover:bg-surface-50 dark:border-surface-700 dark:text-surface-200 dark:hover:bg-surface-800"><Download size={13} /> Download</button>}
               </div>
-              <ContentPreview artifact={selected} blobUrl={blobUrl} />
+              {/* The large view continues the video, so only one of the two plays. */}
+              {!(expanded && isVideo(selected)) && <ContentPreview artifact={selected} blobUrl={blobUrl} videoPosition={videoPosition} />}
+            </div>
+            <details className="rounded-lg border border-surface-200 px-3 py-2 text-xs dark:border-surface-700">
+              <summary className="cursor-pointer text-surface-500">Technical details</summary>
+              <div className="mt-3 space-y-4">
+            <div className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs ${selected.managed ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300" : "bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-300"}`}>
+              {selected.managed ? <HardDrive size={15} /> : <Database size={15} />}
+              {selected.managed ? "Stored in the file store" : "Stored in the database"}
             </div>
             {metadataEntries.length > 0 && (
               <div>
@@ -1221,8 +1261,10 @@ export function ArtifactsView({
                 <MetadataFields metadata={selected.metadata} />
               </div>
             )}
-            <Info label="Artifact ID" value={selected.artifact_id} mono />
+            <Info label="File ID" value={selected.artifact_id} mono />
             {selected.source_path && <Info label="Imported from" value={selected.source_path} mono />}
+              </div>
+            </details>
           </div>
         </ResizablePanel>
       )}
@@ -1231,6 +1273,7 @@ export function ArtifactsView({
           key={selected.artifact_id}
           artifact={selected}
           blobUrl={blobUrl}
+          videoPosition={videoPosition}
           onClose={() => setExpanded(false)}
           onDownload={download}
         />
