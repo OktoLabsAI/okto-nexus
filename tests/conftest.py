@@ -284,3 +284,19 @@ def _terminate(process: subprocess.Popen) -> None:
         process.wait(timeout=5)
     except subprocess.TimeoutExpired:
         pass
+
+
+@pytest.fixture
+def detached_processes():
+    """Skip when Windows does not let a process leave the job of its parent, as on some CI machines.
+
+    The service refuses to start there: it would end together with that job.
+    """
+    if os.name != "nt":
+        return
+    command = [sys.executable, "-c", ""]
+    assert subprocess.run(command, timeout=30).returncode == 0
+    try:
+        subprocess.run(command, timeout=30, creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB)
+    except PermissionError:
+        pytest.skip("This Windows job does not let a process leave it.")

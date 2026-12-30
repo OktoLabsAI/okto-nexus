@@ -45,6 +45,19 @@ def test_the_team_page_shows_exchanges_between_agents_and_their_work(world):  # 
         assert [(row["text"], row["status"]) for row in after["ended"]] == [("Review the cart\nin detail", "COMPLETED")]
 
 
+def test_exchanges_of_the_same_instant_keep_their_order(world):  # noqa: F811
+    with world.client() as client:
+        for agent in ("ana", "ben"):
+            client.post("/api/v1/agents", json={"agent_id": agent})
+        said = [f"Line {number}" for number in range(6)]
+        for text in said:
+            world.send("ana", "ben", text)
+        with world.deps.connection_factory.unit_of_work() as uow:
+            for table in ("messages", "message_deliveries"):
+                uow.connection.execute(f"UPDATE {table} SET created_at = (SELECT max(created_at) FROM messages)")
+        assert [row["preview"] for row in snapshot(client)["exchanges"]] == said[::-1]
+
+
 def test_a_handoff_in_plain_text_keeps_its_words(world):  # noqa: F811
     with world.client() as client:
         client.post("/api/v1/agents", json={"agent_id": "ana"})

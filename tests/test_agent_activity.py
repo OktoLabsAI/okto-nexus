@@ -153,6 +153,7 @@ def test_a_message_that_enters_the_terminal_is_the_task(world):  # noqa: F811
         client.post(f"/api/v1/consoles/{agent}/end", json={})
 
 
+@posix_only
 def test_another_machine_sees_the_state_and_not_the_words(world):  # noqa: F811
     from fastapi.testclient import TestClient
     with world.client() as client:
