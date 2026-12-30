@@ -83,7 +83,9 @@ def test_the_port_opens_only_when_the_person_expects_a_computer(lan):
         # The person did not ask for another one.
         with pytest.raises(Exception, match="does not expect"):
             lan.computer("other").run(lan.computer("other").join())
-        lan.wait(lambda: {row["id"]: row["available"] for row in listed(client)["machines"][0]["harnesses"]}["claude_code"])
+        # The list is empty until the computer told what it has.
+        found = lan.wait(lambda: listed(client)["machines"][0]["harnesses"])
+        assert next(row for row in found if row["id"] == "claude_code")["available"]
 
 
 def test_names_do_not_repeat_and_one_is_given_when_the_person_chose_none(lan):
