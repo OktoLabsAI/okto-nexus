@@ -44,6 +44,7 @@ class ProfileBody(BaseModel):
     instructions: str | None = Field(default=None, max_length=MAX_INSTRUCTIONS)
     permission_mode: str | None = Field(default=None, max_length=40)
     answers_messages: bool = False
+    accepts_calls: bool = False
     nexus_tools: bool = True
     thinking: str | None = Field(default=None, max_length=32)
     # Who the agent is on the screen. A field that is not sent does not change.
@@ -230,7 +231,7 @@ def build_router() -> APIRouter:
         deps, service = request.app.state.deps, request.app.state.agent_console
 
         def ask():
-            workspace_id = service.answering_workspace(agent_id)
+            workspace_id = service.answering_workspace(agent_id, stateless=body.stateless)
             return _build_message_service(deps).create_message(
                 workspace_id=workspace_id, from_agent_id="operator", body=body.text,
                 target={"strategy": "direct", "agent_id": agent_id}, stateless=body.stateless)

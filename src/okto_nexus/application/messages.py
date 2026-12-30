@@ -296,8 +296,9 @@ class MessageService:
         ``no_reply=True`` marks the message as final. It is delivered to every
         recipient inbox, but it never starts a runtime turn (no runtime operation).
 
-        ``stateless=True`` asks a persistent agent to answer without its saved
-        conversation: it neither reads nor changes it.
+        ``stateless=True`` starts a separate session of a persistent agent for
+        this message: it answers and ends, and the saved conversation of the
+        agent does not change. It fails when no recipient accepts it.
 
         ``_console_answer`` is INTERNAL: this process ran the agent itself, so
         no session credential exists to check. Every other gate stays active.
@@ -568,6 +569,13 @@ class MessageService:
             notification_actor = (self._runtime_results.authorize_notification_audience(uow,
                 result_id=_runtime_result_id, recipients=recipients) if _runtime_result_id else None)
 
+            answers = None if _nonexecuting_notification else self._console_answers()
+            called = frozenset()
+            if stateless:
+                if answers is None:
+                    raise OktoNexusError(ErrorCode.CONFLICT, "This Nexus cannot start sessions of agents.", {"stateless": True})
+                called = answers.callable(uow, sender_id=str(from_agent_id), recipient_ids=recipients)
+
             # Quantitative permission gates over the RESOLVED fan-out.
             max_recipients = perms.limit("max_recipients")
             if max_recipients > 0 and len(recipients) > max_recipients:
@@ -688,20 +696,24 @@ class MessageService:
                     now=now, source_result_id=_runtime_result_id)
             self._agents.touch(uow, agent_id=from_agent_id, at=now)
 
-            answers = None if _nonexecuting_notification else self._console_answers()
             answers_waiting = False
             # Fan out into each recipient's GLOBAL inbox (one delivery per agent).
             for recipient_id in recipients:
                 operation_id = None
+                call = recipient_id in called
                 delivery = self._deliveries.create(
                     uow,
                     delivery_id=new_delivery_id(),
                     message_id=message.message_id,
                     recipient_agent_id=recipient_id,
-                    status=DELIVERY_READ if _runtime_result_id and self._runtime_results.stored_only(uow,
+                    status=DELIVERY_READ if call or _runtime_result_id and self._runtime_results.stored_only(uow,
                         result_id=_runtime_result_id, recipient_id=recipient_id) else DELIVERY_UNREAD,
                     created_at=now,
                 )
+                if call:
+                    # The separate session is the only reader of this message.
+                    answers.call(uow, message=message, recipient_id=recipient_id, final=no_reply)
+                    continue
                 if self._runtime_planner and not (_runtime_result_id or _nonexecuting_notification or no_reply) and getattr(self._config, "feature_harness_integrations", False):
                     uow.connection.execute('SAVEPOINT recipient_runtime_admission')
                     try:
@@ -734,7 +746,6 @@ class MessageService:
                 if answers is not None and not operation_id and not any(
                         item["recipient_agent_id"] == recipient_id for item in runtime_rejections):
                     answers_waiting |= answers.enqueue(uow, message=message, recipient_id=recipient_id,
-                                                       stateless=stateless,
                                                        final=bool(no_reply or _runtime_result_id))
 
             # Emit the single message.created event INSIDE this transaction; the
@@ -767,6 +778,8 @@ class MessageService:
             rejected_recipients = {item['recipient_agent_id'] for item in runtime_rejections}
             data["recipients"] = [recipient for recipient in recipients if recipient not in rejected_recipients]
             data["delivered_count"] = len(data['recipients'])
+            if called:
+                data["stateless"] = sorted(called)
             if runtime_operations:
                 data["runtime_operations"] = runtime_operations
             if runtime_rejections:

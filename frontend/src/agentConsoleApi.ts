@@ -7,8 +7,9 @@ export interface ConsoleConversation {id: string; created_at: string; last_opene
 export interface ConsoleAgent {
   agent_id: string; name: string; active: boolean; color: string | null; avatar: string | null;
   harness: string; harness_label: string; project: string;
-  model: string | null; instructions: string | null; permission_mode: string | null; thinking: string | null; answers_messages: boolean; nexus_tools: boolean;
-  answering: boolean; waiting_messages: number; answers_paused: boolean;
+  model: string | null; instructions: string | null; permission_mode: string | null; thinking: string | null; answers_messages: boolean; accepts_calls: boolean; nexus_tools: boolean;
+  // `calls` are separate sessions that run now. They leave the conversation alone.
+  answering: boolean; calls: number; waiting_messages: number; answers_paused: boolean;
   conversations: ConsoleConversation[]; open_conversation: string | null;
 }
 export interface ConsoleModel {id: string; name: string; description: string | null; group: string | null; thinking: string[]}
@@ -16,7 +17,7 @@ export interface ConsoleModels {default_thinking: string[]; models: ConsoleModel
 export interface ConsoleList {allowed: boolean; harnesses: ConsoleHarness[]; items: ConsoleAgent[]}
 export interface ConsoleDefinition {
   harness: string; project_root: string; model: string | null; instructions: string | null; permission_mode: string | null;
-  thinking: string | null; answers_messages: boolean; nexus_tools: boolean;
+  thinking: string | null; answers_messages: boolean; accepts_calls: boolean; nexus_tools: boolean;
   // A field that is not sent does not change.
   name?: string; color?: string | null; avatar?: string | null;
 }

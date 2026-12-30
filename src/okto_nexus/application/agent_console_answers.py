@@ -13,7 +13,9 @@ from ..domain.agent_console import (
     TURN_WINDOW_SECONDS,
     ConsoleTurn,
     fit_answer,
+    handoff_prompt,
     live_prompt,
+    refusal,
     turn_answer,
     turn_prompt,
 )
@@ -21,7 +23,7 @@ from ..domain.base import iso_plus
 from ..domain.approvals import OPERATOR_AGENT_ID
 from ..domain.messages import is_no_reply, is_server_notice, parse_target
 from ..domain.targets import is_direct_target
-from ..errors import OktoNexusError
+from ..errors import ErrorCode, OktoNexusError
 from .agent_console import AgentConsoleService
 from .ports import AgentConsoleRepository, Clock, HarnessTurns
 
@@ -40,12 +42,13 @@ class AgentConsoleAnswers:
     hourly limit also stops two agents that keep writing to each other."""
 
     def __init__(self, *, factory, repository: AgentConsoleRepository, console: AgentConsoleService,
-                 turns: HarnessTurns, messages, inbox, agents, clock: Clock, config) -> None:
+                 turns: HarnessTurns, messages, handoffs, inbox, agents, clock: Clock, config) -> None:
         self._factory = factory
         self._repository = repository
         self._console = console
         self._turns = turns
         self._messages = messages
+        self._handoffs = handoffs
         self._inbox = inbox
         self._agents = agents
         self._clock = clock
@@ -53,24 +56,46 @@ class AgentConsoleAnswers:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._changed = asyncio.Event()
         self._owner: asyncio.Task | None = None
-        self._running: dict[str, asyncio.Task] = {}
+        self._running: dict[int, tuple[ConsoleTurn, asyncio.Task]] = {}
 
     # -- called by the message service, inside and after its transaction --
 
-    def enqueue(self, uow, *, message, recipient_id, stateless, final=False) -> bool:
+    def callable(self, uow, *, sender_id: str, recipient_ids) -> frozenset[str]:
+        """The recipients that Nexus starts for one task of this sender. The
+        person can always do it. Raises when there is none, because the sender
+        would wait for an answer that never comes."""
+        found = set()
+        for recipient_id in recipient_ids:
+            profile = self._repository.profile(uow, recipient_id) if recipient_id != sender_id else None
+            if profile is not None and (profile.accepts_calls or sender_id == OPERATOR_AGENT_ID):
+                found.add(recipient_id)
+        if not found:
+            raise OktoNexusError(ErrorCode.CONFLICT,
+                "Nexus cannot start a session of this agent for you. Send it again without stateless: it then waits in "
+                "the inbox of the agent. The person can allow it in the settings of the agent.",
+                {"stateless": True, "recipients": sorted(recipient_ids)})
+        return frozenset(found)
+
+    def call(self, uow, *, message, recipient_id, final=False, handoff_id=None) -> None:
+        """Start a separate session for one message or one handoff."""
+        self._repository.call(uow, agent_id=recipient_id, message_id=message.message_id, final=final,
+                              handoff_id=handoff_id, now=self._clock.now_iso())
+        uow.after_commit(self.wake)
+
+    def enqueue(self, uow, *, message, recipient_id, final=False) -> bool:
         if message.from_agent_id == recipient_id or is_server_notice(message.message_id, message.body):
             return False
         if final and recipient_id not in self._console.live() and not is_direct_target(
                 parse_target(message.target), recipient_id):
             return False
         return self._repository.enqueue_turn(uow, agent_id=recipient_id, message_id=message.message_id,
-                                             stateless=stateless, final=final, now=self._clock.now_iso())
+                                             final=final, now=self._clock.now_iso())
 
     def enqueue_handoff(self, uow, *, message, recipient_id) -> None:
         """A handoff notice for this agent alone. Its work and its result go
         through the handoff, so no text returns to the other agent."""
         if message.from_agent_id != recipient_id and self._repository.enqueue_turn(
-                uow, agent_id=recipient_id, message_id=message.message_id, stateless=False, final=True,
+                uow, agent_id=recipient_id, message_id=message.message_id, final=True,
                 now=self._clock.now_iso(), tools=True):
             uow.after_commit(self.wake)
 
@@ -89,7 +114,7 @@ class AgentConsoleAnswers:
 
     async def shutdown(self) -> None:
         self._loop = None
-        tasks = [task for task in (self._owner, *self._running.values()) if task is not None]
+        tasks = [task for task in (self._owner, *(task for _, task in self._running.values())) if task is not None]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -126,9 +151,10 @@ class AgentConsoleAnswers:
         if free <= 0:
             return
         _, terminals = self._console.busy()
-        for turn in await asyncio.to_thread(self._claim, frozenset(self._running), terminals, free):
+        busy = frozenset(turn.agent_id for turn, _ in self._running.values() if not turn.stateless)
+        for turn in await asyncio.to_thread(self._claim, busy, terminals, free):
             task = asyncio.create_task(self._answer(turn), name="agent-console-answer")
-            self._running[turn.agent_id] = task
+            self._running[turn.turn_id] = (turn, task)
 
     def _claim(self, busy, terminals, limit) -> list[ConsoleTurn]:
         now = self._clock.now_iso()
@@ -169,11 +195,18 @@ class AgentConsoleAnswers:
     async def _answer(self, turn: ConsoleTurn) -> None:
         launch = None
         try:
+            sender = await asyncio.to_thread(self._name, turn.sender_id)
+            if turn.handoff_id is not None:
+                work = await asyncio.to_thread(self._claim_handoff, turn)
+                if work is None:  # The sender took it back, or the agent already has it.
+                    await asyncio.to_thread(self._set, turn, "skipped")
+                    return
             launch = await self._console.begin_turn(turn, asyncio.current_task())
             if launch is None:
                 await asyncio.to_thread(self._set, turn, "waiting")
                 return
-            prompt = turn_prompt(turn, sender=await asyncio.to_thread(self._name, turn.sender_id))
+            prompt = (turn_prompt(turn, sender=sender) if turn.handoff_id is None
+                      else handoff_prompt(work["payload"], sender=sender))
             output, code = await self._turns.run(command=launch.command, directory=launch.directory, prompt=prompt,
                                                  environment=launch.environment)
             text = turn_answer(launch.harness, output, code)
@@ -192,7 +225,7 @@ class AgentConsoleAnswers:
             await self._finish(turn, "failed", "I could not answer this message because of an internal error.")
         finally:
             self._console.end_turn(turn, launch)
-            self._running.pop(turn.agent_id, None)
+            self._running.pop(turn.turn_id, None)
             self._changed.set()
 
     def _name(self, agent_id: str) -> str:
@@ -205,10 +238,27 @@ class AgentConsoleAnswers:
         with self._factory.unit_of_work() as uow:
             self._repository.set_turn(uow, turn.turn_id, state, self._clock.now_iso())
 
+    def _claim_handoff(self, turn: ConsoleTurn) -> dict | None:
+        try:
+            return self._handoffs.claim_call(workspace_id=turn.workspace_id, handoff_id=turn.handoff_id,
+                                             agent_id=turn.agent_id)
+        except OktoNexusError as error:
+            _LOG.info("A handoff was not started: %s", error.message)
+            return None
+
+    def _finish_handoff(self, turn: ConsoleTurn, state: str, answer: str | None) -> None:
+        """The result goes to the sender through the handoff itself."""
+        text = fit_answer(answer or "", int(self._config.max_inline_bytes) - 1024)
+        reason = refusal(text) if state == "answered" else text
+        work = dict(workspace_id=turn.workspace_id, handoff_id=turn.handoff_id, agent_id=turn.agent_id)
+        self._handoffs.finish_call(**work, **({"result": text or None} if reason is None else {"reason": reason}))
+
     async def _finish(self, turn: ConsoleTurn, state: str, answer: str | None) -> None:
         def finish():
             try:
-                if answer is not None:
+                if turn.handoff_id is not None:
+                    self._finish_handoff(turn, state, answer)
+                elif answer is not None:
                     self._messages.create_message(
                         workspace_id=turn.workspace_id, from_agent_id=turn.agent_id,
                         subject=f"Re: {turn.subject}"[:200] if turn.subject else None,

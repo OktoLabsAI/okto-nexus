@@ -73,6 +73,8 @@ class AgentConsoleService:
         self._free = lambda: None
         self._opening: dict[str, asyncio.Lock] = {}
         self._turns: dict[str, asyncio.Task] = {}
+        # Separate sessions by turn. They never hold the conversation of the agent.
+        self._calls: dict[int, tuple[str, asyncio.Task]] = {}
         # Open terminals that can receive a message. Other threads read it.
         self._live: frozenset[str] = frozenset()
         self._versions: dict[str, str | None] = {}
@@ -157,6 +159,7 @@ class AgentConsoleService:
             waiting, recent = counts.get(item["agent_id"], (0, 0))
             item.update(open_conversation=self._current(item["agent_id"]),
                         answering=item["agent_id"] in self._turns, waiting_messages=waiting,
+                        calls=sum(agent_id == item["agent_id"] for agent_id, _ in list(self._calls.values())),
                         answers_paused=waiting > 0 and recent >= MAX_TURNS_PER_WINDOW)
         return result
 
@@ -164,12 +167,12 @@ class AgentConsoleService:
         """The harness of every persistent agent, for the lists that show all agents."""
         return {profile.agent_id: profile.harness for profile, _ in self._repository.profiles(uow)}
 
-    def answering_workspace(self, agent_id: str) -> str:
+    def answering_workspace(self, agent_id: str, *, stateless: bool = False) -> str:
         with self._factory.unit_of_work(write=False) as uow:
             profile = self._repository.profile(uow, agent_id)
         if profile is None:
             raise OktoNexusError(ErrorCode.NOT_FOUND, "This agent has no console.", {})
-        if not profile.answers_messages:
+        if not (profile.answers_messages or stateless):
             raise OktoNexusError(ErrorCode.CONFLICT, "Let this agent answer messages before you ask it.", {})
         return profile.workspace_id
 
@@ -189,13 +192,15 @@ class AgentConsoleService:
         return candidate
 
     def save(self, uow, *, agent_id, harness, project_root, model=None, instructions=None,
-             permission_mode=None, answers_messages=False, nexus_tools=True, thinking=None) -> ConsoleProfile:
+             permission_mode=None, answers_messages=False, nexus_tools=True, thinking=None,
+             accepts_calls=False) -> ConsoleProfile:
         """Store the definition. The caller owns authorization and the transaction."""
         harness = validate_harness(harness)
         profile_fields = dict(model=validate_model(model), instructions=validate_instructions(instructions),
                               permission_mode=validate_permission_mode(harness, permission_mode),
                               thinking=validate_thinking(thinking),
-                              answers_messages=bool(answers_messages), nexus_tools=bool(nexus_tools))
+                              answers_messages=bool(answers_messages), nexus_tools=bool(nexus_tools),
+                              accepts_calls=bool(accepts_calls))
         folder = os.path.expanduser(str(project_root or "").strip())
         if not os.path.isabs(folder):
             raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "Enter the full path of the project folder.", {})
@@ -316,12 +321,13 @@ class AgentConsoleService:
             return launch.native_session_id
 
     async def close(self, agent_id: str) -> bool:
-        turn = self._turns.get(agent_id)
-        if turn is not None:
-            turn.cancel()
-            await asyncio.wait({turn})
+        work = {task for owner, task in (*self._turns.items(), *self._calls.values()) if owner == agent_id}
+        for task in work:
+            task.cancel()
+        if work:
+            await asyncio.wait(work)
         async with self._opening.setdefault(agent_id, asyncio.Lock()):
-            return await self._terminals.close(agent_id) or turn is not None
+            return await self._terminals.close(agent_id) or bool(work)
 
     # -- messages into an open terminal ----------------------------------
 
@@ -348,11 +354,17 @@ class AgentConsoleService:
             if not turn.stateless and self._terminals.current(turn.agent_id) is not None:
                 return None
             launch = await asyncio.to_thread(self._prepare, turn.agent_id, None if turn.stateless else "last", turn=True)
-            self._turns[turn.agent_id] = task
+            if turn.stateless:
+                self._calls[turn.turn_id] = (turn.agent_id, task)
+            else:
+                self._turns[turn.agent_id] = task
             return launch
 
     def end_turn(self, turn, launch: ConsoleLaunch | None) -> None:
-        self._turns.pop(turn.agent_id, None)
+        if turn.stateless:
+            self._calls.pop(turn.turn_id, None)
+        else:
+            self._turns.pop(turn.agent_id, None)
         if launch is not None:
             self._keys.revoke(launch.key)
 

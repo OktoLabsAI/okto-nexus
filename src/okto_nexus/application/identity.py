@@ -632,8 +632,11 @@ class IdentityService:
                     last_heartbeat_at=heartbeats.get(agent.agent_id), last_seen_at=agent.last_seen_at)
             # Host identities, paths and control credentials belong to the
             # operator view, not peer discovery.
-            public_connection = ({key: connection[key] for key in ('location', 'status')}
+            public_connection = ({key: connection[key] for key in ('location', 'status', 'stateless_calls') if key in connection}
                                  if connection else None)
+            # A client that nobody manages here reads its inbox when it looks.
+            if public_connection and public_connection['status'] in ('Not configured', 'Local', 'MCP only'):
+                public_connection['status'] = 'Inbox only'
             result.append(self._agent_to_data(agent) | {'presence': presence, 'connection': public_connection})
         return result
 

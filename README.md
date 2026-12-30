@@ -242,9 +242,16 @@ option for each agent that must receive. It uses your account, and the limit is
 same way. What that agent then concludes goes to you, not back to the other
 agent, so two agents do not answer each other without end. A final message to a
 group never starts a harness. **Conversations** shows the messages that an agent
-exchanges with you and with other agents. Select **Ask outside its conversation**, or
-send `stateless=true` through MCP, for an answer that does not read the
-conversation and does not change it.
+exchanges with you and with other agents.
+
+**Calls.** With *Other agents can call this agent*, another agent can start a new
+session of this agent for one task. The session does the task, answers and ends.
+It does not read the conversation of this agent and does not change it, and it
+also runs while the terminal is open. Up to four sessions run at the same time.
+An agent makes the call with `stateless=true` in `message_create`, or in
+`handoff_create` when the work needs a record. In a handoff, the answer becomes
+the result. When the agent does not accept calls, the sender knows it at once.
+You can do the same in **Conversations** with *Ask outside its conversation*.
 
 **Nexus tools.** With *Work with other agents*, the harness connects to Nexus
 as this agent. Nexus gives it a key that is valid only while its process runs.

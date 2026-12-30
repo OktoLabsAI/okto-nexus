@@ -162,6 +162,7 @@ _P_VERIFY_AGENT = (
     "resolved AT VERIFY TIME. The claimant (claimed_by) is always refused. "
     "REQUIRED."
 )
+_P_STATELESS = "New session for this alone: its answer is the result."
 #: I5 DAG param (spec 6522ad1f). Fail-closed like the verification contract:
 #: while feature_dag is OFF the param is REJECTED, never accepted-and-ignored.
 _P_DEPENDS_ON = (
@@ -324,12 +325,13 @@ def register(server: Any, deps: Any) -> None:
         verify_by: Annotated[Any, Field(description=_P_VERIFY_BY)] = None,
         depends_on: Annotated[Any, Field(description=_P_DEPENDS_ON)] = None,
         session_id: Annotated[str | None, Field(description=_P_SESSION_OPT)] = None,
-        session_secret: Annotated[str | None, Field(description="Optional session proof for creator affinity; never persisted. Without proof session_id is attribution only.")] = None,
+        session_secret: Annotated[str | None, Field(description="Optional session proof for creator affinity; never persisted.")] = None,
         project_root: Annotated[str | None, Field(description=_P_ROOT)] = None,
         workspace_id: Annotated[str | None, Field(description=_P_WSID)] = None,
         client_request_id: Annotated[str | None, Field(description="Optional durable request ID: 30-day deduplication with metadata references. Recover via coordination_request_get; details in tool docs.")] = None,
+        stateless: Annotated[bool, Field(description=_P_STATELESS)] = False,
     ) -> dict[str, Any]:
-        """Create an OPEN handoff (validates target/visibility); emit handoff.created. After creating, poll handoff_get for status/result. Full docs: okto-nexus://reference/tool-docs/handoff."""
+        """Create an OPEN handoff (validates target/visibility); emit handoff.created. The outcome reaches your inbox. Full docs: okto-nexus://reference/tool-docs/handoff."""
         require_json_object_param("target", target, required=True)
         return service.handoff_create(
             project_root=project_root,
@@ -345,6 +347,7 @@ def register(server: Any, deps: Any) -> None:
             session_id=session_id,
             session_secret=session_secret,
             client_request_id=client_request_id,
+            stateless=stateless,
         )
 
     @server.tool()

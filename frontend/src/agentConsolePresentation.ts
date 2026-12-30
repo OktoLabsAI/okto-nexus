@@ -29,16 +29,18 @@ export function conversationLabel(timestamp: string, now = new Date()): string {
 }
 
 interface AgentActivity {
-  active: boolean; open_conversation: string | null; answering: boolean; waiting_messages: number;
+  active: boolean; open_conversation: string | null; answering: boolean; calls: number; waiting_messages: number;
   answers_paused: boolean; conversations: {last_opened_at: string}[];
 }
 /** One short state for the card. `live` means that the harness runs now. */
 export function agentActivity(agent: AgentActivity, now = new Date()): {text: string; live: boolean} {
   const count = agent.waiting_messages;
   const waiting = count === 0 ? '' : count === 1 ? '1 message waiting' : `${count} messages waiting`;
+  const calls = agent.calls === 0 ? '' : agent.calls === 1 ? '1 separate task' : `${agent.calls} separate tasks`;
   if (!agent.active) return {text: 'Disabled', live: false};
-  if (agent.answering) return {text: ['Answering a message', waiting].filter(Boolean).join(' · '), live: true};
-  if (agent.open_conversation) return {text: ['Terminal running', waiting].filter(Boolean).join(' · '), live: true};
+  if (agent.answering) return {text: ['Answering a message', calls, waiting].filter(Boolean).join(' · '), live: true};
+  if (agent.open_conversation) return {text: ['Terminal running', calls, waiting].filter(Boolean).join(' · '), live: true};
+  if (calls) return {text: [`Working on ${calls}`, waiting].filter(Boolean).join(' · '), live: true};
   if (agent.answers_paused) return {text: `Hourly limit reached · ${waiting}`, live: false};
   if (waiting) return {text: waiting, live: false};
   const last = agent.conversations[0];

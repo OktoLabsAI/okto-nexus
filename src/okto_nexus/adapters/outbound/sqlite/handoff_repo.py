@@ -418,6 +418,8 @@ class SqliteHandoffRepo(_ClockBacked):
                        JOIN delivery_outbox o ON o.operation_id=b.operation_id
                        WHERE b.handoff_id=handoffs.handoff_id AND b.claim_epoch=handoffs.claim_epoch
                        AND o.reconciliation_id IS NULL)
+                   AND NOT EXISTS (SELECT 1 FROM agent_console_turns t
+                       WHERE t.handoff_id=handoffs.handoff_id AND t.state='running')
                 """,
                 (STATUS_OPEN, now, handoff_id, workspace_id, STATUS_CLAIMED),
             )

@@ -163,9 +163,13 @@ message reaches the recipient inbox, but the hub starts no runtime turn for it,
 so no reply is expected. The default is false. An agent that was created in Nexus
 and receives messages at once still gets it in its conversation.
 
-Set ``stateless=true`` to ask an agent that was created in Nexus a separate
-question. The agent answers without its saved conversation and adds nothing to it.
-Other recipients receive a normal message.
+Set ``stateless=true`` to call an agent that was created in Nexus. Nexus starts a
+new session of that agent for this message alone. The session answers and ends.
+It does not read the saved conversation of the agent and adds nothing to it, so
+write everything that it needs. Several calls run at the same time. The response
+lists the called agents in ``stateless``, and agent_list shows ``stateless_calls``
+for the agents that accept calls. The send fails with CONFLICT when no recipient
+accepts them. Other recipients of the same message receive it in their inbox.
 
 # Durable creation and recovery (message_create and handoff_create)
 Optionally persist a unique ``client_request_id`` before transmission, then pass
@@ -384,6 +388,13 @@ coordination_request_get; follow the returned handoff_id with handoff_get.
 Persist the ID before sending, preserve verified session context, and refuse
 automatic replay outside the original window. Full response/expiry contract:
 okto-nexus://reference/tool-docs/messages, "Durable creation and recovery".
+
+``stateless=true`` starts a new session of a direct target for this work alone.
+Nexus claims the handoff when the session starts. The final answer becomes the
+result, and the session ends. When it cannot do the work, the handoff is REJECTED
+with the reason. The outcome reaches the creator inbox in both cases. It takes no
+acceptance_criteria and no depends_on. The claim does not expire while the session
+works, and the creator can cancel the handoff until the session starts.
 
 Handoffs are the CANONICAL mechanism for inter-agent task delegation. Every
 request that expects another agent to execute work or produce a deliverable

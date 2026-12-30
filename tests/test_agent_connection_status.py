@@ -12,6 +12,7 @@ def status_db():
     conn.row_factory = sqlite3.Row
     conn.executescript('''
     CREATE TABLE agents(agent_id TEXT);
+    CREATE TABLE agent_console_profiles(agent_id TEXT,answers_messages INTEGER,accepts_calls INTEGER);
     CREATE TABLE runtime_dispatcher_owner(owner_key TEXT,owner_id TEXT,lease_expires_at TEXT);
     INSERT INTO runtime_dispatcher_owner VALUES('dispatcher','local-owner','2026-10-05T12:00:40Z');
     CREATE TABLE execution_agent_recovery(server_id TEXT,executor_id TEXT,agent_id TEXT,generation INTEGER,state TEXT);

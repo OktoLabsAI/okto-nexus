@@ -175,7 +175,7 @@ function Silent({agent, allowed, onChanged}: {agent: ConsoleAgent; allowed: bool
   const allow = () => {
     setBusy(true); setError(null);
     agentConsoleApi.save(agent.agent_id, {harness: agent.harness, project_root: agent.project, model: agent.model, instructions: agent.instructions,
-      permission_mode: agent.permission_mode, thinking: agent.thinking, nexus_tools: agent.nexus_tools, answers_messages: true})
+      permission_mode: agent.permission_mode, thinking: agent.thinking, nexus_tools: agent.nexus_tools, accepts_calls: agent.accepts_calls, answers_messages: true})
       .then(onChanged).catch(reason => setError((reason as Error).message)).finally(() => setBusy(false));
   };
   return <div className="flex flex-wrap items-center gap-3 text-sm">

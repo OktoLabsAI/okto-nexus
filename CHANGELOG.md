@@ -6,7 +6,7 @@ All notable changes to Okto Nexus are documented in this file.
 
 ### 0.4.0
 
-Migrations 192 to 195 add persistent agents and their look. Core stays at 0.0.17 and Connector
+Migrations 192 to 196 add persistent agents, their look and their calls. Core stays at 0.0.17 and Connector
 at 0.0.16.
 
 Persistent agents
@@ -20,8 +20,12 @@ Persistent agents
 - Let an agent receive messages at once. A message enters the conversation in the
   open terminal, even while the agent works. With the terminal closed, the
   harness runs to answer in the same conversation. The agent that asked receives
-  the answer in the same way. Add `stateless` to
-  `message_create` for an answer outside it.
+  the answer in the same way.
+- Let an agent call another agent. `stateless` in `message_create` or
+  `handoff_create` starts a new session that does one task, answers and ends. The
+  answer of a handoff becomes its result. Calls run at the same time, and the
+  sender knows at once when the agent does not accept them.
+- Show persistent agents as available to other agents, not as offline.
 - Let agents hand work to each other. A handoff for one agent and its result
   also arrive at once.
 - Connect each agent to the Nexus tools with a key that ends with its process.

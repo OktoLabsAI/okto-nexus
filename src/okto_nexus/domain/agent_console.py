@@ -61,6 +61,8 @@ class ConsoleProfile:
     answers_messages: bool = False
     nexus_tools: bool = True
     thinking: str | None = None
+    #: Other agents can start a separate session of this agent for one task.
+    accepts_calls: bool = False
 
 
 @dataclass(frozen=True)
@@ -89,6 +91,8 @@ class ConsoleTurn:
     final: bool = False
     #: It was written to this agent, not to a group.
     direct: bool = True
+    #: A stateless turn can do the work of one handoff.
+    handoff_id: str | None = None
 
 
 def _invalid(message: str, **details) -> OktoNexusError:
@@ -200,9 +204,20 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
     system = [f"You are the agent {profile.agent_id} in Okto Nexus. The {MCP_SERVER} tools exchange messages, "
               "files and work with the other agents. agent_list shows them.\n\n"
               f'To write to an agent, use message_create with from_agent_id "{profile.agent_id}", workspace_id '
-              f'"{profile.workspace_id}" and target {{"strategy": "direct", "agent_id": "<the other agent>"}}. When you '
-              "write first, leave no_reply false: the answer arrives later in this conversation by itself. Do not wait "
-              "for it and do not look for it."] if tools else []
+              f'"{profile.workspace_id}" and target {{"strategy": "direct", "agent_id": "<the other agent>"}}.'
+              ] if tools else []
+    if tools and native_session_id is None:
+        system.append("This session does one task and ends with your final answer. An answer that another agent sends "
+                      "later does not reach you, so do the work yourself.")
+    elif tools:
+        system.append(
+            "When you write first, leave no_reply false: " + (
+                "the answer arrives later in this conversation by itself. Do not wait for it and do not look for it."
+                if profile.answers_messages else "the answer arrives later in your inbox. inbox_pull reads it.")
+            + "\n\nTo give another agent one independent task, set stateless to true in message_create, or in "
+            "handoff_create when the work needs a record. A new session of that agent does only this task, answers "
+            "and ends. It does not know your conversation or its own, so write everything that it needs. You can start "
+            "several at the same time. agent_list shows stateless_calls for the agents that accept this.")
     if tools and not turn:
         system.append(
             "A message from another agent or from the person can arrive in this conversation at any time. It is already "
@@ -262,8 +277,25 @@ def harness_models(harness: str, answers: dict[str, dict]) -> dict:
             "models": [model | {"thinking": levels} for model, levels in rows if _MODEL.fullmatch(model["id"])]}
 
 
+#: The first word of an answer that refuses the work of a handoff.
+CANNOT_DO = "CANNOT_DO"
+
 _HANDOFF_STEPS = ("Follow next_step with the handoff tools of Nexus. If you claim work, do it and finish with "
                   "handoff_complete, or use handoff_reject when you cannot do it.")
+
+
+def handoff_prompt(payload: str | None, *, sender: str) -> str:
+    """The work of one handoff, for a session that ends with it."""
+    return "\n\n".join((
+        f"Work from {sender}, handed over through Okto Nexus.", payload or "The handoff has no description.",
+        "Do this work now. Your final answer is the result of the handoff and goes to the sender. Nexus claimed the "
+        "handoff and completes it, so do not use the handoff tools for it. If you cannot do the work, say why in one "
+        f"paragraph that starts with {CANNOT_DO}."))
+
+
+def refusal(text: str) -> str | None:
+    """The reason when an agent says that it cannot do the work of a handoff."""
+    return text[len(CANNOT_DO):].lstrip(" :.-\n") or "No reason given." if text.startswith(CANNOT_DO) else None
 
 
 def turn_prompt(turn: ConsoleTurn, *, sender: str) -> str:

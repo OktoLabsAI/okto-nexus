@@ -24,6 +24,7 @@ export function AgentDefinitionForm({agent, others, harnesses, projects, onClose
   const [instructions, setInstructions] = useState(agent?.instructions ?? '');
   const [mode, setMode] = useState(agent?.permission_mode ?? '');
   const [answers, setAnswers] = useState(agent?.answers_messages ?? false);
+  const [calls, setCalls] = useState(agent?.accepts_calls ?? true);
   const [tools, setTools] = useState(agent?.nexus_tools ?? true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +35,7 @@ export function AgentDefinitionForm({agent, others, harnesses, projects, onClose
     setBusy(true); setError(null);
     const definition = {name: name.trim(), ...look, harness, project_root: project.trim(), model: model.trim() || null,
       instructions: instructions.trim() || null, permission_mode: modes.includes(mode) ? mode : null, thinking: thinking || null,
-      answers_messages: answers, nexus_tools: tools};
+      answers_messages: answers, accepts_calls: calls, nexus_tools: tools};
     (agent ? agentConsoleApi.save(agent.agent_id, definition) : agentConsoleApi.create(definition))
       .then(result => onSaved(result.agent_id))
       .catch(reason => {setError((reason as Error).message); setBusy(false);});
@@ -68,6 +69,9 @@ export function AgentDefinitionForm({agent, others, harnesses, projects, onClose
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={answers} onChange={event => setAnswers(event.target.checked)}/>
         <span><span className="font-medium">Receive messages at once</span>
           <span className="block text-xs text-surface-500">A message from you or from another agent enters its conversation, even while it works. With the terminal closed, the agent runs to answer. This uses your account, up to 60 messages per hour. Otherwise messages wait in its inbox until it looks.</span></span></label>
+      <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={calls} onChange={event => setCalls(event.target.checked)}/>
+        <span><span className="font-medium">Other agents can call this agent</span>
+          <span className="block text-xs text-surface-500">Each call starts a new session that does one task, answers and ends. The conversation of the agent does not change. This also uses your account and the same hourly limit.</span></span></label>
       {agent?.open_conversation && <p className="text-xs text-surface-500">The harness is running now. Stop it and open it again to use the changes.</p>}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}</p>}
     </form>
