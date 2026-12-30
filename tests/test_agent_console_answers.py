@@ -251,7 +251,8 @@ def test_turn_arguments_and_answers():
     assert harness_arguments(pi, None, turn=True) == ("--print", "--no-session")
     claude = ConsoleProfile("a", "w", "claude_code", permission_mode="plan")
     assert harness_arguments(claude, "id", resume=True, turn=True) == (
-        "--print", "--output-format", "json", "--resume", "id", "--permission-mode", "plan")
+        "--print", "--output-format", "json", "--resume", "id", "--system-prompt-snapshot", "off",
+        "--permission-mode", "plan")
     assert turn_answer("pi", " done \n", 0) == "done"
     for output, code in (("", 0), ("text", 0), ('{"is_error": true, "result": "no"}', 0), ('{"result": "x"}', 1)):
         with pytest.raises(OktoNexusError):
@@ -456,3 +457,18 @@ def test_the_harness_learns_how_a_message_arrives():
             assert "leave no_reply false" in system(harness, **arguments)
         assert "can arrive in this conversation" not in system(harness, turn=True)
     assert "who sent it" in system("claude_code") and "who sent it" not in system("pi")
+
+
+def test_a_resumed_or_copied_conversation_reads_the_present_instructions():
+    """Claude Code records the system text of the first message and uses it again. An agent
+    in a copy would not know who it is. It also announces that all tools of a server left
+    when only some of them did, so the text says that they work."""
+    profile = ConsoleProfile("reviewer", "work_1", "claude_code")
+    for more in ({}, {"resume": True}, {"copied_from": "old"}, {"resume": True, "turn": True}):
+        arguments = harness_arguments(profile, "id", tools=True, **more)
+        assert arguments[arguments.index("--system-prompt-snapshot") + 1] == "off"
+        assert "tools work now" in arguments[-1] and "mcp__okto-nexus-agent__* is no longer available" in arguments[-1]
+    alone = harness_arguments(profile, None, tools=True, turn=True)
+    assert "--system-prompt-snapshot" not in alone and "tools work now" not in alone[-1]
+    pi = harness_arguments(ConsoleProfile("reviewer", "work_1", "pi"), "id", tools=True)
+    assert "--system-prompt-snapshot" not in pi and "tools work now" not in pi[-1]

@@ -6,7 +6,7 @@ All notable changes to Okto Nexus are documented in this file.
 
 ### 0.4.0
 
-Migrations 192 to 196 add persistent agents, their look and their calls. Core stays at 0.0.17 and Connector
+Migrations 192 to 197 add persistent agents, their look, their calls and their copied sessions. Core stays at 0.0.17 and Connector
 at 0.0.16.
 
 Persistent agents
@@ -38,6 +38,8 @@ Persistent agents
 - Connect each agent to the Nexus tools with a key that ends with its process.
 - Give persistent agents a short list of 20 Nexus tools and short instructions.
   They read about half of the text at each start. Permissions do not change.
+- Use the present instructions of an agent also in a conversation that continues,
+  and in a copied session. Claude Code kept the text of the first message.
 - Know when an agent works, waits for its person or is idle, and what it works on.
   The harness reports it without a model. Another machine sees the state only.
 - Deliver a message to all agents of a project also to its persistent agents.

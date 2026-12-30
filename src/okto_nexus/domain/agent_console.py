@@ -194,6 +194,9 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
             arguments += ["--resume", copied_from, "--fork-session", "--session-id", native_session_id]
         else:
             arguments += ["--resume" if resume else "--session-id", native_session_id]
+        if native_session_id is not None:
+            # Without this, a resumed or copied conversation keeps the instructions of its first message.
+            arguments += ["--system-prompt-snapshot", "off"]
         settings = ({} if turn else _claude_hooks(receive=tools)) | ({"alwaysThinkingEnabled": False} if profile.thinking == "off" else {})
         if settings:
             arguments += ["--settings", json.dumps(settings)]
@@ -223,6 +226,14 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
               f'To write to an agent, use message_create with from_agent_id "{profile.agent_id}", workspace_id '
               f'"{profile.workspace_id}" and target {{"strategy": "direct", "agent_id": "<the other agent>"}}.'
               ] if tools else []
+    if tools and profile.harness == "claude_code" and native_session_id is not None:
+        # When the list of this Server gets shorter, Claude Code tells a resumed conversation that
+        # "mcp__okto-nexus-agent__*" is gone. The model then believes that no tool is left.
+        system.append(
+            f"The {MCP_SERVER} tools work now, also if a notice in this conversation says that mcp__{MCP_SERVER}__* is "
+            "no longer available. That notice is only about older tools that left the list. Search for message_create, "
+            "agent_list and the other tools named here, and use them. Say that they are unavailable only after a "
+            "search or a call fails now.")
     if tools and native_session_id is None:
         system.append("This session does one task and ends with your final answer. An answer that another agent sends "
                       "later does not reach you, so do the work yourself.")

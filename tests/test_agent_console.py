@@ -188,8 +188,8 @@ def test_terminal_is_real_and_the_conversation_survives(setup):
         assert ws.receive_json() == {"type": "start", "replay": False}
         seen = read_until(ws, "SIZE")
         ready = json.loads(re.search(r"READY (\{.*\})", seen)[1])
-        assert ready["args"][:3] == ["--session-id", conversation, "--settings"]
-        assert ready["args"][4:] == ["--model", "opus", "--permission-mode", "plan",
+        assert ready["args"][:5] == ["--session-id", conversation, "--system-prompt-snapshot", "off", "--settings"]
+        assert ready["args"][6:] == ["--model", "opus", "--permission-mode", "plan",
                                      "--append-system-prompt", "Agent instructions:\nBe brief."]
         assert ready["key"] is None  # This Server has no address for the harness.
         assert ready["tty"] and ready["foreground"] and ready["term"] == "xterm-256color"
@@ -346,7 +346,8 @@ def test_each_harness_receives_thinking_in_its_own_words():
     def arguments(harness, thinking, **extra):
         return harness_arguments(ConsoleProfile("a", "w", harness, thinking=thinking), "id", **extra)
 
-    assert arguments("claude_code", None, turn=True) == ("--print", "--output-format", "json", "--session-id", "id")
+    assert arguments("claude_code", None, turn=True) == (
+        "--print", "--output-format", "json", "--session-id", "id", "--system-prompt-snapshot", "off")
     assert arguments("claude_code", "high", turn=True)[-2:] == ("--effort", "high")
     assert json.loads(arguments("claude_code", "off", turn=True)[-1]) == {"alwaysThinkingEnabled": False}
     terminal = arguments("claude_code", "off")

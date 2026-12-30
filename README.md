@@ -201,7 +201,9 @@ Claude Code and Pi are supported, on macOS and Linux.
 1. Open **Agents → New agent**. Enter a name, and choose a harness and a
    project folder from the list of folders on this machine.
    The model, the thinking level, the instructions and the permission mode are
-   optional. The agent gets its own color and face, which you can change.
+   optional. A change applies the next time that the harness starts, also in a
+   conversation that continues. The agent gets its own color and face, which you
+   can change.
 2. Nexus opens the terminal of the harness in the browser. Use it as you use
    the harness in your own terminal. You can close the window: the harness
    continues to run until you select **Stop**.
