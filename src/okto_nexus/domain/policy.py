@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from . import governance
+from .approvals import OPERATOR_AGENT_ID
 from .tag_selector import (
     scope_selector,
     selector_matches,
@@ -589,6 +590,8 @@ def audience_reachable(
         and str(sender_id) == str(recipient_id)
     ):
         return True
+    if OPERATOR_AGENT_ID in (sender_id, recipient_id):
+        return True  # The person who operates Nexus is not one of the agents.
     return audience_permits(
         sender_sources, "outbound", recipient_tags
     ) and audience_permits(recipient_sources, "inbound", sender_tags)

@@ -17,7 +17,7 @@ from ..domain.attention import occurrence
 from ..domain.inbox import requires_known_recipient
 from ..domain.messages import parse_target
 from ..domain.permissions import PermissionSet
-from ..domain.policy import PolicyVersion, audience_permits, resolve_effective_sources
+from ..domain.policy import PolicyVersion, resolve_effective_sources
 from ..domain.routing import RoutingAgent, can_agent_see_event, is_agent_eligible
 from ..domain.runtime_context import RuntimeRequestContext
 from ..domain.tag_selector import reachable
@@ -97,6 +97,7 @@ def prepare_graph(rows, check_budget=None):
         encoded = json.dumps([asdict(source) for source in sources], sort_keys=True, separators=(',', ':'))
         graph['governance'][identity] = hashlib.sha256(encoded.encode()).hexdigest()
         graph['governance_sources'][identity] = sources
+        agent['policy_audiences'] = [source.audience for source in sources if source.audience]
         graph['governance_refs'][identity] = [ref('agent_policy_bindings', identity, row['position']) for row in bindings] + [
             ref('policy_versions', source.policy_id, source.version) for source in sources if source.version is not None]
     graph['automation_overrides'] = {row['agent_id']: row for row in rows['agent_runtime_overrides']}
@@ -373,8 +374,6 @@ def _notice(graph, work, message, now):
         capabilities=json.loads(recipient.capabilities) if isinstance(recipient.capabilities, str) else recipient.capabilities, tags=recipient.tags)
     if (not reachable(sender, recipient) or not PermissionSet(sender.permissions).allows('handoffs', 'create')
             or not PermissionSet(recipient.permissions).allows('handoffs', 'work')
-            or not audience_permits(graph['governance_sources'][sender.agent_id], 'outbound', recipient.tags)
-            or not audience_permits(graph['governance_sources'][recipient.agent_id], 'inbound', sender.tags)
             or not can_agent_see_event(view, handoff, now) or not is_agent_eligible(view, handoff['target'], handoff['created_at'], now)):
         raise AuthorityDenied('handoff_notice_authority_changed', refs)
 

@@ -465,7 +465,6 @@ def test_managed_message_uses_canonical_sender_audience_permissions_and_policy(q
         ('sender credential', "UPDATE agents SET api_key_hash='rotated' WHERE agent_id='operator'"),
         ('sender permission', "UPDATE agents SET permissions='{\"messages\":{\"send_direct\":false}}' WHERE agent_id='operator'"),
         ('recipient retired', "UPDATE agents SET is_active=0 WHERE agent_id='subject'"),
-        ('audience', "UPDATE agents SET comm_scope='{\"inbound\":{\"team\":[\"blocked\"]}}' WHERE agent_id='subject'"),
         ('endpoint revision', "UPDATE agent_endpoints SET revision=revision+1"),
         ('profile revision', "UPDATE runtime_profiles SET revision=revision+1"),
         ('method disabled', "INSERT INTO agent_connection_methods(agent_id,method,enabled) VALUES('subject','codex_app_server',0)"),
@@ -679,6 +678,8 @@ def test_pending_relay_rechecks_original_actor_and_ancestor_configuration(relay_
                 ("UPDATE agents SET api_key_hash='rotated' WHERE agent_id='caller'", ()),
                 ("UPDATE agent_endpoints SET public_config=json_set(public_config,'$.relay_results',json('false')) WHERE endpoint_id=?", (first['endpoint_id'],)),
                 ("INSERT INTO agent_policy_bindings(agent_id,position,source,audience,governance,created_at) VALUES('caller',0,'inline',NULL,'[]','2026-01-01T00:00:00Z')", ()),
+                ("UPDATE agents SET comm_scope='{\"inbound\":{\"team\":[\"blocked\"]}}' WHERE agent_id='observer'", ()),
+                ("INSERT INTO agent_policy_bindings(agent_id,position,source,audience,governance,created_at) VALUES('observer',0,'inline','{\"inbound\":{\"team\":[\"blocked\"]}}','[]','2026-01-01T00:00:00Z')", ()),
             ):
                 uow.connection.execute('SAVEPOINT relay_change')
                 try:
@@ -694,7 +695,7 @@ def test_pending_relay_rechecks_original_actor_and_ancestor_configuration(relay_
 
 
 @pytest.mark.parametrize('queued_message', ['notice'], indirect=True)
-def test_pending_handoff_notice_rechecks_governance_audience(queued_message):
+def test_pending_handoff_notice_of_the_person_passes_every_audience(queued_message):
     deps, _ = queued_message
     with deps.connection_factory.unit_of_work() as uow:
         operation = dict(uow.connection.execute('SELECT d.* FROM delivery_outbox d JOIN runtime_handoff_notifications n USING(message_id)').fetchone())
@@ -707,7 +708,6 @@ def test_pending_handoff_notice_rechecks_governance_audience(queued_message):
         uow.connection.execute('ROLLBACK TO obsolete_notice')
         uow.connection.execute('RELEASE obsolete_notice')
         uow.connection.execute("INSERT INTO agent_policy_bindings(agent_id,position,source,audience,governance,created_at) "
-            "VALUES('operator',0,'inline',?,'[]','2026-01-01T00:00:00Z')", (json.dumps({'outbound': {'team': ['unavailable']}}),))
-        with pytest.raises(OktoNexusError):
-            build_execution_access(deps).validate_domain_delivery(uow, operation)
-        assert items(uow, deps)
+            "VALUES('subject',0,'inline',?,'[]','2026-01-01T00:00:00Z')", (json.dumps({'inbound': {'team': ['unavailable']}}),))
+        build_execution_access(deps).validate_domain_delivery(uow, operation)
+        assert items(uow, deps) == []

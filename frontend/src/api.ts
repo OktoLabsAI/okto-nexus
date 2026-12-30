@@ -625,6 +625,8 @@ export interface AgentRow {
   // selector. The MCP discovery surface exposes tags but NEVER comm_scope.
   tags: TagMap | null;
   comm_scope: CommScope | null;
+  // The audience of each policy that the agent has now. They restrict it too.
+  policy_audiences?: CommScope[];
   // Display color (spec 2d6920f4): "#RRGGBB" or null = auto-by-identity.
   color: string | null;
   // "face:okto", "symbol:bug" or null = a face from the id.

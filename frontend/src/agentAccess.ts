@@ -1,7 +1,7 @@
 // What the person reads about the access of one agent, without ids or flag names.
 import type {AgentRow, PresetRow} from './api';
 
-type Access = Pick<AgentRow, 'permissions' | 'preset_id' | 'role' | 'capabilities' | 'tags' | 'comm_scope'>;
+type Access = Pick<AgentRow, 'permissions' | 'preset_id' | 'role' | 'capabilities' | 'tags' | 'comm_scope' | 'policy_audiences'>;
 
 /** ``counts`` is what the stored flags allow, or null while the page does not know them. */
 export function permissionSummary(agent: Access, presets: Pick<PresetRow, 'preset_id' | 'name'>[],
@@ -20,6 +20,6 @@ export function roleSummary(agent: Access): string {
 
 export function audienceSummary(agent: Access): string {
   const tags = Object.entries(agent.tags ?? {}).flatMap(([key, values]) => values.map(value => `${key}: ${value}`));
-  return [tags.join(', ') || 'No tags', agent.comm_scope ? 'exchanges messages only with some agents' : 'exchanges messages with everyone'].join(' · ');
+  return [tags.join(', ') || 'No tags', agent.comm_scope || agent.policy_audiences?.length ? 'reaches only some agents' : 'reaches everyone'].join(' · ');
 }
 

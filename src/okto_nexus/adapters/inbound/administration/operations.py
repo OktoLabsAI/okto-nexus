@@ -69,9 +69,9 @@ AGENT = _text("The agent_id from agents_list.")
 COMPUTER = {"type": ["string", "null"], "description": "The id of another computer from computers_list. Without it: the computer of Nexus."}
 FLAGS = {"type": "object", "description": "{group: {permission: true or false}} with the names from access_list. What is missing keeps "
          "its default. In limits, 0 is unlimited."}
-AUDIENCE = {"type": ["object", "null"], "additionalProperties": False, "description": "Who may write to whom, by tag. "
-            '{"outbound": {"team": ["core"]}}: the agent may write only to agents with the tag team=core. "inbound": only they '
-            "may write to it. Null: no restriction.",
+AUDIENCE = {"type": ["object", "null"], "additionalProperties": False, "description": "Who reaches whom, by tag. "
+            '{"outbound": {"team": ["core"]}}: the agent sees and reaches only agents with the tag team=core. "inbound": only '
+            "they see it and reach it. Null: no restriction. It holds for messages, handoffs, files and the list of agents.",
             "properties": {name: {"type": ["object", "null"]} for name in ("outbound", "inbound")}}
 RULES = _list({"type": "object", "additionalProperties": False, "required": ["action", "limit_kind"], "properties": {
     "action": {"enum": sorted(ACTIONS)}, "limit_kind": {"enum": sorted(LIMIT_KINDS)},

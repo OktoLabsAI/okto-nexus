@@ -16,8 +16,10 @@ test('no stored permissions means full access, and a preset gives its name', () 
 test('role, capabilities and audience are words and not data', () => {
   assert.equal(access.roleSummary(agent()), 'None');
   assert.equal(access.roleSummary(agent({role: 'reviewer', capabilities: {python: true, docs: false}})), 'reviewer, python');
-  assert.equal(access.audienceSummary(agent()), 'No tags · exchanges messages with everyone');
-  assert.equal(access.audienceSummary(agent({tags: {team: ['web', 'api']}, comm_scope: {team: ['web']}})), 'team: web, team: api · exchanges messages only with some agents');
+  assert.equal(access.audienceSummary(agent()), 'No tags · reaches everyone');
+  assert.equal(access.audienceSummary(agent({policy_audiences: [{inbound: {team: ['web']}}]})), 'No tags · reaches only some agents');
+  assert.equal(access.audienceSummary(agent({policy_audiences: []})), 'No tags · reaches everyone');
+  assert.equal(access.audienceSummary(agent({tags: {team: ['web', 'api']}, comm_scope: {team: ['web']}})), 'team: web, team: api · reaches only some agents');
 });
 
 test('only an agent that Nexus starts through a connection is on the remote page', () => {

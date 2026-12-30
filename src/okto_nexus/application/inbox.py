@@ -54,6 +54,7 @@ from ..domain.messages import (
     is_server_notice,
     parse_target,
 )
+from ..domain.tag_selector import scope_permits
 from ..errors import ErrorCode, OktoNexusError
 
 #: Page-size defaults/ceiling for inbox reads (mirrors the message limits).
@@ -572,7 +573,9 @@ class InboxService:
                 continue  # the named sender never wrote this notice (#95)
             groups.setdefault((sender, message.workspace_id), []).append(message)
         for (sender, workspace_id), batch in groups.items():
-            if self._agents is None or self._agents.get(uow, sender) is None:
+            recipient = self._agents.get(uow, sender) if self._agents is not None else None
+            if recipient is None or not scope_permits(recipient, "inbound",
+                                                      self._agents.get(uow, reader) or {"agent_id": reader}):
                 continue
             count = len(batch)
             subject = (

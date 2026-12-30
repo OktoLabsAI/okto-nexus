@@ -363,9 +363,9 @@ def test_agent_list_scoped_by_reachability_plus_self(deps):
     _seed_discovery_registry(deps)
 
     # a's outbound admits b and c, but c's inbound rejects a; d is outside
-    # a's outbound. Self is always visible.
+    # a's outbound. Self and the person are always visible.
     scoped = {a["agent_id"] for a in service.agent_list(caller_agent_id="a")}
-    assert scoped == {"a", "b"}
+    assert scoped == {"a", "b", "operator"}
     # Anonymous / operator surface stays unfiltered - and includes the
     # bootstrap-seeded "operator" identity (spec 2948b2a2 FR6).
     assert {a["agent_id"] for a in service.agent_list()} == {

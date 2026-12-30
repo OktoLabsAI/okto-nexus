@@ -364,7 +364,7 @@ def test_hierarchical_flat_outbound_scopes_discovery_by_segment(deps):
     _register(deps, "sales", tags={"area": ["SALES"]})
 
     scoped = {a["agent_id"] for a in service.agent_list(caller_agent_id="viewer")}
-    assert scoped == {"viewer", "backend"}
+    assert scoped == {"viewer", "backend", "operator"}
     # Operator surface (no caller) stays unfiltered - and includes the
     # bootstrap-seeded "operator" identity (spec 2948b2a2 FR6).
     assert {a["agent_id"] for a in service.agent_list()} == {

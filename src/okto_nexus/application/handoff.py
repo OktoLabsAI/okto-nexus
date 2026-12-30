@@ -118,7 +118,7 @@ from ..domain.handoff import (
 from .execution_tools import resolve_tool_workspace as resolve_workspace_id
 from ..domain.inbox import DELIVERY_READ, DELIVERY_UNREAD, new_delivery_id
 from ..domain.routing import RoutingAgent, can_agent_see_event, is_agent_eligible
-from ..domain.tag_selector import reachable, scope_selector, selector_matches
+from ..domain.tag_selector import reachable, scope_permits
 from ..domain.targets import (
     iter_target_capabilities,
     iter_target_selectors,
@@ -2671,15 +2671,13 @@ class HandoffService:
             # Only the recipient's INBOUND leg gates a notification (F2): a
             # lifecycle notice must never be lost to the NOTIFIER's outbound
             # selector - the communication it reports already happened.
-            inbound = scope_selector(getattr(recipient, "comm_scope", None), "inbound")
-            if inbound is not None:
-                sender = (
-                    self._agents.get(uow, str(from_agent_id))
-                    if _is_nonempty_str(from_agent_id)
-                    else None
-                )
-                if not selector_matches(inbound, getattr(sender, "tags", None)):
-                    return False
+            sender = (
+                self._agents.get(uow, str(from_agent_id))
+                if _is_nonempty_str(from_agent_id)
+                else None
+            )
+            if not scope_permits(recipient, "inbound", sender or {"agent_id": from_agent_id}):
+                return False
         message = self._messages.create(
             uow,
             message_id=new_id("msg"),

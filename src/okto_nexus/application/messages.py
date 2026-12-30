@@ -58,7 +58,7 @@ from ..domain.inbox import (
 )
 from ..domain.models import Channel, Message
 from ..domain.routing import RoutingAgent
-from ..domain.tag_selector import reachable, selector_matches
+from ..domain.tag_selector import reachable, scope_permits
 from ..domain.targets import (
     iter_target_capabilities,
     iter_target_selectors,
@@ -1221,14 +1221,11 @@ class MessageService:
         if recipients:
             sender = self._agents.get(uow, str(from_agent_id))
             registry = {a.agent_id: a for a in self._agents.list(uow)}
-            outbound = self._outbound_selector(uow, from_agent_id)
-            if outbound is not None:
+            if sender is not None:
                 allowed = [
                     r
                     for r in recipients
-                    if selector_matches(
-                        outbound, getattr(registry.get(r), "tags", None)
-                    )
+                    if r == sender.agent_id or scope_permits(sender, "outbound", registry.get(r) or {"agent_id": r})
                 ]
                 filtered_by_audience = len(recipients) - len(allowed)
                 if filtered_by_audience and directed:
@@ -1330,20 +1327,6 @@ class MessageService:
             CapabilityCatalogService(
                 catalog=self._capability_catalog
             ).ensure_registered(uow, names, field="target.capability")
-
-    def _outbound_selector(self, uow: UnitOfWork, from_agent_id: Any) -> Any:
-        """The sender's ``comm_scope.outbound`` selector, or ``None``.
-
-        ``None`` means no restriction: an unset scope, an unregistered sender
-        (the cooperative stdio transport has no enforced identity), or a scope
-        without an outbound direction. The envelope was already validated
-        fail-closed at write time; this read path only extracts.
-        """
-        sender = self._agents.get(uow, str(from_agent_id))
-        scope = getattr(sender, "comm_scope", None) if sender is not None else None
-        if not isinstance(scope, Mapping):
-            return None
-        return scope.get("outbound")
 
     def _workspace_audience(
         self, uow: UnitOfWork, workspace_id: str, now: str

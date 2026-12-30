@@ -6,7 +6,8 @@ All notable changes to Okto Nexus are documented in this file.
 
 ### 0.6.0
 
-Migration 199 adds the Administrator. Core is 0.0.19 and Connector is 0.0.18.
+Migration 199 adds the Administrator, and migration 200 examines waiting work again after a
+policy changes. Core is 0.0.19 and Connector is 0.0.18.
 
 - Say what you want in **Administrator**, and it sets up Nexus: agents, permissions, tags,
   capabilities, policies, guardrails, communication styles, settings and computers. You
@@ -18,6 +19,12 @@ Migration 199 adds the Administrator. Core is 0.0.19 and Connector is 0.0.18.
   messages with agents.
 - Let an agent create other agents with **Create other agents** in its form. The option is
   off. The new agents work in the same folder with the same access, up to 10 for each agent.
+- Fix: the audience of a policy now holds for messages, group messages, replies, read
+  receipts, claims, events and the list of agents. Before, only new direct handoffs and files
+  followed it, so agents that a policy separated still wrote to each other. Check the policies
+  that you already have: their audiences take effect now.
+- An audience never stands between you and an agent. You always reach every agent, and every
+  agent can answer you.
 
 ### 0.5.0
 

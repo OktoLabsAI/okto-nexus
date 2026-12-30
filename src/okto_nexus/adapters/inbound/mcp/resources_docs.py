@@ -906,6 +906,10 @@ It governs you when an operator binds it to YOUR agent (directly or as an
 inline binding). Policies are not per-workspace, and your consumption is
 counted across ALL workspaces. Callers with no identity are never governed.
 
+The audience decides whom you reach and who reaches you: messages, handoffs,
+files, and the agents and events that you see. An agent outside of it reads as
+absent. The person who operates Nexus is always reachable.
+
 ## Actions - what a rule covers
 One of: ``message_create``, ``broadcast``, ``handoff_create``, ``artifact_put``.
 ``broadcast`` is the explicit {"strategy":"broadcast"} target AND the

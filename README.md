@@ -737,7 +737,8 @@ Tag selectors use AND across keys and OR across values. Rich
 Capability and tag names fail closed against operator-managed catalogs.
 
 Target resolution is intersected with presence where applicable and with the
-caller's effective communication reach/audience. Separate enforcement layers
+caller's effective communication reach/audience (its own scope and the audience
+of each attached policy; the operator is always reachable). Separate enforcement layers
 then allow, deny, limit, or intercept the write:
 
 - per-agent permissions and recipient/rate limits;

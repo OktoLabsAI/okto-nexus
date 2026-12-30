@@ -313,9 +313,12 @@ class AgentConsoleAnswers:
                         target={"strategy": "direct",
                                 "agent_id": OPERATOR_AGENT_ID if turn.final else turn.sender_id},
                         parent_message_id=turn.message_id, no_reply=True, _console_answer=True)
+            except OktoNexusError as error:  # For example a rule that is newer than the message.
+                _LOG.warning("The answer of an agent was not sent: %s", error.message)
+            try:
                 self._inbox.ack(agent_id=turn.agent_id, message_ids=[turn.message_id])
             except OktoNexusError as error:
-                _LOG.warning("The answer of an agent was not sent: %s", error.message)
+                _LOG.warning("An answered message stays unread: %s", error.message)
             self._set(turn, state)
 
         await asyncio.to_thread(finish)

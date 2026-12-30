@@ -21,6 +21,7 @@ from ....application.ports import Clock, UnitOfWork
 from ....domain.base import utc_now_iso
 from ....domain.models import Agent, Session, Workspace
 from ....errors import ErrorCode, OktoNexusError, db_error_from_exception
+from .policy_repo import policy_audiences
 
 
 def _dumps(value: Any) -> str | None:
@@ -144,7 +145,8 @@ class SqliteAgentRepo(_ClockBacked):
 
     _COLUMNS = (
         "agent_id, role, capabilities, metadata, created_at, last_seen_at, "
-        "api_key_hash, is_active, permissions, preset_id, tags, comm_scope, color"
+        "api_key_hash, is_active, permissions, preset_id, tags, comm_scope, color, "
+        + policy_audiences("agents") + " AS policy_audiences"
     )
 
     def upsert(
@@ -475,6 +477,7 @@ class SqliteAgentRepo(_ClockBacked):
             preset_id=row["preset_id"],
             tags=tags if tags is not None else {},
             comm_scope=_loads(row["comm_scope"]),
+            policy_audiences=tuple(filter(None, _loads(row["policy_audiences"]) or ())),
             color=row["color"],
         )
 

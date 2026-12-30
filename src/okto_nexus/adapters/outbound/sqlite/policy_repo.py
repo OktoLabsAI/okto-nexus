@@ -31,6 +31,18 @@ from ....errors import ErrorCode, OktoNexusError, db_error_from_exception
 _UNSET = "__unset__"
 
 
+def policy_audiences(agent: str) -> str:
+    """SQL for the audience of each policy that the row ``agent`` has now, as a
+    JSON list. The same choice as ``domain.policy.resolve_effective_sources``."""
+    return f"""(SELECT json_group_array(json(source.audience)) FROM (
+        SELECT CASE b.source WHEN 'inline' THEN b.audience ELSE (
+            SELECT v.audience FROM policy_versions v WHERE v.policy_id = b.policy_id AND v.version =
+                CASE b.mode WHEN 'pinned' THEN b.pinned_version
+                ELSE (SELECT MAX(l.version) FROM policy_versions l WHERE l.policy_id = b.policy_id) END) END AS audience
+        FROM agent_policy_bindings b WHERE b.agent_id = {agent}.agent_id ORDER BY b.position) source
+        WHERE source.audience IS NOT NULL)"""
+
+
 def _dumps(value: Any) -> str | None:
     if value is None:
         return None

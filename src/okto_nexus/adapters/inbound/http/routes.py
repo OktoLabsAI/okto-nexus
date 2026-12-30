@@ -3841,6 +3841,7 @@ def _public_agent(agent, avatar: str | None) -> dict[str, Any]:
         "preset_id": agent.preset_id,
         "tags": agent.tags,
         "comm_scope": agent.comm_scope,
+        "policy_audiences": list(agent.policy_audiences),
         "color": agent.color,
         "avatar": avatar,
     }
