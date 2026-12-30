@@ -8,7 +8,7 @@ export interface ConsoleConversation {id: string; created_at: string; last_opene
 /** `open`: the terminal runs and its harness reported nothing yet. `tasks` includes the separate sessions. */
 export interface ConsoleActivity {state: 'working' | 'asks' | 'idle' | 'open' | 'off'; since: string | null; tasks: TeamTask[]}
 export interface ConsoleAgent {
-  agent_id: string; name: string; active: boolean; color: string | null; avatar: string | null;
+  agent_id: string; workspace_id: string; name: string; active: boolean; color: string | null; avatar: string | null;
   harness: string; harness_label: string; project: string;
   model: string | null; instructions: string | null; permission_mode: string | null; thinking: string | null; answers_messages: boolean; accepts_calls: boolean; nexus_tools: boolean;
   // `calls` are separate sessions that run now. They leave the conversation alone.
@@ -51,9 +51,9 @@ export const agentConsoleApi = {
     send<{agent_id: string}>(path(agentId, 'profile'), 'PUT', definition),
   open: (agentId: string, conversation: string, columns: number, rows: number) =>
     send<{conversation: string}>(path(agentId, 'open'), 'POST', {conversation, columns, rows}),
-  /** ``work`` records a handoff with a state and a result. */
-  ask: (agentId: string, text: string, {stateless = false, work = false} = {}) =>
-    send<{message_id: string | null; handoff_id: string | null; approval_required: boolean}>(path(agentId, 'ask'), 'POST', {text, stateless, work}),
+  /** ``work`` records a handoff with a state and a result. ``files`` are in Files of the project of the agent. */
+  ask: (agentId: string, text: string, {stateless = false, work = false, files = [] as string[]} = {}) =>
+    send<{message_id: string | null; handoff_id: string | null; approval_required: boolean}>(path(agentId, 'ask'), 'POST', {text, stateless, work, artifact_ids: files}),
   answer: (agentId: string, messageId: string, signal?: AbortSignal) =>
     call<ConsoleAnswer>(path(agentId, `answers/${encodeURIComponent(messageId)}`), {signal}),
   end: (agentId: string) => send<{ended: boolean}>(path(agentId, 'end'), 'POST'),

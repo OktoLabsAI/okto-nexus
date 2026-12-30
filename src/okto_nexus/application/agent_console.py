@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -87,7 +88,8 @@ def _iso(epoch: float | None) -> str | None:
 class AgentConsoleService:
     def __init__(self, *, factory, repository: AgentConsoleRepository, agents, workspaces,
                  harnesses: HarnessLocator, terminals: ConsoleTerminals, reports: ConsoleReports,
-                 inboxes: ConsoleInboxes, questions: HarnessQuestions, stored: HarnessSessions, keys: ConsoleKeys, mcp_url: str | None, clock: Clock) -> None:
+                 inboxes: ConsoleInboxes, questions: HarnessQuestions, stored: HarnessSessions, keys: ConsoleKeys,
+                 mcp_url: str | None, clock: Clock, uploads: Callable[[str], str]) -> None:
         self._factory = factory
         self._repository = repository
         self._agents = agents
@@ -100,6 +102,7 @@ class AgentConsoleService:
         self._stored = stored
         self._keys = keys
         self._mcp_url = mcp_url
+        self._uploads = uploads
         self._clock = clock
         self._free = lambda: None
         self._opening: dict[str, asyncio.Lock] = {}
@@ -348,7 +351,7 @@ class AgentConsoleService:
 
     # -- terminal --------------------------------------------------------
 
-    def _prepare(self, agent_id: str, conversation: str | None, *, turn: bool = False) -> ConsoleLaunch:
+    def _prepare(self, agent_id: str, conversation: str | None, *, turn: bool = False, files: tuple[str, ...] = ()) -> ConsoleLaunch:
         """``conversation=None`` is a request that the harness does not keep."""
         now = self._clock.now_iso()
         with self._factory.unit_of_work() as uow:
@@ -366,7 +369,7 @@ class AgentConsoleService:
                 raise OktoNexusError(ErrorCode.CONFLICT,
                     f"{HARNESS_LABELS[profile.harness]} was not found on this machine. Install it and try again.", {})
             if conversation is None:
-                return self._launch(profile, None, executable, folder, turn=turn)
+                return self._launch(profile, None, executable, folder, turn=turn, files=files)
             # The person may have started another conversation inside the harness.
             report = self._reports.read(agent_id)
             if report is not None and os.path.realpath(report[1]) == folder:
@@ -400,12 +403,15 @@ class AgentConsoleService:
                 self._repository.renew_session(uow, spent, identity=native, now=now)
         copied_from = chosen.copied_from if chosen is not None and not resume and self._kept(chosen, folder) else None
         self._reports.forget(agent_id)
-        return self._launch(profile, native, executable, folder, resume=resume, copied_from=copied_from, turn=turn)
+        return self._launch(profile, native, executable, folder, resume=resume, copied_from=copied_from, turn=turn,
+                            files=files)
 
-    def _launch(self, profile, native, executable, folder, *, resume=False, copied_from=None, turn=False) -> ConsoleLaunch:
+    def _launch(self, profile, native, executable, folder, *, resume=False, copied_from=None, turn=False, files=()) -> ConsoleLaunch:
         tools = profile.nexus_tools and self._mcp_url is not None
         arguments = harness_arguments(profile, native, resume=resume, copied_from=copied_from, turn=turn, tools=tools,
-                                      extension=self._harnesses.extension(profile.harness))
+                                      extension=self._harnesses.extension(profile.harness),
+                                      # What the person attaches in this project, also while the terminal is open.
+                                      readable=(self._uploads(profile.workspace_id), *files))
         environment = {} if turn else {"OKTO_CONSOLE_SESSION": self._reports.prepare(profile.agent_id)}
         if profile.harness in WITH_COMPANION and native is not None:
             environment["OKTO_CONSOLE_FOLDER"] = self._reports.folder(profile.agent_id)
@@ -493,12 +499,13 @@ class AgentConsoleService:
     def on_free(self, callback) -> None:
         self._free = callback
 
-    async def begin_turn(self, turn, task: asyncio.Task) -> ConsoleLaunch | None:
-        """Reserve the conversation. ``None`` when a terminal took it first."""
+    async def begin_turn(self, turn, task: asyncio.Task, *, files: tuple[str, ...] = ()) -> ConsoleLaunch | None:
+        """Reserve the conversation. ``None`` when a terminal took it first. The harness can read ``files``."""
         async with self._opening.setdefault(turn.agent_id, asyncio.Lock()):
             if not turn.stateless and self._terminals.current(turn.agent_id) is not None:
                 return None
-            launch = await asyncio.to_thread(self._prepare, turn.agent_id, None if turn.stateless else "last", turn=True)
+            launch = await asyncio.to_thread(self._prepare, turn.agent_id, None if turn.stateless else "last", turn=True,
+                                             files=files)
             work = _Work(turn, task, self._clock.now_epoch())
             if turn.stateless:
                 self._calls[turn.turn_id] = work

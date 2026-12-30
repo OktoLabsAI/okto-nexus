@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from ....domain.agent_console import ConsoleProfile, ConsoleTurn, NativeSession
 
 _PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages, nexus_tools, thinking, accepts_calls"
@@ -9,7 +11,7 @@ _SESSION = "native_session_id, agent_id, workspace_id, harness, created_at, last
 _SESSION_LIMIT = 50
 _TURN = ("t.turn_id, t.agent_id, t.stateless, m.message_id, m.workspace_id, m.from_agent_id, m.subject, m.body, t.final, "
          "COALESCE(CASE WHEN json_valid(m.target) THEN json_extract(m.target, '$.strategy') END, '') = 'direct', "
-         "t.handoff_id")
+         "t.handoff_id, m.artifacts")
 #: Another session of the agent can take over a message, but never a call.
 _UNREAD = ("EXISTS (SELECT 1 FROM message_deliveries d WHERE d.message_id = t.message_id "
            "AND d.recipient_agent_id = t.agent_id AND d.status = 'unread')")
@@ -22,9 +24,9 @@ def _profile(row) -> ConsoleProfile:
 
 
 def _turn(row) -> ConsoleTurn:
-    turn_id, agent_id, stateless, *message, final, direct, handoff_id = row
+    turn_id, agent_id, stateless, *message, final, direct, handoff_id, artifacts = row
     return ConsoleTurn(turn_id, agent_id, bool(stateless), *message, final=bool(final), direct=bool(direct),
-                       handoff_id=handoff_id)
+                       handoff_id=handoff_id, artifacts=tuple(json.loads(artifacts or "[]")))
 
 
 class SqliteAgentConsoleRepository:

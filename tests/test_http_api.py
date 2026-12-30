@@ -1316,8 +1316,23 @@ def test_meta_harness_artifact_upload_validates_transport_and_workspace(serve_en
         content=b"{broken",
         headers={**_h(key), "content-type": "application/json"},
     )
-    assert malformed.status_code == 422
-    assert malformed.json()["error"]["code"] == "VALIDATION_ERROR"
+    # The person can send a broken document to ask what is wrong with it.
+    assert malformed.status_code == 200, malformed.text
+    broken = malformed.json()["data"]
+    assert (broken["artifact_type"], broken["filename"]) == ("file", "broken.json")
+    detail = client.get(f"/api/v1/artifacts/{broken['artifact_id']}", params={"workspace": ws}, headers=_h(key))
+    assert detail.json()["data"]["content"] == "{broken"
+
+    # The name says text, but the bytes are not UTF-8. The page can still open and download it.
+    latin = client.post("/api/v1/meta-harness/artifacts", params={"workspace": ws, "filename": "preços.csv"},
+                        content="preço;ação".encode("latin-1"), headers={**_h(key), "content-type": "text/csv"})
+    assert latin.status_code == 200, latin.text
+    latin = latin.json()["data"]
+    assert (latin["artifact_type"], latin["name"]) == ("file", "preços.csv")
+    detail = client.get(f"/api/v1/artifacts/{latin['artifact_id']}", params={"workspace": ws}, headers=_h(key))
+    assert detail.status_code == 200 and "content" not in detail.json()["data"]
+    content = client.get(f"/api/v1/artifacts/{latin['artifact_id']}/content", params={"workspace": ws}, headers=_h(key))
+    assert content.content == "preço;ação".encode("latin-1")
 
     # Browser documents use managed file storage even when textual, so they
     # are not incorrectly constrained by artifact_put's 64 KiB inline limit.

@@ -22,6 +22,7 @@ from ....domain.handoff import (
     TERMINAL_STATUSES,
     work_text,
 )
+from ....domain.message_files import work_files
 from ....domain.messages import READ_RECEIPT_KIND
 from ....errors import OktoNexusError, db_error_from_exception
 from .handoff_repo import dependency_aggregates_for
@@ -107,6 +108,25 @@ def _work(text: str | None) -> Any:
 
 def _db_error(action: str, exc: sqlite3.Error) -> OktoNexusError:
     return db_error_from_exception(action, exc)
+
+
+def _references(artifacts: Any) -> list[str]:
+    return [item for item in artifacts if isinstance(item, str)] if isinstance(artifacts, list) else []
+
+
+def _message_files(conn, named: dict[str, list[str]]) -> dict[tuple[str, str], dict[str, Any]]:
+    """What the page shows of each attached file, by its project and identity."""
+    wanted = sorted({ref for refs in named.values() for ref in refs})
+    found = {}
+    for start in range(0, len(wanted), 500):
+        part = wanted[start:start + 500]
+        for row in conn.execute(
+                "SELECT workspace_id, artifact_id, COALESCE(name, filename, artifact_id) AS name, media_type, size_bytes "
+                f"FROM artifacts WHERE artifact_id IN ({','.join('?' * len(part))})", part):
+            found[row["workspace_id"], row["artifact_id"]] = {
+                "artifact_id": row["artifact_id"], "name": row["name"], "media_type": row["media_type"],
+                "size_bytes": row["size_bytes"] or 0}
+    return found
 
 
 def _delivery_row(conn, delivery) -> dict[str, Any]:
@@ -652,6 +672,9 @@ class SqliteObservabilityQueries:
                              THEN json_extract(m.body, '$.handoff_id') END
                     WHERE m.message_id IN ({placeholders})""",
                     tuple(row['message_id'] for row in rows))}
+            named = {row["message_id"]: _references(_loads(row["artifacts"])) or (
+                work_files(handoffs[row["message_id"]][3]) if row["message_id"] in handoffs else []) for row in rows}
+            files = _message_files(uow.connection, named)
             items: list[dict[str, Any]] = []
             for row in rows:
                 deliveries = uow.connection.execute(
@@ -696,6 +719,10 @@ class SqliteObservabilityQueries:
                 artifacts = _loads(row["artifacts"])
                 if isinstance(artifacts, list) and artifacts:
                     item["artifacts"] = artifacts
+                if named[row["message_id"]]:
+                    # A name for the person. A file that is gone has none.
+                    item["files"] = [files.get((row["workspace_id"], ref), {"artifact_id": ref})
+                                     for ref in named[row["message_id"]]]
                 items.append(item)
         except sqlite3.Error as exc:
             raise _db_error("reading message history", exc) from exc

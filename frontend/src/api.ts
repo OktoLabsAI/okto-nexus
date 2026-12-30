@@ -685,6 +685,8 @@ export interface MessageRow {
   // The work that a handoff notice is about, and its present state.
   handoff?: {handoff_id: string; status: string; text: string};
   artifacts?: string[];
+  // The attached files, also those of handed over work. A file that is gone has only its id.
+  files?: {artifact_id: string; name?: string; media_type?: string | null; size_bytes?: number}[];
   // Trajectory correlation (R-I1): non-null only when the feature stamped one.
   trace_id?: string | null;
   deliveries: {
@@ -1243,6 +1245,8 @@ export const api = {
     call<ArtifactDetail>(
       `/api/v1/artifacts/${encodeURIComponent(artifactId)}?workspace=${encodeURIComponent(workspace)}&include_content=${includeContent}`,
     ),
+  artifactAddress: (workspace: string, artifactId: string) =>
+    `/api/v1/artifacts/${encodeURIComponent(artifactId)}/content?workspace=${encodeURIComponent(workspace)}`,
   artifactBlob: (workspace: string, artifactId: string) =>
     fetchBlob(
       `/api/v1/artifacts/${encodeURIComponent(artifactId)}/content?workspace=${encodeURIComponent(workspace)}`,
@@ -1652,9 +1656,9 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  messageAgents: (agentIds: string[], text: string) =>
+  messageAgents: (agentIds: string[], text: string, artifactIds: string[] = []) =>
     call<{message_ids: string[]; approval_required: boolean}>("/api/v1/messages/group", {
-      method: "POST", body: JSON.stringify({agent_ids: agentIds, text})}),
+      method: "POST", body: JSON.stringify({agent_ids: agentIds, text, artifact_ids: artifactIds})}),
   regenerateKey: (agentId: string) =>
     call<{ agent_id: string; api_key: string; rotated_at: string }>(
       `/api/v1/agents/${encodeURIComponent(agentId)}/regenerate-key`,

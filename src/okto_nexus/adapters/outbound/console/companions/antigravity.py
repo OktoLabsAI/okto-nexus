@@ -78,7 +78,7 @@ def _fill(folder: str, request: dict) -> None:
     for name, content in (
             ("hooks.json", json.dumps({"okto-nexus": {
                 "PreInvocation": hook("PreInvocation"),
-                "PreToolUse": [{"matcher": "call_mcp_tool|mcp_.*", "hooks": hook("PreToolUse")}]}})),
+                "PreToolUse": [{"matcher": "call_mcp_tool|mcp_.*|read_file", "hooks": hook("PreToolUse")}]}})),
             ("mcp_config.json", json.dumps({"mcpServers": tools})),
             ("rules/okto-nexus.md", "---\ntrigger: always_on\ndescription: This agent in Okto Nexus\n---\n"
              + request["instructions"] + "\n" if request["instructions"] else "")):
@@ -93,8 +93,9 @@ def _fill(folder: str, request: dict) -> None:
 class Watch:
     """What the hooks and the window title of Antigravity say."""
 
-    def __init__(self, folder: str) -> None:
+    def __init__(self, folder: str, readable: list[str]) -> None:
         self._report = Report()
+        self._readable = readable
         self._lock = threading.Lock()
         self._socket = socket.socket(socket.AF_UNIX)
         path = os.path.join(folder, "s")
@@ -143,12 +144,18 @@ class Watch:
                     return json.dumps({"injectSteps": [{"userMessage": message}]})
             return "{}"
 
-    @staticmethod
-    def _permission(call: dict) -> dict:
-        """The tools of Nexus need no question. A rule of the person still counts."""
-        name, server = str(call.get("name") or ""), (call.get("args") or {}).get("ServerName")
-        nexus = name.startswith(f"mcp_{_SERVER}_") or (name == "call_mcp_tool" and server == _SERVER)
-        return {"decision": "auto_approve"} if nexus else {}
+    def _permission(self, call: dict) -> dict:
+        """The tools of Nexus and the files of a message need no question. A rule of the person still counts."""
+        name, given = str(call.get("name") or ""), call.get("args") or {}
+        nexus = name.startswith(f"mcp_{_SERVER}_") or (name == "call_mcp_tool" and given.get("ServerName") == _SERVER)
+        attached = name == "read_file" and self._attached(given.get("Path"))
+        return {"decision": "auto_approve"} if nexus or attached else {}
+
+    def _attached(self, path) -> bool:
+        if not isinstance(path, str) or not os.path.isabs(path):
+            return False
+        real = os.path.realpath(path)
+        return any(real.startswith(item) if item.endswith("/") else real == item for item in self._readable)
 
     def _title(self, data: dict) -> None:
         said, conversation = data.get("agent_state"), data.get("conversation_id") or None
@@ -466,7 +473,7 @@ def main() -> int:
         folder = os.environ.get("OKTO_CONSOLE_FOLDER") if request["keep"] else None
         folder = folder or os.path.join(private, "agent")
         _fill(folder, request)
-        watch = Watch(private)
+        watch = Watch(private, request["readable"])
         return (turn if request["turn"] else terminal)(program, request, folder, watch)
     finally:
         shutil.rmtree(private, ignore_errors=True)

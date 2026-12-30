@@ -958,9 +958,11 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
         harnesses=InstalledHarnesses(), terminals=PosixTerminals(),
         reports=ReportedConversations(deps.config.home_dir / "consoles"),
         inboxes=PosixConsoleInboxes(deps.config.home_dir / "consoles"), questions=PosixHarnessQuestions(),
-        stored=StoredSessions(), keys=app.state.console_keys, mcp_url=local_mcp_url(bind_host, bind_port), clock=deps.clock)
+        stored=StoredSessions(), keys=app.state.console_keys, mcp_url=local_mcp_url(bind_host, bind_port), clock=deps.clock,
+        uploads=lambda workspace_id: deps.repos.artifact_store.folder(workspace_id=workspace_id, agent_id="operator"))
     from ....application.agent_console_answers import AgentConsoleAnswers
     from ...outbound.console.turns import PosixHarnessTurns
+    from ..mcp.tools.artifacts import build_service as build_artifacts
     from ..mcp.tools.handoff import build_service as build_handoffs
     from ..mcp.tools.inbox import build_service as build_inbox
     from ..mcp.tools.messages import build_service as build_messages
@@ -968,7 +970,7 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
         repository=SqliteAgentConsoleRepository(), console=app.state.agent_console, turns=PosixHarnessTurns(),
         messages=build_messages(deps, register_approval_executor=False),
         handoffs=build_handoffs(deps, register_approval_executor=False), inbox=build_inbox(deps),
-        agents=deps.repos.agents, clock=deps.clock, config=deps.config)
+        artifacts=build_artifacts(deps), agents=deps.repos.agents, clock=deps.clock, config=deps.config)
     app.state.workspace_analytics = workspace_analytics
     app.state.workspace_list = workspace_list
     app.state.workspace_health = workspace_health

@@ -168,6 +168,24 @@ def test_only_the_tools_of_nexus_need_no_question(agy):
         client.post(END)
 
 
+def test_a_file_of_the_person_needs_no_question(agy):
+    client, project, _root = agy
+    make(client, project)
+    place = item(client)["workspace_id"]
+    sent = client.post("/api/v1/meta-harness/artifacts", params={"workspace": place, "filename": "note.txt"}, content=b"one")
+    detail = sent.json()["data"]
+    folder = Path(client.app.state.deps.repos.artifact_store.folder(workspace_id=place, agent_id="operator"))
+    file = folder / detail["artifact_id"] / "note.txt"
+    assert file.read_bytes() == b"one"
+    client.post(OPEN, json={})
+    with stream(client) as ws:
+        ready(client, ws)
+        say(ws, f"use tools {file} {folder}/../../secret.txt /etc/hosts")
+        lines = [line for line in read_until(ws, "Answer 1").replace("\r", "").splitlines() if line.startswith("TOOL read_file")]
+        assert [line.endswith('{"decision": "auto_approve"}') for line in lines] == [True, False, False]
+        client.post(END)
+
+
 def test_the_companion_waits_until_the_person_trusts_the_folder(agy, monkeypatch):
     client, project, _root = agy
     monkeypatch.setenv("DEMO_TRUST", "1")

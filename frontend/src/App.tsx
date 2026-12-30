@@ -217,6 +217,7 @@ function Dashboard({
   // The everyday pages show only what a person can act on. The rest is in Advanced.
   const simple = view === 'Home' || view === 'Consoles' || view === 'Chat' || view === 'Artifacts' || view === 'Attention';
   const [chatAgent, setChatAgent] = useState<string | null>(null);
+  const [openFile, setOpenFile] = useState<string | null>(null);
   const [terminalAgent, setTerminalAgent] = useState<string | null>(null);
   const openChat = useCallback((agentId: string) => {setChatAgent(agentId); setView('Chat');}, [setView]);
   const [info, setInfo] = useState<NexusInfo | null>(null);
@@ -771,7 +772,7 @@ function Dashboard({
             onTerminal={agentId => {setTerminalAgent(agentId); setView('Consoles');}} onAttention={() => {globalAttention.refresh(); setView('Attention');}}/>}
           {view === 'Consoles' && <ConsolesView projects={workspaces.flatMap(item => item.root_realpath && !item.path_redacted ? [item.root_realpath] : [])}
             open={terminalAgent} onOpened={() => setTerminalAgent(null)} onMessage={openChat}/>}
-          {view === 'Chat' && <ChatView selected={chatAgent} onSelect={setChatAgent} liveTick={liveTick} onAgents={() => setView('Consoles')} onFiles={() => setView('Artifacts')}
+          {view === 'Chat' && <ChatView selected={chatAgent} onSelect={setChatAgent} liveTick={liveTick} onAgents={() => setView('Consoles')} onFiles={artifactId => {setOpenFile(artifactId); setView('Artifacts');}}
             onOpenTerminal={agentId => {setTerminalAgent(agentId); setView('Consoles');}}/>}
           {view === 'Advanced' && <AdvancedView memoryEnabled={memoryEnabled} onNavigate={setView}/>}
           {view === 'Attention' && <div className="h-full flex flex-col min-h-0">
@@ -820,7 +821,7 @@ function Dashboard({
             />
           )}
           {view === "Artifacts" && (
-            <ArtifactsView workspace={workspace} liveTick={liveTick} />
+            <ArtifactsView workspace={workspace} liveTick={liveTick} open={openFile} onOpened={() => setOpenFile(null)} />
           )}
           {view === "Settings" && <SettingsView onSettingsApplied={loadInfo} onPendingChange={onSettingsPending}/>}
       </main>

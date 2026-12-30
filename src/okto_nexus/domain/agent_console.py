@@ -13,6 +13,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from ..errors import ErrorCode, OktoNexusError
+from .message_files import files_text, request_words
 from .messages import is_lifecycle_notice
 
 MAX_INSTRUCTIONS = 16_000
@@ -21,6 +22,7 @@ TURN_WINDOW_SECONDS = 3600
 MAX_TURNS_PER_WINDOW = 60
 #: A hook of Claude Code gives at most 10,000 characters to the conversation.
 MAX_LIVE_BODY = 8_000
+_MIN_LIVE_WORDS = 2_000
 MIN_COLUMNS, MAX_COLUMNS = 20, 500
 MIN_ROWS, MAX_ROWS = 5, 300
 
@@ -105,6 +107,8 @@ class ConsoleTurn:
     direct: bool = True
     #: A stateless turn can do the work of one handoff.
     handoff_id: str | None = None
+    #: The files that the sender attached, by their identity in Nexus.
+    artifacts: tuple[str, ...] = ()
 
 
 def _invalid(message: str, **details) -> OktoNexusError:
@@ -244,7 +248,7 @@ def _antigravity_options(profile: ConsoleProfile) -> list[str]:
 
 
 def _companion_request(profile: ConsoleProfile, native_session_id: str | None, *, resume: bool, copied_from: str | None,
-                       turn: bool, tools: bool, system: str) -> dict:
+                       turn: bool, tools: bool, system: str, readable: tuple[str, ...]) -> dict:
     """What the companion program does with the harness. It never has a key."""
     if profile.harness == "codex":
         options, settings = [], _codex_settings(profile)
@@ -253,11 +257,13 @@ def _companion_request(profile: ConsoleProfile, native_session_id: str | None, *
         # Antigravity has no argument for the mode that asks before each change.
         settings = {"agentMode": "", "toolPermission": "request-review"} if profile.permission_mode == "manual" else {}
     return {"turn": turn, "keep": native_session_id is not None, "session": native_session_id if resume else None,
-            "copy": copied_from, "tools": tools, "instructions": system, "options": options, "settings": settings}
+            "copy": copied_from, "tools": tools, "instructions": system, "options": options, "settings": settings,
+            "readable": list(readable)}
 
 
 def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *, resume: bool = False,
-                      copied_from: str | None = None, turn: bool = False, tools: bool = False, extension: str | None = None) -> tuple[str, ...]:
+                      copied_from: str | None = None, turn: bool = False, tools: bool = False, extension: str | None = None,
+                      readable: tuple[str, ...] = ()) -> tuple[str, ...]:
     """Arguments after the executable. They never pass through a shell.
 
     ``turn`` runs one request without a terminal and prints the answer. Without
@@ -265,12 +271,13 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
     starts the session with the history of another one. ``tools``
     connects the harness to this Server as the agent. ``extension`` is the file
     that does the same work inside Pi. A harness with a companion gets one
-    argument, which only the companion reads.
+    argument, which only the companion reads. The harness can read each path in
+    ``readable`` without a question, and all files below one that ends in a slash.
     """
     system = _system_text(profile, stateless=native_session_id is None, turn=turn, tools=tools)
     if profile.harness in WITH_COMPANION:
         return (json.dumps(_companion_request(profile, native_session_id, resume=resume, copied_from=copied_from,
-                                              turn=turn, tools=tools, system=system)),)
+                                              turn=turn, tools=tools, system=system, readable=readable)),)
     if profile.harness == "claude_code":
         arguments = ["--print", "--output-format", "json"] if turn else []
         if native_session_id is None:
@@ -283,6 +290,8 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
             # Without this, a resumed or copied conversation keeps the instructions of its first message.
             arguments += ["--system-prompt-snapshot", "off"]
         settings = ({} if turn else _claude_hooks(receive=tools)) | ({"alwaysThinkingEnabled": False} if profile.thinking == "off" else {})
+        if readable:  # A path of the whole machine starts with two slashes here.
+            settings["permissions"] = {"allow": [f"Read(/{path}{'**' if path.endswith('/') else ''})" for path in readable]}
         if settings:
             arguments += ["--settings", json.dumps(settings)]
         if profile.thinking and profile.thinking != "off":
@@ -403,10 +412,12 @@ _HANDOFF_STEPS = ("Follow next_step with the handoff tools of Nexus. If you clai
                   "handoff_complete, or use handoff_reject when you cannot do it.")
 
 
-def handoff_prompt(payload: str | None, *, sender: str) -> str:
+def handoff_prompt(payload: str | None, *, sender: str, files=(), missing: int = 0) -> str:
     """The work of one handoff, for a session that ends with it."""
+    listed = files_text(files, missing=missing)
     return "\n\n".join((
-        f"Work from {sender}, handed over through Okto Nexus.", payload or "The handoff has no description.",
+        f"Work from {sender}, handed over through Okto Nexus.",
+        request_words(payload) or "The handoff has no description.", *([listed] if listed else []),
         "Do this work now. Your final answer is the result of the handoff and goes to the sender. Nexus claimed the "
         "handoff and completes it, so do not use the handoff tools for it. If you cannot do the work, say why in one "
         f"paragraph that starts with {CANNOT_DO}."))
@@ -417,15 +428,17 @@ def refusal(text: str) -> str | None:
     return text[len(CANNOT_DO):].lstrip(" :.-\n") or "No reason given." if text.startswith(CANNOT_DO) else None
 
 
-def turn_prompt(turn: ConsoleTurn, *, sender: str) -> str:
+def turn_prompt(turn: ConsoleTurn, *, sender: str, files=(), missing: int = 0) -> str:
     """The text of one received message, as the harness reads it."""
+    listed = files_text(files, missing=missing)
     if is_lifecycle_notice(turn.body):
         return "\n\n".join((
-            f"Handoff notice from {sender}, received through Okto Nexus.", turn.body, _HANDOFF_STEPS,
+            f"Handoff notice from {sender}, received through Okto Nexus.", turn.body, *([listed] if listed else []),
+            _HANDOFF_STEPS,
             "The person reads your final answer in your message history: say in one or two sentences what happened. "
             "If the person does not need it, write only NO_REPLY."))
     parts = [f"Message from {sender}, received through Okto Nexus.",
-             f"Subject: {turn.subject}" if turn.subject and turn.subject != turn.body else None, turn.body or None,
+             f"Subject: {turn.subject}" if turn.subject and turn.subject != turn.body else None, turn.body or None, listed,
              # Without this rule two closed agents would thank each other for ever.
              f"{sender} expects no answer, so do not write back only to thank or to confirm. The person reads your "
              "final answer in your message history: say in one or two sentences what this message brings. If the person "
@@ -434,17 +447,22 @@ def turn_prompt(turn: ConsoleTurn, *, sender: str) -> str:
     return "\n\n".join(part for part in parts if part)
 
 
-def live_prompt(turn: ConsoleTurn, *, sender: str) -> str:
+def live_prompt(turn: ConsoleTurn, *, sender: str, files=(), missing: int = 0) -> str:
     """The same message for a harness that a person has open. The harness
     answers with its tools, because its last text can belong to other work."""
-    body = turn.body or ""
-    if len(body) > MAX_LIVE_BODY:
-        body = body[:MAX_LIVE_BODY].rstrip() + "\n\n[The message is longer. Read all of it with inbox_history.]"
+    body, listed = turn.body or "", files_text(files, missing=missing)
+    room = MAX_LIVE_BODY - len(listed or "")
+    if room < _MIN_LIVE_WORDS:  # Long paths. The tools of Nexus give them too.
+        room, listed = MAX_LIVE_BODY, "Files that came with this. artifact_get gives the path of each one: " + ", ".join(
+            item.artifact_id for item in files)
+    if len(body) > room:
+        body = body[:room].rstrip() + "\n\n[The message is longer. Read all of it with inbox_history.]"
     if is_lifecycle_notice(turn.body):
-        return "\n\n".join((f"Handoff notice from {sender}, received through Okto Nexus.", body, _HANDOFF_STEPS,
+        return "\n\n".join((f"Handoff notice from {sender}, received through Okto Nexus.", body,
+                            *([listed] if listed else []), _HANDOFF_STEPS,
                             f"(sender: {turn.sender_id}, message: {turn.message_id})"))
     parts = [f"Message from {sender}, received through Okto Nexus.",
-             f"Subject: {turn.subject}" if turn.subject and turn.subject != turn.body else None, body or None,
+             f"Subject: {turn.subject}" if turn.subject and turn.subject != turn.body else None, body or None, listed,
              f"(sender: {turn.sender_id}, message: {turn.message_id}"
              + (", no answer is necessary)" if turn.final else ")")]
     return "\n\n".join(part for part in parts if part)

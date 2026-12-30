@@ -70,7 +70,7 @@ def work(text):
             more = hook("PreInvocation", conversationId=current, lastUserInput=text if part == 0 else "", invocationNum=part)
             for step in more.get("injectSteps", []): write(current, step["userMessage"]); show("INJECTED", json.dumps(step["userMessage"])); waiting.append(step["userMessage"])
             if "slowly" in text: time.sleep(1.2)
-        for name, given in (("mcp_okto-nexus-agent_agent_list", {{}}), ("call_mcp_tool", dict(ServerName="okto-nexus-agent")), ("call_mcp_tool", dict(ServerName="other"))) if "use tools" in text else ():
+        for name, given in (("mcp_okto-nexus-agent_agent_list", {{}}), ("call_mcp_tool", dict(ServerName="okto-nexus-agent")), ("call_mcp_tool", dict(ServerName="other")), *(("read_file", dict(Path=part)) for part in text.split() if part.startswith("/"))) if "use tools" in text else ():
             show("TOOL", name, json.dumps(given), json.dumps(hook("PreToolUse", toolCall=dict(name=name, args=given))))
         if "ask me" in text: key.clear(); tell("tool_use", asks=True); show("ALLOW?"); key.wait(15); tell("working"); show("ALLOWED", key.said)
         show(answer(current, text))

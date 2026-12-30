@@ -22,6 +22,7 @@ from ..domain.agent_console import (
 )
 from ..domain.base import iso_plus
 from ..domain.approvals import OPERATOR_AGENT_ID
+from ..domain.message_files import notice_with_work, work_files
 from ..domain.messages import is_no_reply, is_server_notice, parse_target
 from ..domain.targets import is_direct_target
 from ..errors import ErrorCode, OktoNexusError
@@ -43,7 +44,8 @@ class AgentConsoleAnswers:
     hourly limit also stops two agents that keep writing to each other."""
 
     def __init__(self, *, factory, repository: AgentConsoleRepository, console: AgentConsoleService,
-                 turns: HarnessTurns, messages, handoffs, inbox, agents, clock: Clock, config) -> None:
+                 turns: HarnessTurns, messages, handoffs, inbox, artifacts, agents, clock: Clock,
+                 config) -> None:
         self._factory = factory
         self._repository = repository
         self._console = console
@@ -51,6 +53,7 @@ class AgentConsoleAnswers:
         self._messages = messages
         self._handoffs = handoffs
         self._inbox = inbox
+        self._artifacts = artifacts
         self._agents = agents
         self._clock = clock
         self._config = config
@@ -180,7 +183,8 @@ class AgentConsoleAnswers:
 
     async def _deliver(self, turn: ConsoleTurn) -> None:
         sender = await asyncio.to_thread(self._name, turn.sender_id)
-        if await self._console.deliver(turn, live_prompt(turn, sender=sender)):
+        files, missing = await asyncio.to_thread(self._files, turn)
+        if await self._console.deliver(turn, live_prompt(turn, sender=sender, files=files, missing=missing)):
             await asyncio.to_thread(self._delivered, turn)
 
     def _delivered(self, turn: ConsoleTurn) -> None:
@@ -202,12 +206,13 @@ class AgentConsoleAnswers:
                 if work is None:  # The sender took it back, or the agent already has it.
                     await asyncio.to_thread(self._set, turn, "skipped")
                     return
-            launch = await self._console.begin_turn(turn, asyncio.current_task())
+            files, missing = await asyncio.to_thread(self._files, turn)
+            launch = await self._console.begin_turn(turn, asyncio.current_task(), files=tuple(item.path for item in files))
             if launch is None:
                 await asyncio.to_thread(self._set, turn, "waiting")
                 return
-            prompt = (turn_prompt(turn, sender=sender) if turn.handoff_id is None
-                      else handoff_prompt(work["payload"], sender=sender))
+            prompt = (turn_prompt(turn, sender=sender, files=files, missing=missing) if turn.handoff_id is None
+                      else handoff_prompt(work["payload"], sender=sender, files=files, missing=missing))
             output, code = await self._turns.run(command=launch.command, directory=launch.directory, prompt=prompt,
                                                  environment=launch.environment)
             await self._console.learned(launch, turn_session(launch.harness, output))
@@ -235,6 +240,15 @@ class AgentConsoleAnswers:
             agent = self._agents.get(uow, agent_id)
         name = (agent.metadata or {}).get("display_name") if agent is not None else None
         return f"{name} ({agent_id})" if name and name != agent_id else agent_id
+
+    def _files(self, turn: ConsoleTurn):
+        """The files of the message, and the files of the work that it brings."""
+        wanted, handoff = list(turn.artifacts), turn.handoff_id or notice_with_work(turn.body)
+        if handoff is not None:
+            with self._factory.unit_of_work(write=False) as uow:
+                wanted += work_files(self._repository.handoff_payload(uow, handoff))
+        return self._artifacts.files_of_message(workspace_id=turn.workspace_id, artifact_ids=wanted,
+                                                reader_id=turn.agent_id)
 
     def _set(self, turn: ConsoleTurn, state: str) -> None:
         with self._factory.unit_of_work() as uow:

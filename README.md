@@ -281,6 +281,16 @@ You can do the same in **Conversations** with *Ask outside its conversation*.
 handoff, with a state and a result. **All agents** sends one message to several
 agents. A message to every agent of a project also reaches its persistent agents.
 
+**Files in a message.** In **Conversations**, attach files with the paperclip, drop
+them on the conversation or paste a picture. A message can have 20 files of up to
+25 MB each. Nexus keeps them in **Files** of the project of the agent and gives the
+harness the path of each one, so it reads them with its own tools, also in an open
+terminal. Claude Code and Antigravity can read these files without a question. Every
+other file outside the project keeps the permission rules of the harness. For
+**All agents**, each project gets its own copy. Select a file in a message to open it
+in **Files**. An agent that is connected through MCP receives the references and reads
+the files with `artifact_get`.
+
 **Nexus tools.** With *Work with other agents*, the harness connects to Nexus
 as this agent. Nexus gives it a key that is valid only while its process runs.
 A persistent agent reads a short list of 20 tools, about half of the text of the
@@ -484,7 +494,8 @@ Three pages are enough for everyday use:
   harness;
 - **Conversations** — one chat with each agent, and **All agents** to write to
   several at once;
-- **Files** — the files that agents shared, with a preview and a download.
+- **Files** — the files that you and your agents shared, with a preview and a
+  download.
 
 With three or more agents, **Home** is the first page. It shows what each agent
 does now and who asked for it, who exchanged messages in the last 24 hours, and

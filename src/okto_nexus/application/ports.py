@@ -2949,6 +2949,10 @@ class ArtifactStore(Protocol):
         """Persist one payload and return its adapter-neutral descriptor."""
         ...
 
+    def folder(self, *, workspace_id: str, agent_id: str) -> str:
+        """The local folder with the files of one author, for a harness on this machine."""
+        ...
+
     def describe(self, storage_path: str) -> StoredArtifactPayload:
         """Read the manifest associated with a stored payload."""
         ...

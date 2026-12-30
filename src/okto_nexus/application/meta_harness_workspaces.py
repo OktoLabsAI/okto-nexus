@@ -42,17 +42,21 @@ def validate_recipient_workspace(uow, agent_id, workspace_id, *, runtime_availab
              'available_workspaces': result['items']})
 
 
-def group_workspaces(uow, agent_ids, *, runtime_available=True):
+def group_workspaces(uow, agent_ids, *, runtime_available=True, files=False):
     """``{workspace_id: [agent ids]}`` for one message to several agents.
 
     A persistent agent and an inbox receive it from any project, so together
     they need one message. A managed connection works only in its own project.
+    With ``files`` each persistent agent gets the message in its own project,
+    because it can read only the files of that project without a question.
     """
     groups, anywhere, projects = {}, [], ([], [])
     for agent_id in dict.fromkeys(agent_ids):
         own = uow.connection.execute('SELECT workspace_id FROM agent_console_profiles WHERE agent_id=?', (agent_id,)).fetchone()
         found = None if own else recipient_workspaces(uow, agent_id, runtime_available=runtime_available)
-        if found and found['runtime']:
+        if own and files:
+            groups.setdefault(own['workspace_id'], []).append(agent_id)
+        elif found and found['runtime']:
             if not found['items']:
                 raise OktoNexusError(ErrorCode.CONFLICT, f'{agent_id} has no approved connection in any project.', {'agent_id': agent_id})
             groups.setdefault(found['items'][0]['workspace_id'], []).append(agent_id)

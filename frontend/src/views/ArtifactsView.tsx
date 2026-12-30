@@ -855,9 +855,14 @@ function ExpandedArtifactModal({
 export function ArtifactsView({
   workspace,
   liveTick,
+  open = null,
+  onOpened,
 }: {
   workspace: string;
   liveTick?: number;
+  /** A file of a message. It can belong to another project, or to a later page. */
+  open?: string | null;
+  onOpened?: () => void;
 }) {
   const [queryInput, setQueryInput] = useState("");
   const [query, setQuery] = useState("");
@@ -879,6 +884,7 @@ export function ArtifactsView({
     localStorage.getItem(VIEW_STORAGE_KEY) === "grid" ? "grid" : "list",
   );
   const listRequestRef = useRef(0);
+  const asked = useRef<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const detailedFilter = !!(type || producerIds.length || dateFrom || dateTo);
   const showFilters = filtersOpen || detailedFilter;
@@ -933,7 +939,7 @@ export function ArtifactsView({
         setError(null);
         setSelected((current) => {
           if (!current) return null;
-          return data.items.some((item) => item.artifact_id === current.artifact_id)
+          return current.artifact_id === asked.current || data.items.some((item) => item.artifact_id === current.artifact_id)
             ? current
             : null;
         });
@@ -956,9 +962,9 @@ export function ArtifactsView({
   }, [liveTick, fetchList]);
 
   const openDetail = useCallback(
-    (artifactId: string) => {
+    (artifactId: string, project = workspace) => {
       api
-        .artifactDetail(workspace, artifactId)
+        .artifactDetail(project, artifactId)
         .then((detail) => {
           setSelected(detail);
           setExpanded(false);
@@ -968,6 +974,12 @@ export function ArtifactsView({
     },
     [workspace],
   );
+  useEffect(() => {
+    if (!open) return;
+    asked.current = open;
+    openDetail(open, "all");
+    onOpened?.();
+  }, [open, openDetail, onOpened]);
 
   useEffect(() => {
     setBlobUrl(null);
@@ -980,7 +992,7 @@ export function ArtifactsView({
     let active = true;
     let nextUrl: string | null = null;
     api
-      .artifactBlob(workspace, selected.artifact_id)
+      .artifactBlob(selected.workspace_id, selected.artifact_id)
       .then((blob) => {
         if (!active) return;
         nextUrl = URL.createObjectURL(blob);
@@ -996,7 +1008,7 @@ export function ArtifactsView({
   const download = useCallback(() => {
     if (!selected) return;
     api
-      .artifactBlob(workspace, selected.artifact_id)
+      .artifactBlob(selected.workspace_id, selected.artifact_id)
       .then((blob) => {
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement("a");
@@ -1022,7 +1034,7 @@ export function ArtifactsView({
           <div className="flex flex-wrap items-center gap-2">
             <div>
               <h2 className="text-sm font-semibold text-surface-900 dark:text-surface-100">Files</h2>
-              <p className="text-xs text-surface-500">Files that your agents shared</p>
+              <p className="text-xs text-surface-500">Files that you and your agents shared</p>
             </div>
             <span className="chip bg-surface-100 text-surface-600 dark:bg-surface-800 dark:text-surface-300">
               {total} file{total === 1 ? "" : "s"}

@@ -44,6 +44,9 @@ Persistent agents
 - Know when an agent works, waits for its person or is idle, and what it works on.
   The harness reports it without a model. Another machine sees the state only.
 - Deliver a message to all agents of a project also to its persistent agents.
+- Attach files to a message or to work. The harness gets the path of each file and
+  can read it without a question, with the terminal open or closed. An upload that is
+  not valid text or JSON for its type is kept as a plain file and not refused.
 - Accept every installed harness version, with a note until an untested version
   connects once.
 - Open terminals only from the Nexus machine. `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED`
@@ -76,6 +79,9 @@ Dashboard
 - Remove the message console, the communication style editor and the participant
   guide. The API of communication styles stays, and an agent that has a style
   keeps it until you remove it in **Access**.
+- Attach files in Conversations with a button, by dropping them or by pasting a
+  picture. Messages show the names of their files and small pictures, and a click
+  opens the file in Files.
 - Ring the bell only for something that waits for a person. A result that nobody
   opened stays in the list.
 - Give each agent a color and a face from the Nexus mark, or a symbol for its

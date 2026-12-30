@@ -49,6 +49,7 @@ from ..domain.base import new_id
 from ..domain.governance import ACTION_ARTIFACT_PUT
 from ..domain.ids import resolve_realpath, resolve_workspace_id
 from ..domain.models import Artifact
+from ..domain.message_files import MessageFile
 from ..domain.policy import snapshot_permits, snapshot_to_selector
 from ..errors import ErrorCode, OktoNexusError
 from .governance import GovernanceService
@@ -386,17 +387,9 @@ class ArtifactService:
             else "application/octet-stream"
         )
         artifact_type = self._uploaded_artifact_type(safe_name, normalized_media)
-        if artifact_type in {"text", "json", "markdown", "html"}:
-            try:
-                decoded = payload.decode("utf-8")
-            except UnicodeDecodeError:
-                raise OktoNexusError(
-                    ErrorCode.VALIDATION_ERROR,
-                    "Text document uploads must use UTF-8 encoding.",
-                    {"filename": safe_name, "media_type": normalized_media},
-                ) from None
-            if artifact_type == "json":
-                ensure_well_formed_json(decoded)
+        if artifact_type != "file" and not self._reads_as(artifact_type, payload):
+            # A broken document can be the reason of the upload. It stays as it is.
+            artifact_type = "file"
 
         upload_metadata: dict[str, Any] = {
             "source": "meta-harness",
@@ -607,10 +600,7 @@ class ArtifactService:
             reader_tags = (
                 self._reader_tags(uow, agent_id) if artifact is not None else None
             )
-        private_operator = bool(artifact and artifact.reader_agent_ids is not None and agent_id == "operator")
-        if artifact is None or (not private_operator and (
-                not snapshot_permits(artifact.audience, reader_tags) or
-                artifact.reader_agent_ids is not None and agent_id not in artifact.reader_agent_ids)):
+        if artifact is None or not self._readable(artifact, reader_tags, agent_id):
             raise OktoNexusError(
                 ErrorCode.NOT_FOUND,
                 "artifact_id not found in the resolved workspace.",
@@ -644,6 +634,55 @@ class ArtifactService:
                 else artifact.path
             )
         return data
+
+    @staticmethod
+    def _readable(artifact: Artifact, reader_tags: Any, agent_id: Any) -> bool:
+        if artifact.reader_agent_ids is not None and agent_id == "operator":
+            return True
+        return snapshot_permits(artifact.audience, reader_tags) and (
+            artifact.reader_agent_ids is None or agent_id in artifact.reader_agent_ids)
+
+    def files_of_message(
+        self, *, workspace_id: str, artifact_ids: list[str], reader_id: str
+    ) -> tuple[list[MessageFile], int]:
+        """The files that this reader may see, and how many others there are.
+
+        The sender of a message can name any identity, so each file passes the
+        same gate as :meth:`artifact_get`.
+        """
+        found: list[MessageFile] = []
+        wanted = list(dict.fromkeys(artifact_ids))
+        with self._cf.unit_of_work(write=False) as uow:
+            tags = self._reader_tags(uow, reader_id) if wanted else None
+            artifacts = [self._artifacts.get(uow, workspace_id=workspace_id, artifact_id=item) for item in wanted]
+        for artifact in artifacts:
+            if artifact is None or not self._readable(artifact, tags, reader_id):
+                continue
+            try:
+                _, descriptor = self._storage_descriptor(artifact)
+            except OktoNexusError:
+                continue  # The catalogue has it, but the file itself is gone.
+            path = descriptor.local_path if descriptor else artifact.path
+            if path:
+                found.append(MessageFile(
+                    artifact.artifact_id, artifact.name or artifact.filename or artifact.artifact_id,
+                    (descriptor.media_type if descriptor else artifact.media_type) or "application/octet-stream",
+                    artifact.size_bytes or 0, path))
+        return found, len(wanted) - len(found)
+
+    def in_workspace(self, *, artifact_id: str, workspace_id: str, agent_id: str) -> str:
+        """The identity of the same file in the Files of this project. A file
+        belongs to one project, so another one gets its own copy."""
+        artifact = self._find_operator_artifact(workspace_id="all", artifact_id=artifact_id)
+        if artifact is None:
+            raise OktoNexusError(ErrorCode.NOT_FOUND, "An attached file is not in Files any more.",
+                                 {"artifact_id": artifact_id})
+        if artifact.workspace_id == workspace_id:
+            return artifact.artifact_id
+        data, media_type, filename = self.payload_for_operator(
+            workspace_id=artifact.workspace_id, artifact_id=artifact_id)
+        return self.artifact_upload(workspace_id=workspace_id, filename=artifact.name or filename, data=data,
+                                    media_type=media_type, agent_id=agent_id)["artifact_id"]
 
     # ------------------------------------------------------------------ #
     # Operator dashboard reads
@@ -850,12 +889,26 @@ class ArtifactService:
                 descriptor.source_path if descriptor else artifact.path
             )
         if include_content and available and self._is_text_preview(artifact, data):
-            data["content"] = (
-                self._artifact_store.read_text(artifact.storage_path)
-                if artifact.storage_path
-                else artifact.content
-            )
+            try:
+                data["content"] = (
+                    self._artifact_store.read_text(artifact.storage_path)
+                    if artifact.storage_path
+                    else artifact.content
+                )
+            except OktoNexusError:
+                if artifact.artifact_type != "file":
+                    raise  # A file can have the name of a text and other bytes.
         return data
+
+    @staticmethod
+    def _reads_as(artifact_type: str, payload: bytes) -> bool:
+        try:
+            text = payload.decode("utf-8")
+            if artifact_type == "json":
+                ensure_well_formed_json(text)
+        except (UnicodeDecodeError, OktoNexusError):
+            return False
+        return True
 
     @staticmethod
     def _is_text_preview(artifact: Artifact, data: dict[str, Any]) -> bool:

@@ -73,6 +73,8 @@ class AskBody(BaseModel):
     stateless: bool = False
     #: Record it as a handoff, with a state and a result.
     work: bool = False
+    #: Files of the project of this agent, which were uploaded before.
+    artifact_ids: list[str] = Field(default_factory=list)
 
 
 class OpenBody(BaseModel):
@@ -268,17 +270,20 @@ def build_router() -> APIRouter:
     @router.post("/consoles/{agent_id}/ask")
     async def ask_agent(request: Request, agent_id: str, body: AskBody):
         """Send one message from the operator. The answer arrives in Conversations."""
-        from .routes import _build_handoff_service, _build_message_service
+        from ....domain.message_files import person_request
+        from .routes import _attached_files, _build_handoff_service, _build_message_service
         deps, service = request.app.state.deps, request.app.state.agent_console
 
         def ask():
             workspace_id = service.answering_workspace(agent_id, stateless=body.stateless, work=body.work)
+            files = _attached_files(deps, workspace_id, body.artifact_ids)
             if body.work:
                 return _build_handoff_service(deps).handoff_create(
-                    workspace_id=workspace_id, from_agent_id="operator", payload=body.text, visibility="private",
+                    workspace_id=workspace_id, from_agent_id="operator", visibility="private",
+                    payload=person_request(body.text, files),
                     target={"strategy": "direct", "agent_id": agent_id}, stateless=body.stateless)
             return _build_message_service(deps).create_message(
-                workspace_id=workspace_id, from_agent_id="operator", body=body.text,
+                workspace_id=workspace_id, from_agent_id="operator", body=body.text, artifacts=files,
                 target={"strategy": "direct", "agent_id": agent_id}, stateless=body.stateless)
 
         try:

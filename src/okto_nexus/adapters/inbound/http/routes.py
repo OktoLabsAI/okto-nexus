@@ -349,6 +349,8 @@ class GroupMessageBody(BaseModel):
 
     agent_ids: list[str] = Field(min_length=1, max_length=100)
     text: str = Field(min_length=1, max_length=200_000)
+    #: Files that were uploaded to one project. Each other project gets a copy.
+    artifact_ids: list[str] = Field(default_factory=list)
 
 
 class VerifyHandoffBody(BaseModel):
@@ -565,6 +567,16 @@ def _memory_service(deps) -> MemoryService:
 
 def _artifact_service(deps) -> ArtifactService:
     return _build_artifact_service(deps)
+
+
+def _attached_files(deps, workspace_id: str, artifact_ids: list[str]) -> list[str]:
+    """Fail before anything is sent when a reference is stale or belongs to
+    another project. The operator read bypasses the audience of a file, but
+    never the isolation of the projects."""
+    refs, service = normalize_artifacts(artifact_ids), _artifact_service(deps)
+    for artifact_id in refs:
+        service.get_for_operator(workspace_id=workspace_id, artifact_id=artifact_id, include_content=False)
+    return refs
 
 
 def _approval_service(deps):
@@ -3481,17 +3493,7 @@ def build_router() -> APIRouter:
                     {"workspace": body.workspace},
                 )
 
-            artifact_refs = normalize_artifacts(body.artifact_ids)
-            artifact_service = _artifact_service(deps)
-            for artifact_id in artifact_refs:
-                # Fail before creating the message/handoff when a stale or
-                # cross-workspace reference is supplied.  The operator read
-                # bypasses audience filtering but never workspace isolation.
-                artifact_service.get_for_operator(
-                    workspace_id=body.workspace,
-                    artifact_id=artifact_id,
-                    include_content=False,
-                )
+            artifact_refs = _attached_files(deps, body.workspace, body.artifact_ids)
 
             target = (
                 {"strategy": "direct", "agent_id": body.to_agent_id}
@@ -3542,14 +3544,18 @@ def build_router() -> APIRouter:
 
         def _send():
             from ....application.meta_harness_workspaces import group_workspaces
+            refs, files = normalize_artifacts(body.artifact_ids), _artifact_service(deps)
             with deps.connection_factory.unit_of_work(write=False) as uow:
                 missing = [name for name in body.agent_ids
                            if name == OPERATOR_AGENT_ID or deps.repos.agents.get(uow, name) is None]
                 if missing:
                     raise OktoNexusError(ErrorCode.NOT_FOUND, "Nexus does not have one of these agents.", {"agent_ids": missing})
-                groups = group_workspaces(uow, body.agent_ids, runtime_available=deps.config.feature_harness_integrations)
+                groups = group_workspaces(uow, body.agent_ids, files=bool(refs),
+                                          runtime_available=deps.config.feature_harness_integrations)
+            attached = {workspace_id: [files.in_workspace(artifact_id=item, workspace_id=workspace_id, agent_id=OPERATOR_AGENT_ID)
+                                       for item in refs] for workspace_id in groups}
             sent = [_build_message_service(deps).create_message(
-                workspace_id=workspace_id, from_agent_id=OPERATOR_AGENT_ID, body=body.text,
+                workspace_id=workspace_id, from_agent_id=OPERATOR_AGENT_ID, body=body.text, artifacts=attached[workspace_id],
                 target={"strategy": "mixed", "rules": [{"strategy": "direct", "agent_id": name} for name in names]})
                 for workspace_id, names in groups.items()]
             return {"message_ids": [item["message_id"] for item in sent if "message_id" in item],
