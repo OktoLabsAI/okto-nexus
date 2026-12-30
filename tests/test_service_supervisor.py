@@ -15,6 +15,8 @@ from okto_nexus.adapters.outbound.service_manager.upgrade import ServerUpgradeHo
 from okto_nexus.service_upgrade import UpgradeError
 from okto_nexus.application.service_lifecycle import ServiceLifecycle
 
+pytestmark = pytest.mark.skipif(os.name != 'nt', reason='The installed supervisor is a Windows logon task')
+
 
 @pytest.fixture
 def owned(request, monkeypatch):

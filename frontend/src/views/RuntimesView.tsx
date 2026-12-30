@@ -82,6 +82,7 @@ export function RuntimesView({ onApprovals }: { onApprovals: () => void }) {
             <p className="break-all">{session.session_id} · <strong>{session.lifecycle_state}</strong></p>
             <p>{session.lifecycle_state === "detached" ? "Nexus detached; the external process was not declared terminated." :
               session.current_owner_ready_record ? "Current owner readiness is recorded; process liveness is not probed." : "Historical runtime record; current readiness is not established."}</p>
+            {Object.keys(session.effective_capabilities ?? {}).length > 0 && <>
             <p>Capabilities reflect the observed runtime and approved profile. Each action still requires authorization.</p>
             <ul aria-label="Session capabilities" className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
               {Object.entries(capabilityLabels).map(([name, label]) => {
@@ -91,6 +92,7 @@ export function RuntimesView({ onApprovals }: { onApprovals: () => void }) {
                   {available && typeof value === "string" ? ` (${value.toLowerCase().replaceAll("_", " ")})` : ""}</li>;
               })}
             </ul>
+            </>}
           </div>)}
           {!endpoint.sessions.length && <p>No runtime session recorded.</p>}
           {endpoint.sessions_has_more && <p>Only the ten latest sessions are shown.</p>}

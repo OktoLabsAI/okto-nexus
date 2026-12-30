@@ -7,6 +7,7 @@ application, and SQLite tests can therefore run without ``mcp`` installed.
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -24,6 +25,43 @@ from okto_nexus.config import NexusConfig
 
 
 from fake_clock import FakeClock
+
+# Some folders use the helpers of this one, also when their test runs alone.
+sys.path.append(str(Path(__file__).with_name("execution_r4")))
+if sys.platform == "darwin":
+    # A Unix socket path has at most 104 characters, and the usual folder is long here.
+    os.environ.setdefault("PYTEST_DEBUG_TEMPROOT", "/tmp")
+
+
+# --------------------------------------------------------------------- #
+# Progress for tools/ci_installed.py, which continues after a stuck test
+# --------------------------------------------------------------------- #
+_PROGRESS = os.environ.pop("OKTO_NEXUS_CI_PROGRESS", None)
+
+
+def _progress(**line) -> None:
+    with open(_PROGRESS, "a", encoding="utf-8") as stream:
+        stream.write(json.dumps(line) + "\n")
+
+
+if _PROGRESS:
+    def pytest_collection_modifyitems(config, items):
+        with open(_PROGRESS, encoding="utf-8") as stream:
+            known = {json.loads(line).get("started") for line in stream}
+        finished = [item for item in items if item.nodeid in known]
+        if finished:
+            config.hook.pytest_deselected(items=finished)
+            items[:] = [item for item in items if item.nodeid not in known]
+
+    def pytest_runtest_logstart(nodeid):
+        _progress(started=nodeid)
+
+    def pytest_runtest_logfinish(nodeid):
+        _progress(ended=nodeid)
+
+    def pytest_runtest_logreport(report):
+        if report.failed:  # The summary at the end is missing when a later step is stuck.
+            print(f"\n{report.when} of {report.nodeid} failed:\n{report.longreprtext}", flush=True)
 
 
 @pytest.fixture

@@ -31,6 +31,9 @@ def test_renewals_progress_while_maintenance_and_another_renewal_are_held(monkey
         async def failed():
             raise AssertionError('Unrelated maintenance must not fail authority scheduling')
 
+        async def reconcile():
+            pass
+
         async def renew(session_id, session):
             calls.append(session_id)
             if session_id == 'slow':
@@ -45,7 +48,8 @@ def test_renewals_progress_while_maintenance_and_another_renewal_are_held(monkey
             sessions={sid: {'scope': {'agent_id': sid}, 'renew_at': 0} for sid in ('slow', 'fast')},
             agents=SimpleNamespace(blocked=set(), tick=tick, busy=lambda: True),
             capacity_publication=SimpleNamespace(tick=lambda: None), _activity=asyncio.Event(),
-            _renew_owned=renew, failed=failed,
+            _renew_owned=renew, failed=failed, saved_contexts=SimpleNamespace(reconcile=reconcile),
+            _lease_wake=asyncio.Event(), lease_wait_cap=EmbeddedDispatchOwner.lease_wait_cap,
         )
         monkeypatch.setattr(runtime_recovery, 'drain_pending', drain)
         maintenance = asyncio.create_task(EmbeddedDispatchOwner._maintain(owner))
@@ -78,8 +82,11 @@ def test_renewals_progress_while_maintenance_and_another_renewal_are_held(monkey
 ])
 def test_renewal_reserves_observed_application_cost(monkeypatch, started, deadline, expected):
     monkeypatch.setattr(embedded_dispatch.time, 'monotonic', lambda: 100)
+    monkeypatch.setattr(embedded_dispatch.random, 'uniform', lambda low, high: 1)  # The spread between siblings.
+    owner = SimpleNamespace(_lease_wake=asyncio.Event())
     session = {'executor': SimpleNamespace(lease_request_started=started)}
     applied = SimpleNamespace(context=SimpleNamespace(lease_deadline_monotonic=deadline))
-    EmbeddedDispatchOwner._schedule_renewal(None, session, applied)
+    EmbeddedDispatchOwner._schedule_renewal(owner, session, applied)
+    assert owner._lease_wake.is_set()  # The scheduler reads the new time at once.
     assert session['renew_at'] == pytest.approx(expected)
     assert applied.context.lease_deadline_monotonic == deadline

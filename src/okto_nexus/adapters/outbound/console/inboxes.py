@@ -49,12 +49,15 @@ class PosixConsoleInboxes:
         if pipe is None:
             return False
         data, until = memoryview(text.encode("utf-8")), time.monotonic() + _SECONDS
+        # A busy Server can have more open files than select accepts.
+        room = select.poll()
+        room.register(pipe, select.POLLOUT)
         try:
             while data:
                 try:
                     data = data[os.write(pipe, data):]
                 except BlockingIOError:
-                    if not select.select([], [pipe], [], max(0.0, until - time.monotonic()))[1]:
+                    if not room.poll(max(0.0, until - time.monotonic()) * 1000):
                         return False
             return True
         except OSError:

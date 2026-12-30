@@ -132,7 +132,10 @@ def test_local_and_remote_issuance_include_only_reviewed_domain_tools():
     from okto_nexus.bootstrap.embedded_tools import MCP_ACTIONS
     from okto_nexus_connector.services.mcp_launch import MCP_SESSION_ACTIONS
     from okto_nexus.application.execution_tools import MANAGED_TOOLS
-    assert set(MCP_ACTIONS) == set(MCP_SESSION_ACTIONS)
+    # The released Connector asks for less: a remote session does not get these yet.
+    assert set(MCP_ACTIONS) - set(MCP_SESSION_ACTIONS) == {
+        'coordination_request_get', 'handoff_verify', 'handoff_cancel', 'inbox_count', 'inbox_peek', 'inbox_history', 'message_status'}
+    assert set(MCP_SESSION_ACTIONS) < set(MCP_ACTIONS)
     assert set(MCP_ACTIONS) - {'tools/call', 'resources/read', 'prompts/get'} == MANAGED_TOOLS
 
 

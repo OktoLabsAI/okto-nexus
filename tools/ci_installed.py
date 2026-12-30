@@ -9,6 +9,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -16,6 +17,9 @@ import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
+#: A longer test is stuck: no test needed half of this in the CI.
+TEST_LIMIT_SECONDS = 300
+MAX_STUCK_TESTS = 20
 
 
 def partition_tests(paths, count, *, root=ROOT):
@@ -38,6 +42,32 @@ def partition_tests(paths, count, *, root=ROOT):
         partitions[index].append(path.relative_to(root).as_posix())
         weights[index] += path.stat().st_size
     return [sorted(part) for part in partitions]
+
+
+def run_to_the_end(command, *, progress, reports, cwd):
+    """Run pytest again without the finished tests while one of them is stuck.
+
+    ``tests/conftest.py`` writes one line for each start and each end to
+    ``progress``. A stuck test fails, but it hides no other result.
+    """
+    codes, stuck = [], []
+    environment = os.environ | {'OKTO_NEXUS_CI_PROGRESS': str(progress)}
+    while True:
+        progress.touch()
+        before = progress.stat().st_size
+        report = reports / ('tests.xml' if not codes else f'tests-{len(codes) + 1}.xml')
+        codes.append(subprocess.run([*command, '--junitxml=' + str(report)], cwd=cwd, env=environment).returncode)
+        lines = [json.loads(line) for line in progress.read_text(encoding='utf-8').splitlines()]
+        ended = {line['ended'] for line in lines if 'ended' in line}
+        open_tests = [line['started'] for line in lines if 'started' in line and line['started'] not in ended]
+        new = [test for test in open_tests if test not in stuck]
+        stuck.extend(new)
+        if not new or progress.stat().st_size == before or len(stuck) >= MAX_STUCK_TESTS:
+            break
+        print(f'Stuck: {new[-1]}. The next pass runs the other tests.', flush=True)
+    # Pytest answers 5 when the stuck test was the last one.
+    codes = [code for index, code in enumerate(codes) if not (code == 5 and index)]
+    return next((code for code in codes if code), 1 if stuck else 0), stuck
 
 
 def input_hashes():
@@ -185,18 +215,19 @@ pathlib.Path(REPORT).write_text(json.dumps(results, indent=2) + "\\n", encoding=
             command = [sys.executable, '-I', '-u', '-m', 'pytest', '-c', str(config),
                        '--rootdir=' + str(ROOT), '--confcutdir=' + str(ROOT / 'tests'),
                        *[str(ROOT / p) for p in selected], '-v', '--tb=short',
-                       '-o', 'faulthandler_timeout=120',
-                       '--junitxml=' + str(output / 'tests.xml')]
-            result = subprocess.run(command, cwd=temp)
+                       '-o', f'faulthandler_timeout={TEST_LIMIT_SECONDS}',
+                       '-o', 'faulthandler_exit_on_timeout=true']
+            exit_code, stuck = run_to_the_end(command, progress=Path(temp) / 'progress.ndjson',
+                                              reports=output, cwd=temp)
             after = input_hashes()
             changed = sorted(path for path in before.keys() | after.keys()
                              if before.get(path) != after.get(path))
             campaign.update(ended_at=datetime.now(timezone.utc).isoformat(),
-                            command=command, exit_code=result.returncode,
+                            command=command, exit_code=exit_code, stuck_tests=stuck,
                             changed_inputs=changed,
-                            status='INPUTS_CHANGED' if changed else 'PASS' if result.returncode == 0 else 'FAIL')
+                            status='INPUTS_CHANGED' if changed else 'PASS' if exit_code == 0 else 'FAIL')
             campaign_path.write_text(json.dumps(campaign, indent=2) + '\n', encoding='utf-8')
-            raise SystemExit(result.returncode or (2 if changed else 0))
+            raise SystemExit(exit_code or (2 if changed else 0))
 
 
 if __name__ == '__main__':

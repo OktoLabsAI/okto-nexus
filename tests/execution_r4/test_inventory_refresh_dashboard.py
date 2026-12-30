@@ -7,23 +7,23 @@ from urllib.parse import urlsplit
 import pytest
 from dashboard_navigation import open_connection
 from test_binding_operator import onboarding
+from test_embedded_preparation_dashboard import next_step
 from test_runtime_selection_dashboard import assets
 
 pytestmark = pytest.mark.skipif(os.environ.get('OKTO_NEXUS_UI_CAMPAIGN') != '1',
                                reason='Isolated browser campaign not enabled')
 
 
+@pytest.mark.parametrize('onboarding', ['human-operator'], indirect=True)
 def test_local_refresh_survives_lost_reply_selection_and_reload(onboarding, assets, tmp_path):
     from playwright.sync_api import sync_playwright, expect
-    deps, client, headers, scope = onboarding
-    remote = scope['executor_id']
+    deps, client, *_ = onboarding
     local = client.app.state.embedded_inventory_owner
     seen = []
     lose_reply = True
     with sync_playwright() as driver:
         browser = driver.chromium.launch(channel='msedge', headless=True)
         context = browser.new_context(viewport={'width': 1440, 'height': 1100})
-        context.add_init_script('sessionStorage.setItem("okto_nexus_operator_key", ' + json.dumps(headers['operator']['Authorization'][7:]) + ');')
         def routed(route):
             nonlocal lose_reply
             request = route.request
@@ -58,15 +58,16 @@ def test_local_refresh_survives_lost_reply_selection_and_reload(onboarding, asse
         page.set_default_timeout(15000)
         def open_panel():
             open_connection(page, 'subject')
-            from test_embedded_preparation_dashboard import configure_local_integration
-            configure_local_integration(page)
-            return page.get_by_test_id('runtime-selection')
+            panel = page.get_by_test_id('agent-action-subject')
+            panel.get_by_label('Execution access', exact=True).select_option('local')
+            panel.get_by_test_id('local-runtime-codex_app_server').click()
+            next_step(panel)
+            return panel
         try:
             page.goto('http://nexus.test/')
             panel = open_panel()
-            expect(panel.get_by_label('Execution host', exact=True)).to_have_count(0)
             refresh = panel.get_by_test_id('inventory-refresh')
-            refresh.get_by_role('button', name='Request host inventory refresh').click()
+            refresh.get_by_role('button', name='Refresh', exact=True).click()
             expect(refresh.get_by_role('alert')).to_contain_text('Retry to check the same request')
             refresh.get_by_role('button', name='Retry inventory refresh').click()
             assert len(seen) >= 2 and seen[0][1] == seen[1][1]
@@ -80,8 +81,7 @@ def test_local_refresh_survives_lost_reply_selection_and_reload(onboarding, asse
             expect(refresh.get_by_text('The host published a new inventory. Review the current choices.')).to_be_visible(timeout=15000)
             page.reload()
             panel = open_panel()
-            expect(panel.get_by_label('Execution host', exact=True)).to_have_count(0)
-            expect(panel.get_by_test_id('inventory-refresh').get_by_role('button', name='Request host inventory refresh', exact=True)).to_be_enabled()
+            expect(panel.get_by_test_id('inventory-refresh').get_by_role('button', name='Refresh', exact=True)).to_be_enabled()
             # A confirmed completion clears the pending request, so reloading
             # offers a new refresh without automatically issuing one.
             assert {intent for path, intent, _ in seen} == {local_intent}

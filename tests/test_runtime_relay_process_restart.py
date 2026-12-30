@@ -5,7 +5,6 @@ from ctypes import wintypes
 import json
 import os
 from pathlib import Path
-import select
 import sqlite3
 import subprocess
 import sys
@@ -78,15 +77,16 @@ class PeerWitness:
             self.handle = self.kernel.OpenProcess(0x100000, False, pid)
             assert self.handle and self.kernel.WaitForSingleObject(self.handle, 0) == 258
         else:
-            from legacy_native_fixture.linux_process_guardian import pidfd_open
+            from legacy_native_fixture.linux_process_guardian import pidfd_ended, pidfd_open
             self.handle = pidfd_open(pid)
-            assert not select.select([self.handle], [], [], 0)[0]
+            assert not pidfd_ended(self.handle, 0)
 
     def assert_stopped(self):
         if os.name == "nt":
             assert self.kernel.WaitForSingleObject(self.handle, 5000) == 0
         else:
-            assert select.select([self.handle], [], [], 5)[0]
+            from legacy_native_fixture.linux_process_guardian import pidfd_ended
+            assert pidfd_ended(self.handle, 5)
 
     def close(self):
         if os.name == "nt":

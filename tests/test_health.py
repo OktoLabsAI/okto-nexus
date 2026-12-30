@@ -1114,7 +1114,8 @@ def test_ts8_surface_revision_ledger_and_budgets(tmp_path):
     # EXACTLY one new tool from this slice; no health/coordination sibling
     # leaked onto the surface.
     assert "coordination_health" in tools
-    assert sorted(n for n in tools if "coordination" in n) == ["coordination_health"]
+    # coordination_request_get recovers a lost answer and came with a later slice.
+    assert sorted(n for n in tools if "coordination" in n) == ["coordination_health", "coordination_request_get"]
 
     # The slice's composition root contributes exactly ONE @server.tool.
     import okto_nexus.adapters.inbound.mcp.tools.health as health_module

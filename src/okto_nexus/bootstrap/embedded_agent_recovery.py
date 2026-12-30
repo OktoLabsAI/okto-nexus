@@ -641,12 +641,16 @@ class EmbeddedAgentRecovery:
         with self.owner.factory.unit_of_work(write=False) as uow:
             self.owner.verify(uow=uow)
             return {row[0] for row in uow.connection.execute(
+                # The named indexes hold only pending rows. Without them, SQLite
+                # reads the whole history of the operations on each pass.
                 "SELECT DISTINCT o.subject_agent_id FROM execution_local_publications p "
+                "INDEXED BY idx_execution_local_publications_pending "
                 "JOIN execution_operations o USING(server_id,executor_id,operation_id) "
                 "WHERE p.server_id=? AND p.executor_id=? AND p.terminal=0 "
                 "UNION SELECT agent_id FROM execution_local_streams "
                 "WHERE server_id=? AND executor_id=? AND drained=0 "
                 "UNION SELECT o.subject_agent_id FROM execution_sessions s "
+                "INDEXED BY idx_execution_sessions_local_pending "
                 "JOIN execution_operations o ON o.server_id=s.server_id AND o.executor_id=s.executor_id "
                 "AND o.operation_id=s.open_operation_id "
                 "WHERE s.server_id=? AND s.executor_id=? AND s.local_retirement_json IS NULL "

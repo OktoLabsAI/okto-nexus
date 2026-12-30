@@ -218,6 +218,8 @@ def test_connector_resumes_original_intent_after_human_terminal_decision(operato
             async def reload(*a, **kw):
                 return {}
             monkeypatch.setattr(configure_local, 'ipc', reload)
+            # The person resumes the first connection of this project.
+            monkeypatch.setattr(connect, 'select', lambda title, options, **_: options[0][0])
             before = reopened.path.read_bytes()
             args = build_parser().parse_args(['connect', '--project', local.workspace_root])
             count = len(requests)

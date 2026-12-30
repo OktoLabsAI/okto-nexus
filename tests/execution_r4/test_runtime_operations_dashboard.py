@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from dashboard_navigation import open_activity
 from test_local_realization import local_setup
-from test_embedded_preparation_dashboard import local_browser, open_message_runtime
+from test_embedded_preparation_dashboard import RUNTIME, local_browser, open_message, open_message_runtime
 from test_runtime_selection_dashboard import assets
 
 pytestmark = pytest.mark.skipif(os.environ.get('OKTO_NEXUS_UI_CAMPAIGN') != '1',
@@ -56,8 +56,12 @@ def ready_runtime(local_setup, monkeypatch):
 
 
 def panel_for(page, setup, binding):
-    from playwright.sync_api import expect
     open_message_runtime(page, setup[2], setup[3], binding['workspace_id'])
+    return choose_runtime(page, setup, binding)
+
+
+def choose_runtime(page, setup, binding):
+    from playwright.sync_api import expect
     panel = page.get_by_test_id('runtime-selection')
     host = panel.get_by_label('Execution host', exact=True)
     expect(host).to_be_enabled()
@@ -131,7 +135,10 @@ def test_browser_browses_closed_sessions_without_runtime_mutations(ready_runtime
     expect(browser.get_by_role('row')).to_have_count(3)
     for index, session_id in enumerate(ids):
         browser.get_by_role('button', name=f'View history {session_id}', exact=True).click()
-        expect(browser.get_by_role('listitem')).to_have_count(index + 1)
+        # The deltas of each session form one continuous assistant response.
+        expect(browser.locator('[data-action-id]')).to_have_count(1)
+        expect(browser.locator('[data-action-id]')).to_contain_text('01'[:index + 1])
+        expect(browser).to_contain_text(f'Showing 1–{index + 1} of {index + 1}')
         expect(browser).to_contain_text('Process: UNKNOWN')
     assert len([r for r in trace['requests'] if r[0] == 'POST']) == baseline
     assert native.opens == 2
@@ -255,7 +262,7 @@ def test_browser_runtime_cycle_and_lost_reply_recovery(ready_runtime, request, t
         assert len(rows) == 5 and all(tuple(row) == ('operator', 'subject') for row in rows)
         assert uow.connection.execute('SELECT MAX(attempt_no) FROM execution_dispatch_outbox').fetchone()[0] == 1
     posts = [(path, json.loads(body)) for method, path, body in trace['requests']
-             if method == 'POST' and path in ('/v1/runtime/intents:resolve', '/v1/runtime/operations')]
+             if method == 'POST' and path in (RUNTIME + '/intents:resolve', RUNTIME + '/operations')]
     assert len([row for row in posts if row[0].endswith(':resolve')]) == 6
     assert len([row for row in posts if row[0].endswith('/operations')]) == 6
     assert not page_errors
@@ -275,7 +282,7 @@ def test_browser_refuses_changed_authority_after_review(ready_runtime, request):
     expect(panel.get_by_role('button', name='Retry the same submission', exact=True)).to_be_visible()
     expect(panel.get_by_role('button', name='Prepare another action', exact=True)).to_have_count(0)
     assert native.opens == 0
-    assert len([row for row in trace['requests'] if row[:2] == ('POST', '/v1/runtime/operations')]) == 1
+    assert len([row for row in trace['requests'] if row[:2] == ('POST', RUNTIME + '/operations')]) == 1
 
 
 def test_browser_storage_failure_prevents_resolution(ready_runtime, request):
@@ -292,7 +299,7 @@ def test_browser_storage_failure_prevents_resolution(ready_runtime, request):
     }""")
     panel.get_by_role('button', name='Review runtime action', exact=True).click()
     expect(panel.get_by_role('alert')).to_contain_text('storage unavailable')
-    assert not [row for row in trace['requests'] if row[:2] == ('POST', '/v1/runtime/intents:resolve')]
+    assert not [row for row in trace['requests'] if row[:2] == ('POST', RUNTIME + '/intents:resolve')]
     assert native.opens == 0
 
 
@@ -309,4 +316,24 @@ def test_browser_initial_message_and_double_click_use_one_request(ready_runtime,
     expect(panel.get_by_test_id('runtime-operation-status')).to_contain_text('Initial turn: SUBMITTED')
     expect(panel.get_by_role('button', name='Prepare another action', exact=True)).to_be_enabled()
     assert native.opens == 1 and [name for name, _ in native.native.sent] == ['send_turn']
-    assert len([row for row in trace['requests'] if row[:2] == ('POST', '/v1/runtime/operations')]) == 1
+    assert len([row for row in trace['requests'] if row[:2] == ('POST', RUNTIME + '/operations')]) == 1
+
+
+def test_browser_reuses_the_session_that_a_delivered_message_opened(ready_runtime, request):
+    """Automatic delivery opens the session as the recipient. The operator can then act on it."""
+    from test_embedded_dispatch import wait_receipt
+    setup, binding, native = ready_runtime
+    deps, _, client, headers, *_ = setup
+    sent = client.post('/api/v1/steering/messages', headers=headers['operator'], json=dict(
+        workspace=binding['workspace_id'], to_agent_id='subject', subject='Delivered work', body='Start with this.'))
+    assert sent.status_code == 200, sent.text
+    with deps.connection_factory.unit_of_work(write=False) as uow:
+        opened = dict(uow.connection.execute("SELECT operation_id,session_id FROM execution_operations WHERE action='runtime.open'").fetchone())
+    wait_receipt(setup, opened)
+    assert native.opens == 1
+    page, _ = request.getfixturevalue('local_browser')
+    open_message(page, 'Delivered work')
+    panel = choose_runtime(page, setup, binding)
+    submit(panel)
+    assert panel.get_by_test_id('runtime-operation-session').inner_text() == opened['session_id']
+    assert native.opens == 1

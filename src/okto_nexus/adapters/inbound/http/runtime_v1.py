@@ -851,6 +851,10 @@ def build_router(*, management=False) -> APIRouter:
             view = await anyio.to_thread.run_sync(read)
         except OktoNexusError as error:
             return runtime_error(error, "session.read")
+        if not management:
+            # The released Connectors refuse a view with other fields. The
+            # notification of the event tells an agent why a session was contained.
+            view = {name: value for name, value in view.items() if name not in ("containment_reason", "contained_at")}
         return JSONResponse(view, headers={"Cache-Control": "no-store"})
 
     @router.get("/runtime/sessions/{session_id}/events")

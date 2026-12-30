@@ -150,7 +150,7 @@ def test_ns06_01(tmp_path):
         queried = client.get("/v1/runtime/intents/start-one", headers={
             "Authorization": f"Bearer {key_a}"})
         assert queried.status_code == 200
-        assert queried.json() == {"resolution": resolution, "operation": None}
+        assert queried.json() == {"resolution": resolution, "operation": None, "initial_turn_operation_id": None}
         assert client.get("/v1/runtime/intents/start-one", headers={
             "Authorization": f"Bearer {key_b}"}).status_code == 404
     with deps.connection_factory.unit_of_work(write=False) as uow:

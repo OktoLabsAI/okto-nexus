@@ -62,6 +62,8 @@ async def run(config):
     from okto_nexus_connector.transport.https_client import NexusHTTPClient
 
     daemon = DaemonApp(Path(config['root']))
+    # run_forever, which this program replaces, makes the generation of the stop receipt.
+    daemon.service_generation = '1' * 32
     daemon.host.max_owned_slots = 1
     previous = next((item for item in daemon.store.load().identities
                      if item.server_id == config['server_id'] and item.agent_id == 'subject'), None)

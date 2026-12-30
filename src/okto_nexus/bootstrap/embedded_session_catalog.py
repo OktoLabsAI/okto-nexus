@@ -154,7 +154,9 @@ class EmbeddedSessionCatalog:
         with owner.factory.unit_of_work(write=False) as uow:
             owner.verify(uow=uow)
             return {row[0] for row in uow.connection.execute(
+                # Without this name, SQLite reads the whole history of the operations first.
                 'SELECT DISTINCT o.subject_agent_id FROM execution_sessions s '
+                'INDEXED BY idx_execution_sessions_local_pending '
                 'JOIN execution_operations o ON o.server_id=s.server_id AND o.executor_id=s.executor_id '
                 'AND o.operation_id=s.open_operation_id WHERE s.server_id=? AND s.executor_id=? '
                 'AND s.local_retirement_json IS NULL '

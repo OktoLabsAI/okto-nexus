@@ -15,6 +15,7 @@ from okto_nexus.application.database_reset import clear_operational_history
 from okto_nexus.bootstrap.dependencies import build_repos
 from okto_nexus.domain.observation_correlation import MAX_INT64, correlation_digest
 from okto_nexus.errors import OktoNexusError
+from schema_versions import kept
 
 NOW = '2026-01-01T00:00:00.000000Z'
 
@@ -390,7 +391,7 @@ def test_upgrade_165_preserves_existing_rows_and_has_no_seeded_correlation(tmp_c
         assert MigrationRunner(factory).apply() == expected
         with factory.unit_of_work(write=False) as uow:
             after = other_rows(uow.connection)
-            assert all(after[name] == rows for name, rows in before.items())
+            assert kept(before, after) == before
             assert uow.connection.execute('SELECT count(*) FROM observation_correlations').fetchone()[0] == 0
             assert uow.connection.execute('PRAGMA foreign_key_check').fetchall() == []
     finally:

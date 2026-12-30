@@ -55,7 +55,8 @@ def test_inspection_classifies_without_exposing_exception(tmp_path, monkeypatch,
     assert result['observation_retryable'] is retryable
     assert result['observed_owner']['generation'] == OWNER['generation']
     assert result['generation'] is None and not result['ready_for_queries']
-    assert 'private' not in json.dumps(result)
+    # The folder of the test can be below /private on macOS.
+    assert 'private' not in json.dumps(result).replace(json.dumps(str(tmp_path.resolve()))[1:-1], '')
 
 
 @pytest.mark.parametrize('metadata', [{}, {'pid': True, 'generation': 'x'},
@@ -181,7 +182,7 @@ def test_cli_dispatch_once_only_after_readiness_and_existing_drain_policy(
     def open_flow(*_):
         opened.append(True)
         assert len(service.calls) == 2
-        return SimpleNamespace(submit=submit, observe=lambda **_: dict(state='completed'))
+        return SimpleNamespace(document={'session_id': 'selected'}, submit=submit, observe=lambda **_: dict(state='completed'))
     monkeypatch.setattr(work, 'open_work', open_flow)
     argv = [action, '--profile', 'p', '--json', '--readiness-timeout', '5']
     if action == 'send':

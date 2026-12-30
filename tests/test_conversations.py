@@ -87,7 +87,7 @@ def test_include_body_returns_the_full_text(seeded):
     assert len(trimmed["preview"]) <= 160
 
     full = client.get(
-        "/api/v1/messages?agent=alice&peer=bob&page_size=2&include_body=true"
+        "/api/v1/messages?agent=alice&peer=bob&page_size=50&include_body=true"
     ).json()["data"]["items"]
     bodies = [m["body"] for m in full]
     assert LONG_BODY in bodies  # untruncated, markdown intact

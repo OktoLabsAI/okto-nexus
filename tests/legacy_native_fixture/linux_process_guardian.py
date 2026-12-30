@@ -7,6 +7,7 @@ import ctypes
 import errno
 import os
 from pathlib import Path
+import select
 import selectors
 import signal
 import subprocess
@@ -29,9 +30,28 @@ def _pidfd_syscall(number, *args):
     return result
 
 
+def _exit_watch(pid):
+    """A descriptor that becomes readable when the process ends, as a pidfd does."""
+    watch = select.kqueue()
+    event = select.kevent(pid, select.KQ_FILTER_PROC, select.KQ_EV_ADD, select.KQ_NOTE_EXIT)
+    watch.control([event], 0)
+    descriptor = os.dup(watch.fileno())
+    watch.close()
+    return descriptor
+
+
 def pidfd_open(pid):
+    if sys.platform == "darwin":
+        return _exit_watch(pid)
     native = getattr(os, "pidfd_open", None)
     return native(pid) if native else _pidfd_syscall(434, pid, 0)
+
+
+def pidfd_ended(descriptor, seconds):
+    """A test run can have more open files than select accepts."""
+    waiting = select.poll()
+    waiting.register(descriptor, select.POLLIN)
+    return bool(waiting.poll(seconds * 1000))
 
 
 def pidfd_send_signal(descriptor, sig):

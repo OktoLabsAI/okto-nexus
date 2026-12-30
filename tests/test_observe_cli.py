@@ -8,6 +8,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 import socket
 import threading
 from types import SimpleNamespace
@@ -86,6 +87,8 @@ def _forbidden(*_args, **_kwargs):
 
 @pytest.fixture
 def cli(tmp_path, monkeypatch, capsys):
+    if os.name != "nt":
+        pytest.skip("The observer accepts only a Herdr program with a Windows path.")
     with _publication_server() as server:
         executable = tmp_path / "herdr.exe"
         executable.write_bytes(b"synthetic executable placeholder; never launched")

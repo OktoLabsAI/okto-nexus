@@ -3,6 +3,7 @@ import io
 import json
 import shutil
 import subprocess
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -29,6 +30,8 @@ def test_tn40(tmp_path, monkeypatch, request, qualified_contract):
 
 def test_ns15_05(tmp_path):
     """Documentation commands/routes and shipped HTTP-only dashboard guidance."""
+    if not sys.flags.isolated:
+        pytest.skip("The audit reads the installed package. The CI runs it with -I.")
     import importlib.util
     import okto_nexus
     root = Path(__file__).resolve().parents[2]
@@ -180,8 +183,11 @@ def test_ns15_01(tmp_path, monkeypatch, request):
         return deps, app
 
     class ForbiddenProcess(subprocess.Popen):
-        def __init__(self, *args, **kwargs):
-            raise AssertionError("Migration must not open a provider process.")
+        def __init__(self, command, *args, **kwargs):
+            # Core asks macOS about its own login session. That is no provider.
+            if command != ["/bin/launchctl", "managername"]:
+                raise AssertionError("Migration must not open a provider process.")
+            super().__init__(command, *args, **kwargs)
 
     monkeypatch.setattr("subprocess.Popen", ForbiddenProcess)
     monkeypatch.setattr(local, "app_for", seeded)

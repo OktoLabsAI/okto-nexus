@@ -54,7 +54,9 @@ def _memory_db():
         CREATE TABLE message_deliveries(delivery_id TEXT,message_id TEXT,recipient_agent_id TEXT,
             status TEXT,created_at TEXT,delivered_at TEXT,read_at TEXT);
         CREATE TABLE runtime_pending_deliveries(delivery_id TEXT,status TEXT);
-        CREATE TABLE runtime_results(publication_message_id TEXT,delivery_outcome TEXT,output_truncated INTEGER);
+        CREATE TABLE runtime_results(publication_message_id TEXT,delivery_outcome TEXT,output_truncated INTEGER,
+            relay_state TEXT,relay_reason TEXT);
+        CREATE TABLE handoffs(handoff_id TEXT,workspace_id TEXT,status TEXT,payload TEXT);
     ''')
     return db
 
@@ -107,13 +109,15 @@ def test_history_uses_recorded_outcome_without_rewriting_or_trusting_message_tex
         CREATE TABLE message_deliveries(delivery_id TEXT,message_id TEXT,recipient_agent_id TEXT,
             status TEXT,created_at TEXT,delivered_at TEXT,read_at TEXT);
         CREATE TABLE runtime_pending_deliveries(delivery_id TEXT,status TEXT);
-        CREATE TABLE runtime_results(publication_message_id TEXT,delivery_outcome TEXT,output_truncated INTEGER);
+        CREATE TABLE runtime_results(publication_message_id TEXT,delivery_outcome TEXT,output_truncated INTEGER,
+            relay_state TEXT,relay_reason TEXT);
+        CREATE TABLE handoffs(handoff_id TEXT,workspace_id TEXT,status TEXT,payload TEXT);
     ''')
     try:
         for message, workspace in [('partial', 'one'), ('success', 'one'), ('ordinary', 'one'), ('private', 'two')]:
             db.execute('INSERT INTO messages VALUES(?,?,?,?,?,?,?,?,?,?)',
                 (message, workspace, None, 'Pi', '2026-10-16', 'Runtime result', 'Complete file', '{}', '[]', None))
-        db.executemany('INSERT INTO runtime_results VALUES(?,?,?)',
+        db.executemany('INSERT INTO runtime_results VALUES(?,?,?,NULL,NULL)',
             [('partial', 'interrupted', 0), ('success', 'success', 0), ('private', 'failed', 0)])
         db.commit()
         db.execute('PRAGMA query_only=ON')
@@ -122,8 +126,8 @@ def test_history_uses_recorded_outcome_without_rewriting_or_trusting_message_tex
             until_iso=None, page=1, page_size=50, include_body=True)
         rows = {item['message_id']: item for item in items}
         assert total == 3 and 'private' not in rows
-        assert rows['partial']['runtime_result'] == dict(outcome='interrupted', partial=True)
-        assert rows['success']['runtime_result'] == dict(outcome='success', partial=False)
+        assert rows['partial']['runtime_result'] == dict(outcome='interrupted', partial=True, relay_state=None, relay_reason=None)
+        assert rows['success']['runtime_result'] == dict(outcome='success', partial=False, relay_state=None, relay_reason=None)
         assert 'runtime_result' not in rows['ordinary']
         assert all(item['body'] == 'Complete file' for item in items)
     finally:

@@ -4,7 +4,6 @@ from ctypes import wintypes
 import json
 import os
 from pathlib import Path
-import select
 import signal
 import subprocess
 import sys
@@ -40,7 +39,8 @@ class ExactWitness:
     def stopped(self, seconds):
         if os.name == "nt":
             return self.kernel.WaitForSingleObject(self.handle, int(seconds * 1000)) == 0
-        return bool(select.select([self.handle], [], [], seconds)[0])
+        from legacy_native_fixture.linux_process_guardian import pidfd_ended
+        return pidfd_ended(self.handle, seconds)
 
     def close(self):
         try:
@@ -57,6 +57,7 @@ class ExactWitness:
                 os.close(self.handle)
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="This test harness owns its processes only on Windows and Linux")
 @pytest.mark.parametrize("cut", ["before_registration", "after_registration"])
 def test_owner_death_at_birth_registration_boundary_reaps_exact_tree(tmp_path, cut):
     ready = tmp_path / "ready.json"

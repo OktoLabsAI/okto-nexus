@@ -6,6 +6,7 @@ import pytest
 from okto_nexus.adapters.outbound.sqlite.connection import ConnectionFactory
 from okto_nexus.adapters.outbound.sqlite.migrations import MigrationRunner, _default_migrations_dir
 from okto_nexus.errors import OktoNexusError
+from schema_versions import kept
 from test_observation_service import OPERATOR, obs, publish, snapshot  # noqa: F401
 
 
@@ -25,7 +26,7 @@ def test_upgrade_preserves_existing_observation_and_business_bytes(tmp_config, t
         applied = MigrationRunner(factory).apply()
         assert 165 in applied and 166 in applied
         after = snapshot(env, auxiliary=True)
-        assert {key: after[key] for key in before} == before
+        assert kept(before, after) == before
         with factory.unit_of_work(write=False) as uow:
             anchor = dict(uow.connection.execute('SELECT * FROM observation_attention_anchors').fetchone())
         assert anchor == dict(observed_instance_id=env.instance['observed_instance_id'],

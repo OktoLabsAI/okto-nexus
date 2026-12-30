@@ -7,7 +7,9 @@ import fcntl
 import json
 import os
 import re
+import resource
 import sys
+import threading
 import time
 
 import pytest
@@ -19,6 +21,7 @@ from okto_nexus.adapters.inbound.mcp.tools.handoff import (
     build_service as build_handoffs,
 )
 from okto_nexus.adapters.inbound.mcp.tools.messages import build_service
+from okto_nexus.adapters.outbound.console.inboxes import PosixConsoleInboxes
 from okto_nexus.adapters.outbound.console.turns import PosixHarnessTurns
 from okto_nexus.adapters.outbound.sqlite.agent_console import (
     SqliteAgentConsoleRepository,
@@ -415,6 +418,36 @@ def test_nothing_waits_for_messages_after_the_terminal_ends(world):
         client.post(f"/api/v1/consoles/{agent}/end")
         world.wait(lambda: _free(lock))
         assert inboxes.send(agent, "Nobody is here.") is False
+
+
+
+def test_a_message_reaches_the_terminal_of_a_server_with_many_open_files(tmp_path):
+    inboxes = PosixConsoleInboxes(tmp_path / "inboxes")
+    path, text, received = inboxes.prepare("reviewer")["OKTO_CONSOLE_INBOX"], "long " * 60_000, []
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, 1500) if hard == resource.RLIM_INFINITY else hard, hard))
+    reader, files = os.open(path, os.O_RDONLY | os.O_NONBLOCK), []
+
+    def read():
+        time.sleep(.3)  # The first part fills the pipe, so the sender has to wait.
+        while sum(map(len, received)) < len(text):
+            try:
+                received.append(os.read(reader, 65536))
+            except BlockingIOError:
+                time.sleep(.01)
+
+    try:
+        while not files or files[-1] < 1100:
+            files.append(os.open(os.devnull, os.O_RDONLY))
+        thread = threading.Thread(target=read)
+        thread.start()
+        assert inboxes.send("reviewer", text) is True
+        thread.join(10)
+        assert b"".join(received).decode() == text
+    finally:
+        for number in (*files, reader):
+            os.close(number)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
 
 
 def _free(path):

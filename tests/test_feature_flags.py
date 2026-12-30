@@ -16,7 +16,7 @@ import pytest
 from okto_nexus.config import NexusConfig, load_config
 from okto_nexus.errors import ErrorCode, OktoNexusError
 
-#: (NexusConfig field, env var, CLI flag) for the 7 meta-harness flags.
+#: (NexusConfig field, env var, CLI flag) for the feature flags.
 #: feature_governance was removed (spec 80624c1a, D-FLAG): policy enforcement is
 #: always-on and binding-driven, no longer flag-gated.
 FEATURE_FLAGS = [
@@ -31,6 +31,7 @@ FEATURE_FLAGS = [
     ("feature_memory", "OKTO_NEXUS_FEATURE_MEMORY", "--feature-memory"),
     ("feature_health", "OKTO_NEXUS_FEATURE_HEALTH", "--feature-health"),
     ("feature_replay", "OKTO_NEXUS_FEATURE_REPLAY", "--feature-replay"),
+    ("feature_observations", "OKTO_NEXUS_FEATURE_OBSERVATIONS", "--feature-observations"),
     ("feature_harness_integrations", "OKTO_NEXUS_FEATURE_HARNESS_INTEGRATIONS", "--feature-harness-integrations"),
 ]
 
@@ -230,7 +231,7 @@ def _call(server, name: str, arguments: dict | None = None) -> dict:
     return json.loads(result[0].text)
 
 
-def test_feature_flag_fields_constant_matches_the_7_flags():
+def test_feature_flag_fields_constant_matches_the_flags():
     assert set(FEATURE_FLAG_FIELDS) == set(RUNTIME_FEATURE_FIELDS)
 
 
