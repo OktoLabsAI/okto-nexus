@@ -383,7 +383,7 @@ class SqliteObservabilityQueries:
                 "AND json_extract(target, '$.agent_id') = ?) OR claimed_by = ?)"
             )
             params.extend((to_agent_id, to_agent_id))
-        sql += f" ORDER BY created_at DESC, handoff_id LIMIT {MAX_HANDOFFS}"
+        sql += f" ORDER BY created_at DESC, rowid DESC LIMIT {MAX_HANDOFFS}"
         try:
             rows = uow.connection.execute(sql, tuple(params)).fetchall()
         except sqlite3.Error as exc:
@@ -646,7 +646,7 @@ class SqliteObservabilityQueries:
                        m.created_at, m.subject, m.body, m.target, m.artifacts,
                        m.trace_id, {_is_receipt_sql("m.body")} AS is_receipt
                 FROM messages m WHERE {where_sql}
-                ORDER BY m.created_at DESC, m.message_id
+                ORDER BY m.created_at DESC, m.rowid DESC
                 LIMIT ? OFFSET ?
                 """,
                 tuple(params) + (page_size, offset),
@@ -773,7 +773,7 @@ class SqliteObservabilityQueries:
                     CASE WHEN json_valid(m.body) AND json_extract(m.body, '$.kind') LIKE 'handoff.%'
                          THEN json_extract(m.body, '$.handoff_id') END
                 WHERE {where}
-                ORDER BY d.created_at DESC, m.message_id
+                ORDER BY d.created_at DESC, m.rowid DESC
                 LIMIT ?
                 """,
                 (*params, limit),
@@ -1003,7 +1003,7 @@ class SqliteObservabilityQueries:
                 SELECT message_id, from_agent_id, body, created_at
                 FROM messages
                 WHERE workspace_id = ? AND created_at >= ?
-                ORDER BY created_at DESC, message_id
+                ORDER BY created_at DESC, rowid DESC
                 LIMIT ?
                 """,
                 (workspace_id, since_iso, int(limit)),

@@ -62,6 +62,19 @@ def test_remote_registration_replay_preserves_first_work_and_channel(runtime, pr
     asyncio.run(run())
 
 
+def without_revision(rows):
+    """The revision only counts the writes of a row."""
+    return [{name: value for name, value in row.items() if name != 'local_retirement_revision'} for row in rows]
+
+
+async def published_sessions(project):
+    """The Connector publishes the stream of a session after the answer of its work."""
+    async with asyncio.timeout(10):
+        while any(row['stream_epoch'] is None for row in project.rows('execution_sessions')):
+            await asyncio.sleep(.02)
+    return without_revision(project.rows('execution_sessions'))
+
+
 @pytest.mark.parametrize('disabled_state', ['exhausted', 'expired'])
 def test_remote_renewal_lost_issue_recovers_one_grant_without_migrating_session(runtime, project_path, monkeypatch, disabled_state):
     project = RemoteProject(runtime, project_path, monkeypatch, actions=1 if disabled_state == 'exhausted' else 4)
@@ -82,7 +95,7 @@ def test_remote_renewal_lost_issue_recovers_one_grant_without_migrating_session(
             assert original_grant['max_executions'] == (1 if disabled_state == 'exhausted' else 4)
             leases = deepcopy(project.rows('execution_leases'))
             operations = deepcopy(project.rows('execution_operations'))
-            sessions = deepcopy(project.rows('execution_sessions'))
+            sessions = await published_sessions(project)
             flow = project.work()
             review = await asyncio.to_thread(flow.authorization_review, minutes=30, max_executions=4)
             assert review['can_issue'] and review['current_grants'][0]['state'] == disabled_state
@@ -100,7 +113,7 @@ def test_remote_renewal_lost_issue_recovers_one_grant_without_migrating_session(
             assert len(project.rows('runtime_execution_grants')) == 2
             assert project.rows('execution_operations') == operations
             assert project.rows('execution_leases') == leases
-            assert project.rows('execution_sessions') == sessions
+            assert without_revision(project.rows('execution_sessions')) == sessions
             assert len(project.native.opened) == 1
             # Explicit containment is separate from renewal; the preset's one
             # session slot is not silently moved to the new grant.

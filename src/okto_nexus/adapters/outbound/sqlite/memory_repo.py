@@ -173,7 +173,7 @@ class SqliteMemoryRepo:
         if author_agent_id is not None:
             sql += " AND author_agent_id = ?"
             params.append(author_agent_id)
-        sql += " ORDER BY created_at DESC, memory_id LIMIT ? OFFSET ?"
+        sql += " ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?"
         params.extend([int(limit), int(offset)])
         try:
             rows = uow.connection.execute(sql, tuple(params)).fetchall()
@@ -209,7 +209,7 @@ class SqliteMemoryRepo:
         if topic is not None:
             sql += " AND topics LIKE ?"
             params.append(f'%"{topic}"%')
-        sql += " ORDER BY created_at DESC, memory_id LIMIT ?"
+        sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
         params.append(int(limit))
         try:
             rows = uow.connection.execute(sql, tuple(params)).fetchall()
