@@ -175,7 +175,7 @@ def test_restart_pending_keeps_real_connector_child_claim_and_slot(tmp_path, mon
         assert not slot.released
         original_ids = {row['operation_id'] for row in project.rows('execution_operations')}
 
-        code, pending = await asyncio.to_thread(service_command, server, 'restart', timeout=.2)
+        code, pending = await asyncio.to_thread(service_command, server, 'restart', timeout=2)
         assert code == 3 and pending['state'] == 'stopping'
         assert pending['wait_timed_out']
         # A short CLI transport deadline can lose the stop response. Retained
