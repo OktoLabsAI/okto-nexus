@@ -784,6 +784,15 @@ def build_router() -> APIRouter:
             return _map_error(exc)
         return _ok(snapshot)
 
+    @router.get("/team")
+    async def team(request: Request) -> JSONResponse:
+        """The agents as a team, for the start page."""
+        observability = request.app.state.observability
+        try:
+            return _ok(await _read(request, observability.team_snapshot))
+        except OktoNexusError as exc:
+            return _map_error(exc)
+
     @router.get("/messages")
     async def messages(
         request: Request,

@@ -13,11 +13,13 @@ from typing import Any
 
 from .delivery_failures import failure_of
 from ....application.ports import UnitOfWork
+from ....domain.approvals import OPERATOR_AGENT_ID
 from ....domain.handoff import (
     EVENT_CLAIMED,
     EVENT_COMPLETED,
     EVENT_CREATED,
     EVENT_REJECTED,
+    TERMINAL_STATUSES,
     work_text,
 )
 from ....domain.messages import READ_RECEIPT_KIND
@@ -34,6 +36,8 @@ MAX_CHANNELS = 500
 MESSAGE_PREVIEW_CHARS = 120
 #: Characters of the work that a handoff notice shows in a conversation.
 HANDOFF_TEXT_CHARS = 2000
+#: Characters of the work in a list that shows one line of each.
+WORK_LINE_CHARS = 400
 
 
 def _is_receipt_sql(body: str) -> str:
@@ -93,6 +97,12 @@ def _loads(text: str | None) -> Any:
         return json.loads(text)
     except (TypeError, ValueError):
         return None
+
+
+def _work(text: str | None) -> Any:
+    """The payload of a handoff. Agents also write the work as plain text."""
+    value = _loads(text)
+    return text if value is None else value
 
 
 def _db_error(action: str, exc: sqlite3.Error) -> OktoNexusError:
@@ -369,7 +379,7 @@ class SqliteObservabilityQueries:
                 "from_agent_id": row["from_agent_id"],
                 "claimed_by": row["claimed_by"],
                 "target": _loads(row["target"]),
-                "payload": _loads(row["payload"]),
+                "payload": _work(row["payload"]),
                 "visibility": row["visibility"],
                 "lease_expires_at": row["lease_expires_at"],
                 "claim_epoch": row["claim_epoch"],
@@ -393,6 +403,32 @@ class SqliteObservabilityQueries:
                 item["rejected_reason"] = row["rejected_reason"]
             items.append(item)
         return items
+
+    def team_work(self, uow: UnitOfWork, *, since_iso: str, limit: int, ended_limit: int) -> dict[str, Any]:
+        ended = f"({','.join('?' for _ in TERMINAL_STATUSES)})"
+        states = sorted(TERMINAL_STATUSES)
+        columns = ("handoff_id, status, from_agent_id AS sender, COALESCE(claimed_by, "
+                   "json_extract(CASE WHEN json_valid(target) THEN target ELSE '{}' END, '$.agent_id')) AS worker, "
+                   "payload, created_at, updated_at")
+        try:
+            active = uow.connection.execute(
+                f"SELECT {columns} FROM handoffs WHERE status NOT IN {ended} "
+                "ORDER BY updated_at DESC, handoff_id LIMIT ?", (*states, limit)).fetchall()
+            done = uow.connection.execute(
+                f"SELECT {columns} FROM handoffs WHERE status IN {ended} AND updated_at >= ? "
+                "ORDER BY updated_at DESC, handoff_id LIMIT ?", (*states, since_iso, ended_limit)).fetchall()
+            total, completed = uow.connection.execute(
+                f"SELECT SUM(status NOT IN {ended}), SUM(status = 'COMPLETED' AND updated_at >= ?) FROM handoffs",
+                (*states, since_iso)).fetchone()
+        except sqlite3.Error as exc:
+            raise _db_error("reading the work of the team", exc) from exc
+
+        def shape(row):
+            return {"handoff_id": row["handoff_id"], "status": row["status"], "from": row["sender"], "to": row["worker"],
+                    "text": work_text(row["payload"], WORK_LINE_CHARS), "created_at": row["created_at"],
+                    "updated_at": row["updated_at"] or row["created_at"]}
+        return {"active": [shape(row) for row in active], "ended": [shape(row) for row in done],
+                "active_total": int(total or 0), "completed": int(completed or 0)}
 
     def handoff_runtime_facts(self, uow, handoff_ids):
         from .handoff_runtime_views import SqliteHandoffRuntimeViewRepository
@@ -508,6 +544,7 @@ class SqliteObservabilityQueries:
         include_body: bool = False,
         message_id: str | None = None,
         include_receipts: bool = False,
+        between_agents: bool = False,
     ) -> tuple[list[dict[str, Any]], int]:
         where = ["1=1"]
         params: list[Any] = []
@@ -516,6 +553,10 @@ class SqliteObservabilityQueries:
             params.append(message_id)
         elif not include_receipts:
             where.append("NOT " + _is_receipt_sql("m.body"))
+        if between_agents:
+            where.append("m.from_agent_id <> ? AND EXISTS (SELECT 1 FROM message_deliveries db "
+                         "WHERE db.message_id = m.message_id AND db.recipient_agent_id <> ?)")
+            params.extend((OPERATOR_AGENT_ID, OPERATOR_AGENT_ID))
         if workspace_id is not None:
             where.append("m.workspace_id = ?")
             params.append(workspace_id)
@@ -697,9 +738,13 @@ class SqliteObservabilityQueries:
             rows = uow.connection.execute(
                 f"""
                 SELECT m.message_id, m.workspace_id, m.from_agent_id, m.subject,
-                       substr(m.body, 1, 160) AS preview, d.created_at
+                       substr(m.body, 1, 160) AS preview, d.created_at,
+                       CASE WHEN json_valid(m.body) THEN json_extract(m.body, '$.kind') END AS notice, h.payload AS work
                 FROM message_deliveries d
                 JOIN messages m ON m.message_id = d.message_id
+                LEFT JOIN handoffs h ON h.workspace_id = m.workspace_id AND h.handoff_id =
+                    CASE WHEN json_valid(m.body) AND json_extract(m.body, '$.kind') LIKE 'handoff.%'
+                         THEN json_extract(m.body, '$.handoff_id') END
                 WHERE {where}
                 ORDER BY d.created_at DESC, m.message_id
                 LIMIT ?
@@ -708,7 +753,13 @@ class SqliteObservabilityQueries:
             ).fetchall()
         except sqlite3.Error as exc:
             raise _db_error("reading unread deliveries", exc) from exc
-        return [dict(row) for row in rows], total
+        items = []
+        for row in rows:
+            item = {name: row[name] for name in ("message_id", "workspace_id", "from_agent_id", "subject", "preview", "created_at")}
+            if row["work"] is not None:  # The words of the work, because the notice has only an id.
+                item["handoff"] = {"kind": row["notice"], "text": work_text(row["work"], WORK_LINE_CHARS)}
+            items.append(item)
+        return items, total
 
     def conversation_peers(self, uow: UnitOfWork, *, agent_id: str) -> dict[str, Any]:
         """Aggregate conversation partners + failed-send count in SQL.

@@ -1,16 +1,18 @@
 import {Bell} from 'lucide-react';
 import type {AttentionState} from '../attentionTypes';
 
+const whole = (value: number) => Number.isSafeInteger(value) && value >= 0;
+/** What waits for the person in all projects, or `null` when it is not known. */
+export function attentionCount({status, summary}: AttentionState): number | null {
+  if ((status !== 'ready' && status !== 'stale') || !summary || summary.filters.workspace_id !== undefined || summary.filters.state !== 'active' ||
+    summary.filters.seen !== 'all' || !whole(summary.total) || !whole(summary.counts.action_required) || !whole(summary.counts.watch)) return null;
+  // A result that nobody opened is information. It is in the list, and it does not call the person.
+  return summary.total - Math.min(summary.counts.priority?.['10'] ?? 0, summary.total);
+}
+
 /** `quiet` hides the button while nothing waits for the person. */
 export function GlobalAttentionButton({state, onOpen, quiet = false}: {state: AttentionState; onOpen: () => void; quiet?: boolean}) {
-  const summary = state.summary;
-  const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
-  const usable = (state.status === 'ready' || state.status === 'stale') && summary &&
-    summary.filters.workspace_id === undefined && summary.filters.state === 'active' && summary.filters.seen === 'all' &&
-    count(summary.total) && count(summary.counts.action_required) && count(summary.counts.watch);
-  // A result that nobody opened is information. It is in the list, and it does not call the person.
-  const information = usable ? Math.min(summary.counts.priority?.['10'] ?? 0, summary.total) : 0;
-  const waiting = usable ? summary.total - information : 0;
+  const summary = state.summary, count = attentionCount(state), usable = summary && count !== null, waiting = count ?? 0;
   const stale = state.status === 'stale' || state.loading;
   const text = usable ? `${waiting}${stale && !quiet ? '*' : ''}` : state.status === 'loading' ? '…' : '!';
   const detail = usable

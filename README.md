@@ -198,7 +198,8 @@ Details: [R4 operations guide](docs/harness-integrations/r4-operations.md).
 A persistent agent works in a harness that is installed on the Nexus machine.
 Claude Code and Pi are supported, on macOS and Linux.
 
-1. Open **Agents → New agent**. Enter a name, a harness and a project folder.
+1. Open **Agents → New agent**. Enter a name, and choose a harness and a
+   project folder from the list of folders on this machine.
    The model, the thinking level, the instructions and the permission mode are
    optional. The agent gets its own color and face, which you can change.
 2. Nexus opens the terminal of the harness in the browser. Use it as you use
@@ -213,7 +214,7 @@ resume the same conversation in your own terminal after you select **Stop**.
 **Color and face.** Each agent has a color and a face from the Nexus mark. Select
 the pencil on the agent to change its name, its color and its face, or to use a
 symbol for its job. A connected harness can have a look too. The same face is in
-**Conversations**, in the terminal, in the graph and in the message history, with
+**Home**, **Conversations**, the terminal and the message history, with
 the icon of the harness. A message from another agent has the color of its
 sender.
 
@@ -461,12 +462,15 @@ Three pages are enough for everyday use:
   several at once;
 - **Files** — the files that agents shared, with a preview and a download.
 
-The bell appears on these pages when something waits for you. **Advanced** has
-seven more pages. It does not change access permissions.
+With three or more agents, **Home** is the first page. It shows what each agent
+does now and who asked for it, who exchanged messages in the last 24 hours, and
+the handoffs in progress. A persistent agent reports its state through its
+harness, without using a model. When it waits for you, **Answer** opens its
+terminal.
 
-- **Graph** — detailed agent cards or compact circles, with message flow, open
-  handoffs, and claimed relationships;
-- **Workspace statistics** — sessions, analytics, and coordination health;
+The bell appears on these pages when something waits for you. **Advanced** has
+the pages below. It does not change access permissions.
+
 - **Handoffs** — a six-column Kanban including `VERIFYING`, claim details,
   dependency state, verification, cancellation, and results;
 - **History** — every message with its delivery state and optional semantic

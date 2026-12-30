@@ -1,16 +1,19 @@
 // Persistent agents and their terminal. The native conversation id is a handle
 // for the API and is never shown to the person.
 import {call} from './api';
+import type {TeamTask} from './teamPresentation';
 
 export interface ConsoleHarness {id: string; label: string; available: boolean; version: string | null; unconfirmed: boolean; permission_modes: string[]}
 export interface ConsoleConversation {id: string; created_at: string; last_opened_at: string}
+/** `open`: the terminal runs and its harness reported nothing yet. `tasks` includes the separate sessions. */
+export interface ConsoleActivity {state: 'working' | 'asks' | 'idle' | 'open' | 'off'; since: string | null; tasks: TeamTask[]}
 export interface ConsoleAgent {
   agent_id: string; name: string; active: boolean; color: string | null; avatar: string | null;
   harness: string; harness_label: string; project: string;
   model: string | null; instructions: string | null; permission_mode: string | null; thinking: string | null; answers_messages: boolean; accepts_calls: boolean; nexus_tools: boolean;
   // `calls` are separate sessions that run now. They leave the conversation alone.
   answering: boolean; calls: number; waiting_messages: number; answers_paused: boolean;
-  conversations: ConsoleConversation[]; open_conversation: string | null;
+  conversations: ConsoleConversation[]; open_conversation: string | null; activity: ConsoleActivity;
 }
 export interface ConsoleModel {id: string; name: string; description: string | null; group: string | null; thinking: string[]}
 export interface ConsoleModels {default_thinking: string[]; models: ConsoleModel[]}

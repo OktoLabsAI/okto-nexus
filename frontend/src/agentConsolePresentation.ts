@@ -30,16 +30,20 @@ export function conversationLabel(timestamp: string, now = new Date()): string {
 
 interface AgentActivity {
   active: boolean; open_conversation: string | null; answering: boolean; calls: number; waiting_messages: number;
-  answers_paused: boolean; conversations: {last_opened_at: string}[];
+  answers_paused: boolean; conversations: {last_opened_at: string}[]; activity?: {state: string};
 }
+const TERMINAL: Record<string, string> = {working: 'Working', asks: 'Waits for you in its terminal', idle: 'Ready'};
 /** One short state for the card. `live` means that the harness runs now. */
-export function agentActivity(agent: AgentActivity, now = new Date()): {text: string; live: boolean} {
+export function agentActivity(agent: AgentActivity, now = new Date()): {text: string; live: boolean; asks?: boolean} {
   const count = agent.waiting_messages;
   const waiting = count === 0 ? '' : count === 1 ? '1 message waiting' : `${count} messages waiting`;
   const calls = agent.calls === 0 ? '' : agent.calls === 1 ? '1 separate task' : `${agent.calls} separate tasks`;
   if (!agent.active) return {text: 'Disabled', live: false};
   if (agent.answering) return {text: ['Answering a message', calls, waiting].filter(Boolean).join(' · '), live: true};
-  if (agent.open_conversation) return {text: ['Terminal running', calls, waiting].filter(Boolean).join(' · '), live: true};
+  if (agent.open_conversation) {
+    const state = agent.activity?.state ?? 'open';
+    return {text: [TERMINAL[state] ?? 'Terminal open', calls, waiting].filter(Boolean).join(' · '), live: true, ...(state === 'asks' ? {asks: true} : {})};
+  }
   if (calls) return {text: [`Working on ${calls}`, waiting].filter(Boolean).join(' · '), live: true};
   if (agent.answers_paused) return {text: `Hourly limit reached · ${waiting}`, live: false};
   if (waiting) return {text: waiting, live: false};
@@ -80,3 +84,6 @@ export function thinkingLabel(level: string): string {
   const labels: Record<string, string> = {off: 'Off', xhigh: 'Extra high', max: 'Maximum'};
   return labels[level] ?? level.charAt(0).toUpperCase() + level.slice(1);
 }
+
+/** The harness works for someone now, in its terminal or without one. */
+export const isWorking = (agent: Pick<AgentActivity, 'answering' | 'activity'> | null | undefined): boolean => !!agent && (agent.answering || agent.activity?.state === 'working');

@@ -18,6 +18,8 @@ export interface OperatorUnreadItem {
   subject: string | null;
   preview: string;
   created_at: string;
+  // Present when the message is about work that was handed over.
+  handoff?: { kind: string; text: string };
 }
 
 export interface OperatorUnread {
@@ -79,21 +81,32 @@ export async function setBrowserNotify(on: boolean): Promise<boolean> {
   return granted;
 }
 
-export function toastTitle(item: OperatorUnreadItem): string {
-  return `New message from ${item.from_agent_id}`;
+const TITLES: Record<string, string> = {
+  "handoff.directed": "gave you work",
+  "handoff.completed": "finished the work",
+  "handoff.rejected": "did not accept the work",
+  "handoff.verification_requested": "asks you to check the work",
+};
+/** ``name`` is what the person calls the agent. Without it, its id. */
+export function toastTitle(item: OperatorUnreadItem, name = item.from_agent_id): string {
+  const about = item.handoff && TITLES[item.handoff.kind];
+  return about ? `${name} ${about}` : `New message from ${name}`;
 }
 
+/** The words of the message. The subject of an answer can have only an id. */
 export function toastText(item: OperatorUnreadItem): string {
-  return item.subject || item.preview || "(no subject)";
+  const words = item.handoff?.text || (/\b(hof|msg)_[0-9a-f]/.test(item.subject ?? "") ? "" : item.subject) || item.preview;
+  return words.split("\n").find((line) => line.trim())?.trim() || "(no text)";
 }
 
 // Show a browser notification for an item while the tab is in the background.
 export function notifyInBackground(
   item: OperatorUnreadItem,
   onClick: () => void,
+  name?: string,
 ): void {
   if (!document.hidden || !browserNotifyEnabled()) return;
-  const note = new Notification(toastTitle(item), {
+  const note = new Notification(toastTitle(item, name), {
     body: toastText(item),
     tag: item.message_id,
   });

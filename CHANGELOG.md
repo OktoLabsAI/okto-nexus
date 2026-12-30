@@ -42,6 +42,13 @@ Persistent agents
 
 Dashboard
 
+- Add **Home** as the first page when you have three or more agents: what each one
+  does now and for whom, a map of who exchanged messages in the last 24 hours, and
+  the handoffs in progress. It replaces the graph and the workspace statistics.
+  Their API stays.
+- Show in Agents and Conversations when an agent works or waits for you.
+- Use names and the words of the work in notifications, and show handoffs written
+  as plain text in **Advanced → Handoffs**.
 - Reduce the menu to Agents, Conversations, Files and Advanced. Conversations is
   one chat with each agent, and it also shows the messages between agents.
 - Send one message to several agents with **All agents**, and record a request as
@@ -60,8 +67,8 @@ Dashboard
 - Ring the bell only for something that waits for a person. A result that nobody
   opened stays in the list.
 - Give each agent a color and a face from the Nexus mark, or a symbol for its
-  job, and let the operator change them and the name. Conversations, terminals,
-  the graph and the message history show the face and the icon of the harness.
+  job, and let the operator change them and the name. Conversations, terminals
+  and the message history show the face and the icon of the harness.
   A message from another agent has the color of its sender.
 - Add **Connect a running harness**: one command for the harness and a status
   that shows when it connected.

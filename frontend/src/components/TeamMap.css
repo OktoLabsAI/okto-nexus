@@ -1,0 +1,12 @@
+.team-map-agent { position: absolute; display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -20px); transition: opacity .15s; }
+.team-link-line { stroke: #cbd5e1; transition: stroke .15s; }
+.dark .team-link-line { stroke: #475569; }
+.team-link-on .team-link-line { stroke: #64748b; }
+.dark .team-link-on .team-link-line { stroke: #cbd5e1; }
+/* A message of the last minute goes from its sender to the other agent. */
+.team-link-signal { stroke: #0284c7; stroke-dasharray: 2 22; animation: team-signal 1.4s linear infinite; }
+.dark .team-link-signal { stroke: #38bdf8; }
+@keyframes team-signal { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+.team-link-target { outline: none; }
+.team-link:focus-within .team-link-line { stroke: #0284c7; }
+@media (prefers-reduced-motion: reduce) { .team-link-signal { animation: none; } }

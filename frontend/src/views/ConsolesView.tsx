@@ -3,7 +3,7 @@ import {MessageSquare, Pencil, Plug, Plus, SquareTerminal, Trash2} from 'lucide-
 import {agentIdentity, consoleIdentity} from '../agentIdentity';
 import {api, type AgentRow} from '../api';
 import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
-import {agentActivity, folderName} from '../agentConsolePresentation';
+import {agentActivity, folderName, isWorking} from '../agentConsolePresentation';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from '../components/AgentActionModal';
 import {AgentAccess} from '../components/AgentAccess';
 import {AgentAvatar, HarnessTag} from '../components/AgentAvatar';
@@ -66,7 +66,7 @@ export function ConsolesView({projects, open, onOpened, onMessage}: {
       const activity = agentActivity(agent), identity = consoleIdentity(agent);
       return <li key={agent.agent_id} className="panel flex flex-col p-4">
         <div className="flex items-start gap-1.5">
-          <AgentAvatar agent={identity} size={48} working={agent.answering} className={`mr-1.5 ${agent.active ? '' : 'opacity-50 grayscale'}`}/>
+          <AgentAvatar agent={identity} size={48} working={isWorking(agent)} className={`mr-1.5 ${agent.active ? '' : 'opacity-50 grayscale'}`}/>
           <div className="mr-auto min-w-0 self-center"><h2 className="truncate font-semibold">{agent.name}</h2>
             <p className="flex min-w-0" title={agent.project}><HarnessTag identity={identity} always><span className="truncate">· {folderName(agent.project)}</span></HarnessTag></p></div>
           {data?.allowed && <><button className="rounded-lg p-1.5 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-700" aria-label={`Edit ${agent.name}`} title="Edit"
@@ -75,8 +75,8 @@ export function ConsolesView({projects, open, onOpened, onMessage}: {
             onClick={() => setPanel({kind: 'remove', agentId: agent.agent_id})}><Trash2 size={15}/></button></>}
         </div>
         <div className="mt-4 flex items-center gap-2">
-          <p className={`mr-auto inline-flex items-center gap-1.5 text-xs ${activity.live ? 'text-emerald-700 dark:text-emerald-400' : 'text-surface-500'}`}>
-            {activity.live && <span className="h-2 w-2 rounded-full bg-emerald-500"/>}{activity.text}</p>
+          <p className={`mr-auto inline-flex items-center gap-1.5 text-xs ${activity.asks ? 'font-medium text-amber-700 dark:text-amber-400' : activity.live ? 'text-emerald-700 dark:text-emerald-400' : 'text-surface-500'}`}>
+            {activity.live && <span className={`h-2 w-2 rounded-full ${activity.asks ? 'bg-amber-500' : 'bg-emerald-500'}`}/>}{activity.text}</p>
           <button className="btn btn-secondary" disabled={!agent.active} onClick={() => onMessage(agent.agent_id)}><MessageSquare size={15}/>Message</button>
           <button className="btn btn-primary" disabled={!data?.allowed || !agent.active}
             onClick={() => setPanel({kind: 'console', agentId: agent.agent_id})}><SquareTerminal size={15}/>Open</button>

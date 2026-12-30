@@ -3,7 +3,7 @@ import test from 'node:test';
 import {moduleURL} from './homeR1Support.mjs';
 
 const harness = await moduleURL('harnessIdentity.ts');
-const chat = await import(await moduleURL('chatPresentation.ts', {'./agentIdentity': await moduleURL('agentIdentity.ts', {'./harnessIdentity': harness})}));
+const chat = await import(await moduleURL('chatPresentation.ts', {'./agentConsolePresentation': await moduleURL('agentConsolePresentation.ts'), './agentIdentity': await moduleURL('agentIdentity.ts', {'./harnessIdentity': harness})}));
 const agent = (agent_id, extra = {}) => ({agent_id, is_active: true, metadata: {}, ...extra});
 const own = extra => ({agent_id: 'reviewer', name: 'Reviewer', harness: 'pi', harness_label: 'Pi', answering: false, waiting_messages: 0, open_conversation: null, answers_paused: false, ...extra});
 
@@ -22,6 +22,8 @@ test('one line says what happens with the last message', () => {
   const say = extra => chat.chatStatus({id: 'reviewer', name: 'Reviewer', console: own(extra)}, []);
   assert.equal(say({}), null);
   assert.equal(say({answering: true, waiting_messages: 1}), 'Reviewer is working…');
+  assert.equal(say({open_conversation: 'x', activity: {state: 'working'}}), 'Reviewer is working…');
+  assert.equal(say({open_conversation: 'x', activity: {state: 'asks'}}), 'Reviewer waits for you in its terminal.');
   assert.match(say({waiting_messages: 1, open_conversation: 'x'}), /close the terminal/);
   assert.match(say({waiting_messages: 1, open_conversation: 'x', nexus_tools: true}), /Waiting for the terminal/);
   const asked = chat.chatStatus({id: 'reviewer', name: 'Reviewer', console: own({open_conversation: 'x', nexus_tools: true})}, [{from_agent_id: 'operator', deliveries: []}]);

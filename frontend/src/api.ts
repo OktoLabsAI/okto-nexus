@@ -2,6 +2,7 @@
 // envelope ({ok, data | error}). Human sessions use HttpOnly cookies;
 // issued AGENT keys are never stored by the dashboard.
 
+import type {TeamLink, TeamWork} from './teamPresentation';
 import type { OperatorUnread } from "./operatorUnread";
 import type {
   AttentionFilters, AttentionPage, AttentionPageQuery, AttentionPreferenceResponse,
@@ -62,47 +63,6 @@ export interface RuntimeMaintenanceInspection {
   reserved_bytes: number; event_artifact_reserved_bytes: number;
   results: Array<Record<string, unknown>>;
   pending_maintenance: Array<Record<string, unknown>>;
-}
-
-export interface GraphNode {
-  agent_id: string;
-  role: string | null;
-  capabilities: Record<string, unknown>;
-  is_active: boolean;
-  has_key: boolean;
-  last_seen_at: string | null;
-  presence: "present" | "stale" | "offline";
-  sessions: number;
-  inbox: { unread: number; delivered: number; read: number; parked: number };
-  // Enriched card payload (spec 2d6920f4). color is the operator-chosen header
-  // color ("#RRGGBB") or null = auto-by-identity (derived from agent_id on the
-  // client). tags are the agent's label map ({} = none). pending_inbox is the
-  // workspace-scoped physical not-yet-read depth (unread+delivered);
-  // open_handoffs is the count of non-terminal handoffs the agent owns or
-  // awaits. Both are 0 when idle (the badges self-hide).
-  color: string | null;
-  avatar: string | null;
-  name: string | null;
-  tags: Record<string, string[]>;
-  pending_inbox: number;
-  open_handoffs: number;
-  // The agent's most recent event (the real coordination verb from the log),
-  // workspace-scoped. null when the agent has no event in the current scope -
-  // the entity card renders "no recent activity" for it. {type} is the raw
-  // event type (e.g. "message.created"); the card maps it to a label and
-  // formats {at} as a relative-time reference. (spec 5e1fa07c)
-  last_action: { type: string; at: string } | null;
-}
-
-export interface GraphEdge {
-  from: string;
-  to: string;
-  count: number;
-  last_at: string;
-  in_flight: { unread: number; delivered: number };
-  // Most recent COMPLETED hop (pulled or acked): anchors the grey
-  // flow-decay edge (light -> mid -> dark grey, gone after 15 min).
-  last_done_at: string | null;
 }
 
 export type RoutingStrategy =
@@ -223,15 +183,6 @@ export interface GraphHandoff {
     session_id?: string | null;
     at?: string | null;
   } | null;
-}
-
-export interface GraphSnapshot {
-  workspace_id: string | null;
-  generated_at: string;
-  window_hours: number;
-  nodes: GraphNode[];
-  channels: { channel_id: string; workspace_id: string; name: string }[];
-  edges: { messages: GraphEdge[]; handoffs: GraphHandoff[] };
 }
 
 // Permission flags: {group: {flag: bool | number}} - the Pulse grammar
@@ -714,6 +665,12 @@ export interface RuntimeFailure extends FailureReason {
   attempt_id: string | null; owner_epoch: number | null; may_have_run: boolean;
 }
 
+/** The last day of all agents, for the start page. */
+export interface TeamSnapshot {
+  window_hours: number; links: TeamLink[]; exchanges: MessageRow[];
+  work: {active: TeamWork[]; ended: TeamWork[]; active_total: number; completed: number};
+}
+
 export interface MessageRow {
   runtime_result?: { outcome: string | null; partial: boolean };
   message_id: string;
@@ -937,95 +894,6 @@ export interface WorkspaceListItem {
     stale_sessions: number;
     parked_messages_deadletter: number;
     inbox_backlog_unread: number;
-  };
-}
-
-export type AnalyticsWindow = "24h" | "7d" | "30d";
-
-export interface AnalyticsBucket {
-  bucket_start: string;
-  total_count: number;
-  total_tokens: number;
-  by_agent: Record<string, { count: number; tokens: number }>;
-}
-
-export interface AnalyticsAgent {
-  agent_id: string;
-  count: number;
-  tokens: number;
-  avg_tokens: number;
-  p95_tokens: number;
-}
-
-export interface WorkspaceAnalytics {
-  window: AnalyticsWindow;
-  bucket_seconds: number;
-  truncated: boolean;
-  scanned_messages: number;
-  buckets: AnalyticsBucket[];
-  summary: {
-    total_messages: number;
-    total_tokens: number;
-    avg_tokens_per_msg: number;
-    p95_tokens: number;
-    peak_bucket_start: string | null;
-  };
-  agents: AnalyticsAgent[];
-  others: { agent_count: number; count: number; tokens: number } | null;
-}
-
-// Coordination health (spec 7df9b1e0). The closed window enum of
-// GET /api/v1/workspaces/{id}/health — distinct from AnalyticsWindow.
-export type HealthWindow = "1h" | "24h" | "7d";
-
-export interface HealthMetricBase {
-  scope: "windowed" | "snapshot";
-  status: "ok" | "warn";
-}
-
-// The full health payload. Thresholds are echoed by the server on EVERY
-// reply — the UI renders them from here and never hardcodes a copy.
-export interface WorkspaceHealth {
-  workspace_id: string;
-  window: HealthWindow;
-  window_seconds: number;
-  generated_at: string;
-  status: "ok" | "warn";
-  metrics: {
-    message_volume: HealthMetricBase & { count: number };
-    event_volume: HealthMetricBase & { count: number };
-    unclaimed_handoffs: HealthMetricBase & {
-      count: number;
-      oldest_age_seconds: number | null;
-    };
-    handoff_completion: HealthMetricBase & {
-      completed_pairs: number;
-      avg_claim_to_complete_seconds: number | null;
-      truncated: boolean;
-    };
-    handoff_rejections: HealthMetricBase & {
-      created: number;
-      rejected: number;
-      rejection_rate: number | null;
-      truncated: boolean;
-    };
-    inbox_backlog: HealthMetricBase & {
-      total_unread: number;
-      per_agent: { agent_id: string; unread: number }[];
-      others_unread: number;
-    };
-    agent_presence: HealthMetricBase & {
-      present: number;
-      stale: number;
-      offline: number;
-    };
-  };
-  thresholds: {
-    unclaimed_handoff_age_seconds: number;
-    avg_claim_to_complete_seconds: number;
-    rejection_rate: number;
-    per_agent_unread: number;
-    stale_agents: number;
   };
 }
 
@@ -1293,11 +1161,7 @@ export const api = {
   runtimeOperations: (after?: string) => call<{
     items: RuntimeOperationRow[]; has_more: boolean; next_operation_id: string | null;
   }>(`/api/v1/harness/outbox?limit=50${after ? `&after_operation_id=${encodeURIComponent(after)}` : ""}`),
-  graph: (workspace: string, windowHours = 24, signal?: AbortSignal) =>
-    call<GraphSnapshot>(
-      `/api/v1/graph?workspace=${encodeURIComponent(workspace)}&window_hours=${windowHours}`,
-      {signal},
-    ),
+  team: (signal?: AbortSignal) => call<TeamSnapshot>('/api/v1/team', {signal}),
   messages: (params: Record<string, string>, signal?: AbortSignal) =>
     call<{ items: MessageRow[]; page: number; page_size: number; total: number }>(
       `/api/v1/messages?${new URLSearchParams(params)}`,
@@ -1354,18 +1218,6 @@ export const api = {
   // just the ones with a live session.
   workspaces: () =>
     call<{ workspaces: WorkspaceListItem[] }>("/api/v1/workspaces"),
-  // Message-distribution analytics for ONE workspace over a window.
-  workspaceAnalytics: (workspaceId: string, window: AnalyticsWindow = "24h") =>
-    call<WorkspaceAnalytics>(
-      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/analytics?window=${window}`,
-    ),
-  // Coordination-health report for ONE workspace over a window (spec
-  // 7df9b1e0). Operator surface, NOT gated by feature_health; an unknown
-  // workspace is a 404 (unlike analytics' zeroed 200).
-  workspaceHealth: (workspaceId: string, window: HealthWindow = "24h") =>
-    call<WorkspaceHealth>(
-      `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/health?window=${window}`,
-    ),
   // Workspace memory browse/search over ONE workspace (spec 8928b320 FR8).
   // The server DECLARES the effective ranking in search_mode
   // (semantic | lexical | recent); items are lean (content_preview).
@@ -1812,11 +1664,6 @@ export const api = {
     call<{ deleted: boolean }>(`/api/v1/agents/${encodeURIComponent(agentId)}`, {
       method: "DELETE",
     }),
-  closeSession: (sessionId: string) =>
-    call<{ session_id: string; status: string }>(
-      `/api/v1/sessions/${encodeURIComponent(sessionId)}/close`,
-      { method: "POST" },
-    ),
   cancelHandoff: (handoffId: string, workspace: string) =>
     call<{ handoff_id: string; status: string }>(
       `/api/v1/handoffs/${encodeURIComponent(handoffId)}/cancel?workspace=${encodeURIComponent(workspace)}`,

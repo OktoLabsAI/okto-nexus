@@ -14,7 +14,7 @@ test('every page and every earlier page name opens the page that has its content
   assert.deepEqual(nav.resolveDestination('Shared memory'), {id: 'Memory'});
   const moved = {Messages: ['History', 'Messages'], 'Message history': ['History', 'Messages'], Events: ['History', 'Events'], 'Execution log': ['History', 'Execution records'],
     Policies: ['Rules', 'Policies'], Guardrails: ['Rules', 'Guardrails'], Approvals: ['Rules', 'Approvals'], Registry: ['Rules', 'Tags and capabilities'],
-    Runtimes: ['Remote', 'Diagnostics'], 'Meta-harness': ['Chat'], 'Agent administration': ['Consoles']};
+    Runtimes: ['Remote', 'Diagnostics'], 'Meta-harness': ['Chat'], 'Agent administration': ['Consoles'], Graph: ['Home'], 'Workspace statistics': ['Home'], 'Work overview': ['Remote', 'Work']};
   for (const [name, [id, tab]] of Object.entries(moved)) assert.deepEqual(nav.resolveDestination(name), tab ? {id, tab} : {id}, name);
   for (const input of ['Harnesses','Sessions','Executions','Monitoring','__proto__','constructor','',null,{},42]) assert.equal(nav.resolveDestination(input), null);
 });
@@ -26,8 +26,11 @@ test('a page name that moved always leads to a tab that exists', () => {
   }
 });
 
-test('sidebar has three everyday destinations and Advanced; Attention is utility', () => {
-  assert.deepEqual(nav.PRIMARY_NAVIGATION.map(x => [x.id,x.label]), [['Consoles','Agents'],['Chat','Conversations'],['Artifacts','Files']]);
+test('sidebar has three everyday destinations and Advanced, and Home only for a team; Attention is utility', () => {
+  const shown = team => nav.PRIMARY_NAVIGATION.filter(x => nav.isNavigationVisible(x, {memoryEnabled: false, team})).map(x => [x.id,x.label]);
+  assert.deepEqual(shown(true)[0], ['Home','Home']);
+  assert.deepEqual(shown(true).slice(1), shown(false));
+  assert.deepEqual(shown(false), [['Consoles','Agents'],['Chat','Conversations'],['Artifacts','Files']]);
   assert.deepEqual(nav.SECONDARY_NAVIGATION.map(x => [x.id,x.label]), [['Advanced','Advanced']]);
   assert.equal(nav.getNavigationEntry('Attention').section, 'utility');
 });

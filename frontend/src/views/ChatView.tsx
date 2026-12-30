@@ -2,7 +2,7 @@ import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, t
 import {ArrowRight, ClipboardList, Files, MessagesSquare, SendHorizontal, SquareTerminal, Users} from 'lucide-react';
 import {api, type AgentRow, type ConversationPeer, type MessageRow, type RuntimeFailure} from '../api';
 import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
-import {agentActivity, conversationLabel} from '../agentConsolePresentation';
+import {agentActivity, conversationLabel, isWorking} from '../agentConsolePresentation';
 import {identities, type AgentIdentity} from '../agentIdentity';
 import {askOptions, chatStatus, contactList, continues, messageContent, otherRecipients, workingLine, type Contact} from '../chatPresentation';
 import {AgentAvatar, HarnessTag} from '../components/AgentAvatar';
@@ -172,14 +172,14 @@ function Thread({contact, who, allowed, liveTick, onChanged, onOpenTerminal, onF
   const waiting = chatStatus(contact, messages ?? []);
   return <section className="flex min-h-0 min-w-0 flex-1 flex-col" aria-label={`Conversation with ${contact.name}`}>
     <header className="flex items-center gap-3 border-b border-surface-200 px-4 py-2.5 dark:border-surface-700">
-      <AgentAvatar agent={contact.identity} size={40} working={!!own?.answering}/>
+      <AgentAvatar agent={contact.identity} size={40} working={isWorking(own)}/>
       <div className="mr-auto min-w-0"><h1 className="truncate font-semibold">{contact.name}</h1>
         <p className="flex min-w-0"><HarnessTag identity={contact.identity} always><span className="truncate">{contact.identity.harness.label ? '· ' : ''}{state.text}</span></HarnessTag></p></div>
       {own && <button className="btn btn-secondary" disabled={!allowed || !own.active} onClick={() => onOpenTerminal(contact.id)}><SquareTerminal size={15}/>Open terminal</button>}
     </header>
     <Log messages={messages} more={more} empty={`Write the first message to ${contact.name}.`} contact={contact} who={who} onFiles={onFiles} onChanged={refresh}>
       {!own && <NativeQuestions workspace="all" agent={contact.id}/>}
-      {waiting && <p role="status" className="flex items-center gap-3 text-sm text-surface-500">{own?.answering && <AgentAvatar agent={contact.identity} size={32} working/>}{waiting}</p>}
+      {waiting && <p role="status" className="flex items-center gap-3 text-sm text-surface-500">{isWorking(own) && <AgentAvatar agent={contact.identity} size={32} working/>}{waiting}</p>}
     </Log>
     <div className="border-t border-surface-200 p-3 dark:border-surface-700">
       {lines}

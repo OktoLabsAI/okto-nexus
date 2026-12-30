@@ -30,7 +30,6 @@ import {clearExactRuntimeRequests} from './components/home/exactRuntimeOperation
 import type {HomeTarget} from './homeTypes';
 import {
   api,
-  type GraphSnapshot,
   type NexusInfo,
   type NexusEvent,
 } from "./api";
@@ -45,7 +44,9 @@ import {
   writeSeenMarker,
 } from "./operatorUnread";
 import { useTheme } from "./hooks/useTheme";
-import { GraphView } from "./views/GraphView";
+import {HomeView} from './views/HomeView';
+import {isTeam} from './teamPresentation';
+import {agentIdentity} from './agentIdentity';
 import {clearHomeContinuationRequests} from "./components/home/continuation";
 import {OperationalHome} from "./components/home/OperationalHome";
 import type {HomeAttentionReturn} from "./homeEntryInspection";
@@ -59,7 +60,6 @@ import { ChatView } from './views/ChatView';
 import { EventsView } from "./views/EventsView";
 import { MemoryView } from "./views/MemoryView";
 import { ArtifactsView } from "./views/ArtifactsView";
-import { WorkspacesView } from "./views/WorkspacesView";
 import { RegistryView } from "./views/RegistryView";
 import { PoliciesView } from "./views/PoliciesView";
 import { GuardrailsView } from "./views/GuardrailsView";
@@ -80,7 +80,7 @@ import {getNavigationBreadcrumb, getNavigationEntry, type ViewId} from './naviga
 import {AdvancedView} from './views/AdvancedView';
 import {useScopedAttentionSummary} from './hooks/useScopedAttentionSummary';
 import {NavigationSidebar} from './components/NavigationSidebar';
-import {GlobalAttentionButton} from './components/GlobalAttentionButton';
+import {GlobalAttentionButton, attentionCount} from './components/GlobalAttentionButton';
 import {OperatorSignIn} from './components/OperatorSignIn';
 import {clearConversationDrafts} from './components/SessionConversation';
 
@@ -171,7 +171,11 @@ function Dashboard({
   homeAttentionReturn: {current: HomeAttentionReturn | null};
 }) {
   const { theme, toggle } = useTheme();
-  const [view, setViewState] = useState<View>("Consoles");
+  // The last answer decides the first page at once. The start page is for several agents.
+  const [team, setTeam] = useState(() => localStorage.getItem('okto-nexus-team') === 'yes');
+  const [view, setViewState] = useState<View>(team ? 'Home' : 'Consoles');
+  const started = useRef(false);
+  const names = useRef(new Map<string, string>());
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 767px)').matches);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const navigationToggleRef=useRef<HTMLButtonElement>(null);
@@ -204,13 +208,14 @@ function Dashboard({
     if (!mayLeavePanel()) return;
     if (!settingsPending.current || window.confirm('Discard unsaved settings and leave this page?')) {
       settingsPending.current = false;
+      started.current = true;
       setViewState(next);
       if (tab) setTabs(current => ({...current, [next]: tab}));
       setMobileMenuOpen(false);
     }
   }, []);
   // The everyday pages show only what a person can act on. The rest is in Advanced.
-  const simple = view === 'Consoles' || view === 'Chat' || view === 'Artifacts' || view === 'Attention';
+  const simple = view === 'Home' || view === 'Consoles' || view === 'Chat' || view === 'Artifacts' || view === 'Attention';
   const [chatAgent, setChatAgent] = useState<string | null>(null);
   const [terminalAgent, setTerminalAgent] = useState<string | null>(null);
   const openChat = useCallback((agentId: string) => {setChatAgent(agentId); setView('Chat');}, [setView]);
@@ -234,8 +239,7 @@ function Dashboard({
   const [workspaceNotice, setWorkspaceNotice] = useState<string | null>(null);
   // The workspace SCOPE is the user's choice and survives reloads: the
   // serve's default only applies when nothing was ever picked (otherwise a
-  // default pointing at an empty workspace silently hides the whole graph
-  // right after the first render - the "edges vanish on refresh" effect).
+  // default pointing at an empty workspace silently hides everything).
   const [workspace, setWorkspace] = useState<string>(
     () => localStorage.getItem("okto-nexus-workspace") ?? "all",
   );
@@ -285,7 +289,6 @@ function Dashboard({
     setWorkspace(id);
     return true;
   };
-  const [graph, setGraph] = useState<GraphSnapshot | null>(null);
   const [eventLog, setEventLog] = useState<NexusEvent[]>([]);
   // Trajectory filter for the Events screen (R-I1). Lifted here so a
   // TraceChip click on ANY screen can switch views with the filter applied.
@@ -370,7 +373,7 @@ function Dashboard({
   }, [loadInfo, refreshTick]);
 
   useEffect(() => {
-    if (!memoryEnabled && view === "Memory") setView("Graph");
+    if (!memoryEnabled && view === "Memory") setView("Advanced");
   }, [memoryEnabled, view]);
 
   const toggleSidebar = () => {
@@ -381,37 +384,20 @@ function Dashboard({
     });
   };
 
-  // Dedupe: a Live tick that fetches an UNCHANGED snapshot must not touch
-  // state at all - otherwise every SSE event rebuilds the whole Sigma scene
-  // (layout + camera) for nothing.
-  const lastSnapshotRef = useRef<string>("");
-  const workspaceRef = useRef(workspace);
-  workspaceRef.current = workspace;
-  const loadGraph = useCallback(async () => {
-    try {
-      const snapshot = await api.graph(workspace);
-      // A late answer for a scope that is no longer selected must not
-      // replace the graph of the new scope.
-      if (workspaceRef.current !== workspace) return;
-      const fingerprint = JSON.stringify({
-        n: snapshot.nodes,
-        e: snapshot.edges,
-        w: snapshot.workspace_id,
-      });
-      if (fingerprint === lastSnapshotRef.current) return;
-      lastSnapshotRef.current = fingerprint;
-      setGraph(snapshot);
-    } catch {
-      /* surfaced by the views */
-    }
-  }, [workspace]);
+  useEffect(() => {
+    let active = true;
+    api.agents().then(({items}) => {
+      if (!active) return;
+      const next = isTeam(items);
+      names.current = new Map(items.map(item => [item.agent_id, agentIdentity(item).name]));
+      localStorage.setItem('okto-nexus-team', next ? 'yes' : 'no');
+      setTeam(next);
+      if (!started.current) {started.current = true; setViewState(next ? 'Home' : 'Consoles');}
+    }).catch(() => undefined);
+    return () => {active = false;};
+  }, [view, refreshTick]);
 
-  // Incremental updates (FR6): an SSE event triggers a TARGETED refetch of
-  // the graph snapshot and feeds the live tail - never a full page reload.
-  // DEBOUNCED: connecting replays a backlog and busy swarms emit bursts;
-  // one trailing fetch 400ms after the last event of a burst replaces the
-  // fetch-per-event storm that froze the page on load.
-  const refetchTimerRef = useRef<number | undefined>(undefined);
+  // An event feeds the live list and tells the open page to read again.
   const sseStatus = useSSE(
     useCallback(
       (event: NexusEvent) => {
@@ -422,22 +408,10 @@ function Dashboard({
         // the dedicated tick (badge + Approvals screen refetch on it).
         if (event.type.startsWith("approval.")) setApprovalTick((t) => t + 1);
         if (event.type === "message.created") setOperatorTick((t) => t + 1);
-        window.clearTimeout(refetchTimerRef.current);
-        refetchTimerRef.current = window.setTimeout(loadGraph, 400);
       },
-      [loadGraph],
+      [],
     ),
   );
-
-  useEffect(() => {
-    loadGraph();
-  }, [loadGraph, refreshTick]);
-
-  useEffect(() => {
-    if (view !== "Graph") return;
-    const timer = window.setInterval(loadGraph, 5000);
-    return () => window.clearInterval(timer);
-  }, [loadGraph, view]);
 
   const loadApprovalCount = useCallback(() => {attention.refresh();globalAttention.refresh();},
     [attention.refresh, globalAttention.refresh]);
@@ -461,7 +435,7 @@ function Dashboard({
       fresh.forEach((item) => reported.add(item.message_id));
       const shown = fresh.slice(-3);
       shown.forEach((item) =>
-        notifyInBackground(item, () => openChat(item.from_agent_id)),
+        notifyInBackground(item, () => openChat(item.from_agent_id), names.current.get(item.from_agent_id)),
       );
       if (viewRef.current === 'Chat') return; // The conversation is on the page.
       setToasts((current) =>
@@ -470,7 +444,7 @@ function Dashboard({
           ...shown.map((item) => ({
             id: item.message_id,
             from: item.from_agent_id,
-            title: toastTitle(item),
+            title: toastTitle(item, names.current.get(item.from_agent_id)),
             text: toastText(item),
           })),
         ].slice(-3),
@@ -559,8 +533,7 @@ function Dashboard({
   // Default scope = the serve's --project-root workspace (AC1) - applied
   // ONLY when the user never picked a scope on this browser AND the default
   // actually has activity (sessions). A serve started from an unrelated cwd
-  // produces an EMPTY default workspace; auto-scoping to it blanks the graph
-  // right after the first paint - the "edges vanish on refresh" effect.
+  // produces an EMPTY default workspace, and every page would look empty.
   useEffect(() => {
     if (localStorage.getItem("okto-nexus-workspace")) return;
     Promise.all([loadInfo(), api.sessions()])
@@ -789,11 +762,13 @@ function Dashboard({
         data-testid="nav-sidebar"
       >
         <div className="w-56 flex flex-col h-full">
-          <NavigationSidebar view={view} onNavigate={setView} unread={operatorUnread}/>
+          <NavigationSidebar view={view} onNavigate={setView} unread={operatorUnread} team={team}/>
         </div>
       </aside>
 
       <main className="flex-1 min-w-0 overflow-hidden">
+          {view === 'Home' && <HomeView liveTick={liveTick} waiting={attentionCount(globalAttention.state) ?? 0} onChat={openChat} onHandoffs={() => setView('Handoffs')}
+            onTerminal={agentId => {setTerminalAgent(agentId); setView('Consoles');}} onAttention={() => {globalAttention.refresh(); setView('Attention');}}/>}
           {view === 'Consoles' && <ConsolesView projects={workspaces.flatMap(item => item.root_realpath && !item.path_redacted ? [item.root_realpath] : [])}
             open={terminalAgent} onOpened={() => setTerminalAgent(null)} onMessage={openChat}/>}
           {view === 'Chat' && <ChatView selected={chatAgent} onSelect={setChatAgent} liveTick={liveTick} onAgents={() => setView('Consoles')} onFiles={() => setView('Artifacts')}
@@ -810,21 +785,10 @@ function Dashboard({
             onRefresh={attention.refresh} onLoadMore={attention.loadMore}
             onSeen={attention.markSeen} onSnooze={attention.snooze} onOpen={openAttention}
           /></div></div>}
-          {view === "Graph" && (
-            <GraphView
-              graph={graph}
-              workspace={workspace}
-              onChanged={loadGraph}
-              theme={theme}
-              liveTick={liveTick}
-              sseStatus={sseStatus}
-            />
-          )}
           {view === "Handoffs" && (
             <HandoffsView
               workspace={workspace}
               refreshTick={refreshTick}
-              onChanged={loadGraph}
             />
           )}
           {view === 'History' && <TabbedPage label="History" tabs={pageTabs} tab={tab} onTab={name => setView('History', name)}>
@@ -857,9 +821,6 @@ function Dashboard({
           )}
           {view === "Artifacts" && (
             <ArtifactsView workspace={workspace} liveTick={liveTick} />
-          )}
-          {view === "Workspaces" && (
-            <WorkspacesView scope={workspace} refreshTick={refreshTick} />
           )}
           {view === "Settings" && <SettingsView onSettingsApplied={loadInfo} onPendingChange={onSettingsPending}/>}
       </main>

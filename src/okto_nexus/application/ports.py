@@ -1314,6 +1314,10 @@ class ObservabilityQueries(Protocol):
         """Handoffs whose claimant's newest session was contained since the claim."""
         ...
 
+    def team_work(self, uow: UnitOfWork, *, since_iso: str, limit: int, ended_limit: int) -> dict[str, Any]:
+        """The work in progress and the work that ended since then, in words."""
+        ...
+
     def handoff_runtime_facts(self, uow: UnitOfWork, handoff_ids: list[str]) -> dict[str, dict[str, Any]]:
         """Read execution facts only for the already-authorized page of handoffs."""
         ...
@@ -1400,6 +1404,7 @@ class ObservabilityQueries(Protocol):
         include_body: bool = False,
         message_id: str | None = None,
         include_receipts: bool = False,
+        between_agents: bool = False,
     ) -> tuple[list[dict[str, Any]], int]:
         """Paginated message history with per-recipient deliveries; (items, total).
 

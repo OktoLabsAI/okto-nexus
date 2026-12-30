@@ -2,7 +2,7 @@
 // scroll, replacing the five ad-hoc max-w caps the views grew independently.
 //   width="wide"     -> max-w-screen-2xl (data/grid screens; fills, 4K-safe)
 //   width="readable" -> max-w-3xl        (single-column forms)
-//   width="bleed"    -> no cap           (canvases: Graph, Handoffs, the
+//   width="bleed"    -> no cap           (canvases: Handoffs, the
 //                                          master-detail Messages/Events)
 // Padding is one responsive rhythm; the bleed branch hands the full pane to a
 // view that manages its own internal panes/scroll.

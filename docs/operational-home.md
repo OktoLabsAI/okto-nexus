@@ -16,10 +16,10 @@ the HOME-R1 and UI-R1 rollout gates are qualified.
 
 ## Find work in one place
 
-The primary destinations are **Home**, **Conversations**, **Graph** and
-**Artifacts**. **Advanced** groups the existing pages by purpose; authorization
-continues to apply on every surface. The existing Meta-harness identity is now
-labelled Conversations; saved view identities and detail URLs remain compatible.
+This page is **Advanced → Remote machines and Codex → Work**. It is about the
+agents that Nexus starts through a connection. The **Home** of the menu is
+another page: it shows what all agents do now. Authorization continues to apply
+on every surface, and earlier page names open the new pages.
 
 Choose a workspace in the dashboard header. **All workspaces** is the authorized
 union, rather than an inferred project. Home has one **Follow-up** region:

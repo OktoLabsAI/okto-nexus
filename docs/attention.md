@@ -28,8 +28,8 @@ environment names follow the existing settings convention.
 
 Open **Attention** to review **Needs action** and **Watch**. The navigation badge
 counts active items in the selected workspace scope. Filters inside the page
-affect its own list and counts; they do not change that workspace badge. Graph,
-Meta-harness, Approvals and Handoffs keep their existing entry points.
+affect its own list and counts; they do not change that workspace badge.
+Conversations, Approvals and Handoffs keep their own pages.
 
 Cards show the agent, workspace, source reference, age, priority and freshness.
 Their main action opens the exact canonical approval, handoff, delivery,

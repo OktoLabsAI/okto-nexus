@@ -501,13 +501,11 @@ export function HandoffInspection({handoffId, workspace, allowVerify, onChanged,
 export function HandoffsView({
   workspace,
   refreshTick,
-  onChanged,
 }: {
   workspace: string;
   // The single header refresh is contextual: while this view is mounted,
   // each tick reloads the filtered kanban cards.
   refreshTick: number;
-  onChanged: () => void;
 }) {
   const { confirm, dialog } = useConfirm();
   const [now, setNow] = useState(() => Date.now());
@@ -833,7 +831,7 @@ export function HandoffsView({
                       )}
 
                       <HandoffVerification key={`${h.handoff_id}:${h.claim_epoch}:${h.status}`} handoff={h} canVerify={canVerify}
-                        onChanged={async () => {await reload();onChanged();}} />
+                        onChanged={reload} />
 
                       {(status === "OPEN" || status === "CLAIMED") && (
                         <button
@@ -850,7 +848,6 @@ export function HandoffsView({
                               onConfirm: async () => {
                                 await api.cancelHandoff(h.handoff_id, h.workspace_id);
                                 await reload();
-                                onChanged();
                               },
                             })
                           }

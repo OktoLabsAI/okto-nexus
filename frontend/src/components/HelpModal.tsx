@@ -4,12 +4,12 @@
 import { type ReactNode, useState } from "react";
 import { MCPCredentialsHelp } from './MCPCredentialsHelp';
 import {
+  House,
   Activity,
   Bot,
   Brain,
   CheckSquare,
   Files,
-  FolderOpen,
   KanbanSquare,
   KeyRound,
   MessagesSquare,
@@ -19,7 +19,6 @@ import {
   ShieldAlert,
   Tags,
   TerminalSquare,
-  Waypoints,
   X,
 } from "lucide-react";
 
@@ -94,7 +93,7 @@ const SECTIONS: Section[] = [
         </P>
         <H>More detail</H>
         <P>
-          <b>Advanced</b> has the graph, the handoffs, the history, the rules,
+          <b>Advanced</b> has the handoffs, the history, the rules,
           other machines and the settings. The other topics of this help explain
           them.
         </P>
@@ -355,51 +354,35 @@ okto-nexus-connector proxy show`}</Code>
     ),
   },
   {
-    id: "graph",
-    title: "Graph",
-    icon: <Waypoints size={14} />,
+    id: "home",
+    title: "Home",
+    icon: <House size={14} />,
     content: (
       <>
-        <H>How to read it</H>
+        <H>When it appears</H>
         <P>
-          Use <b>Agent representation</b> at the top of the Graph to switch
-          between the full <b>Detailed</b> cards and compact <b>Simple</b>{" "}
-          circles. The choice is remembered without changing the graph layout
-          or your current inspection.
+          Home is the first page when you have three or more agents. With one or
+          two, <b>Conversations</b> already shows everything.
         </P>
-        <ul className="list-disc pl-4 space-y-1 mb-2">
-          <Li>
-            <b>Agent color = identity</b>: the configured profile color, or
-            a stable color derived from the agent ID when none is set.
-          </Li>
-          <Li>
-            <b>Status dot = presence</b>: green means online, amber means
-            stale, and gray means offline. In Simple mode it sits on the
-            circle's upper-left edge.
-          </Li>
-          <Li>
-            <b>Simple circle size = current activity</b>: active sessions plus
-            unread and in-flight inbox work, on a bounded scale.
-          </Li>
-          <Li>
-            <b>Blue arrows</b>: messages in the last 24h; thickness = volume.
-          </Li>
-          <Li>
-            <b>Cyan arrows with an N ✉ badge</b>: in-flight traffic
-            (delivered but not yet read).
-          </Li>
-          <Li>
-            <b>Magenta squares</b>: open handoffs awaiting a claim; magenta
-            edges: claimed handoffs.
-          </Li>
-        </ul>
-        <H>Inspection</H>
+        <H>Now</H>
         <P>
-          Click an agent to see its inbox lanes, sessions (with close) and
-          its conversations in chat form, split per peer — including the ⚠
-          tab with sends that resolved to no recipient. Click an edge for the
-          pair's conversation; click a magenta square for handoff details and
-          cancellation. The panel resizes from its left edge.
+          Each agent with what it works on and who asked for it. The harness
+          reports when it starts, waits for you or ends, without using a model.
+          Select <b>Answer</b> to open the terminal of an agent that waits for
+          you. An agent of a harness that you connected yourself shows only when
+          Nexus last heard from it.
+        </P>
+        <H>Between agents</H>
+        <P>
+          The map joins the agents that exchanged messages in the last 24 hours.
+          A wider line means more messages, and a line moves for one minute after
+          a message. Below it are the last messages between agents. Select one to
+          open the conversation.
+        </P>
+        <H>Handoffs</H>
+        <P>
+          Work that one agent gave to another, with its state, and what ended in
+          the last 24 hours. <b>Advanced → Handoffs</b> has the details.
         </P>
       </>
     ),
@@ -596,34 +579,6 @@ okto-nexus-connector proxy show`}</Code>
           the original workspace file is later moved or deleted. A different
           adapter can implement the same storage port without changing the
           application service.
-        </P>
-      </>
-    ),
-  },
-  {
-    id: "workspaces",
-    title: "Workspaces",
-    icon: <FolderOpen size={14} />,
-    content: (
-      <>
-        <H>Coordination overview</H>
-        <P>
-          Select a workspace to see its identity, presence roster, recent
-          messages and events, open handoffs and most active agent. This screen
-          is read-only: workspaces appear as agents coordinate through the bus.
-        </P>
-        <H>Coordination health</H>
-        <P>
-          The OK/WARN summary covers unclaimed work, completion time, rejection
-          rate, inbox backlog, agent presence and parked deliveries. Switch
-          between 1h, 24h and 7d; the cards show the thresholds that caused a
-          warning.
-        </P>
-        <H>Analytics</H>
-        <P>
-          Use the metric and time-window controls to explore activity by agent.
-          Analytics may sample the most recent messages when the workspace is
-          large; the header tells you when that happens.
         </P>
       </>
     ),

@@ -1,26 +1,25 @@
 /** Presentation only. Existing API authorization and feature checks remain authoritative. */
-export const VIEW_IDS = ['Consoles', 'Chat', 'Artifacts', 'Attention', 'Advanced', 'Graph', 'Workspaces', 'History', 'Handoffs',
+export const VIEW_IDS = ['Home', 'Consoles', 'Chat', 'Artifacts', 'Attention', 'Advanced', 'History', 'Handoffs',
   'Rules', 'Remote', 'Memory', 'Settings'] as const;
 export type ViewId = typeof VIEW_IDS[number];
 export type NavigationSection = 'primary' | 'secondary' | 'advanced' | 'utility';
-export interface NavigationFeatures { memoryEnabled: boolean }
+export interface NavigationFeatures { memoryEnabled: boolean; team?: boolean }
 export interface NavigationEntry {
   readonly id: ViewId;
   readonly label: string;
   readonly description: string;
   readonly section: NavigationSection;
-  readonly feature?: 'memory';
+  readonly feature?: 'memory' | 'team';
   /** Pages with several subjects show one at a time. The first one opens first. */
   readonly tabs?: readonly string[];
 }
 export const NAVIGATION_REGISTRY: readonly NavigationEntry[] = [
+  {id: 'Home', label: 'Home', section: 'primary', feature: 'team', description: 'See what your agents do and who talks with whom.'},
   {id: 'Consoles', label: 'Agents', section: 'primary', description: 'Create agents and work in their terminal.'},
   {id: 'Chat', label: 'Conversations', section: 'primary', description: 'Talk to one agent, or to all of them.'},
   {id: 'Artifacts', label: 'Files', section: 'primary', description: 'Find the files that agents delivered.'},
   {id: 'Advanced', label: 'Advanced', section: 'secondary', description: 'See the history, the rules, other machines and the settings.'},
   {id: 'Attention', label: 'Needs attention', section: 'utility', description: 'Review questions, approvals and issues requiring attention.'},
-  {id: 'Graph', label: 'Graph', section: 'advanced', description: 'See the agents and what moves between them.'},
-  {id: 'Workspaces', label: 'Workspace statistics', section: 'advanced', description: 'See the activity and the health of each project.'},
   {id: 'Handoffs', label: 'Handoffs', section: 'advanced', description: 'Follow the work that one agent gave to another.'},
   {id: 'History', label: 'History', section: 'advanced', tabs: ['Messages', 'Events', 'Execution records'],
     description: 'Search every message, event and execution record.'},
@@ -42,7 +41,8 @@ const MOVED: Readonly<Record<string, Destination>> = {
   Policies: {id: 'Rules', tab: 'Policies'}, Guardrails: {id: 'Rules', tab: 'Guardrails'}, Approvals: {id: 'Rules', tab: 'Approvals'},
   'Approval history': {id: 'Rules', tab: 'Approvals'}, Registry: {id: 'Rules', tab: 'Tags and capabilities'},
   'Tags and capabilities': {id: 'Rules', tab: 'Tags and capabilities'}, Runtimes: {id: 'Remote', tab: 'Diagnostics'},
-  'Runtime administration': {id: 'Remote', tab: 'Diagnostics'}, Home: {id: 'Remote', tab: 'Work'}, 'Work overview': {id: 'Remote', tab: 'Work'},
+  'Runtime administration': {id: 'Remote', tab: 'Diagnostics'}, 'Work overview': {id: 'Remote', tab: 'Work'},
+  Graph: {id: 'Home'}, Workspaces: {id: 'Home'}, 'Workspace statistics': {id: 'Home'},
   'Agent administration': {id: 'Consoles'}, 'Meta-harness': {id: 'Chat'}, 'Message console': {id: 'Chat'},
 };
 
@@ -59,7 +59,7 @@ export function resolveDestination(value: unknown): Destination | null {
   return Object.hasOwn(MOVED, value) ? MOVED[value] : null;
 }
 export function isNavigationVisible(entry: NavigationEntry, features: NavigationFeatures): boolean {
-  return entry.feature !== 'memory' || features.memoryEnabled;
+  return entry.feature === 'memory' ? features.memoryEnabled : entry.feature !== 'team' || !!features.team;
 }
 export function getAdvancedEntries(features: NavigationFeatures): NavigationEntry[] {
   return NAVIGATION_REGISTRY.filter(entry => entry.section === 'advanced' && isNavigationVisible(entry, features));

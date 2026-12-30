@@ -39,10 +39,14 @@ test('the card shows one state that a person understands', () => {
   const text = patch => view.agentActivity({...agent, ...patch}, now);
   assert.deepEqual(text({}), {text: 'Not used yet', live: false});
   assert.deepEqual(text({active: false, answering: true}), {text: 'Disabled', live: false});
-  assert.deepEqual(text({open_conversation: 'x', waiting_messages: 1}), {text: 'Terminal running · 1 message waiting', live: true});
+  assert.deepEqual(text({open_conversation: 'x', waiting_messages: 1}), {text: 'Terminal open · 1 message waiting', live: true});
   assert.deepEqual(text({answering: true, waiting_messages: 2}), {text: 'Answering a message · 2 messages waiting', live: true});
   assert.deepEqual(text({calls: 2}), {text: 'Working on 2 separate tasks', live: true});
-  assert.deepEqual(text({open_conversation: 'x', calls: 1}), {text: 'Terminal running · 1 separate task', live: true});
+  assert.deepEqual(text({open_conversation: 'x', calls: 1}), {text: 'Terminal open · 1 separate task', live: true});
+  const terminal = state => text({open_conversation: 'x', activity: {state}});
+  assert.deepEqual([terminal('working'), terminal('idle'), terminal('open')].map(item => item.text), ['Working', 'Ready', 'Terminal open']);
+  assert.deepEqual(terminal('asks'), {text: 'Waits for you in its terminal', live: true, asks: true});
+  assert.deepEqual([{answering: true}, {answering: false, activity: {state: 'working'}}, {answering: false, activity: {state: 'asks'}}, null].map(view.isWorking), [true, true, false, false]);
   assert.deepEqual(text({waiting_messages: 3, answers_paused: true}), {text: 'Hourly limit reached · 3 messages waiting', live: false});
   assert.equal(text({conversations: [{last_opened_at: new Date(2026, 11, 29, 9, 5).toISOString()}]}).text, 'Last used Today 09:05');
 });
