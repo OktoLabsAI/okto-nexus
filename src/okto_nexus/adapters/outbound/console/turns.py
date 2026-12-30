@@ -12,6 +12,7 @@ from .harnesses import terminal_environment
 
 TURN_SECONDS = 30 * 60
 _OUTPUT_BYTES = 8 * 1024 * 1024
+_ERROR_BYTES = 2000
 _STOP_SECONDS = 3.0
 
 
@@ -25,11 +26,11 @@ class PosixHarnessTurns:
         try:
             process = await asyncio.create_subprocess_exec(
                 *command, cwd=directory, env=terminal_environment() | environment, start_new_session=True,
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL)
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         except OSError as error:
             raise OktoNexusError(ErrorCode.CONFLICT, "The harness could not start on this machine.",
                                  {"reason": error.strerror}) from error
+        errors = asyncio.create_task(_last_words(process.stderr))
         try:
             async with asyncio.timeout(self._seconds):
                 with contextlib.suppress(BrokenPipeError, ConnectionResetError):
@@ -41,11 +42,24 @@ class PosixHarnessTurns:
                     output += data
                     if len(output) > _OUTPUT_BYTES:
                         raise OktoNexusError(ErrorCode.CONTENT_TOO_LARGE, "The harness printed too much text.", {})
-                return output.decode("utf-8", "replace"), await process.wait()
+                code, text = await process.wait(), output.decode("utf-8", "replace")
+                if code and not text.strip():  # A harness that cannot start says why only here.
+                    with contextlib.suppress(TimeoutError):
+                        text = await asyncio.wait_for(asyncio.shield(errors), _STOP_SECONDS)
+                return text, code
         except TimeoutError as error:
             raise OktoNexusError(ErrorCode.CONFLICT, "The harness did not finish in time.", {}) from error
         finally:
             await asyncio.shield(stop_group(process))
+            errors.cancel()
+
+
+async def _last_words(stream) -> str:
+    """The end of what the harness wrote as errors. It always reads, so the harness never waits."""
+    kept = b""
+    while data := await stream.read(64 * 1024):
+        kept = (kept + data)[-_ERROR_BYTES:]
+    return kept.decode("utf-8", "replace")
 
 
 async def stop_group(process) -> None:

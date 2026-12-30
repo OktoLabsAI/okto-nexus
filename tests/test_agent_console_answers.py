@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import fcntl
 import json
 import os
@@ -18,6 +19,7 @@ from okto_nexus.adapters.inbound.mcp.tools.handoff import (
     build_service as build_handoffs,
 )
 from okto_nexus.adapters.inbound.mcp.tools.messages import build_service
+from okto_nexus.adapters.outbound.console.turns import PosixHarnessTurns
 from okto_nexus.adapters.outbound.sqlite.agent_console import (
     SqliteAgentConsoleRepository,
 )
@@ -285,6 +287,16 @@ def received(client, agent, count):
             message = ws.receive()
             text += (message.get("bytes") or b"").decode(errors="replace")
     return [json.loads(item) for item in found]
+
+
+def test_the_reason_of_a_harness_that_cannot_start_reaches_the_sender(tmp_path):
+    def run(script):
+        return asyncio.run(PosixHarnessTurns().run(command=("/bin/sh", "-c", script), directory=str(tmp_path),
+                                                   prompt="", environment={}))
+    assert run("echo No conversation found >&2; exit 1") == ("No conversation found\n", 1)
+    assert run("echo a warning >&2; echo done") == ("done\n", 0)
+    text, code = run("head -c 300000 /dev/zero | tr '\\0' x >&2; echo the end >&2; exit 2")
+    assert code == 2 and len(text) <= 2000 and text.endswith("the end\n")
 
 
 def test_a_message_enters_the_open_conversation_at_once(world):

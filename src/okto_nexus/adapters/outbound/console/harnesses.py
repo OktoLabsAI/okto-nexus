@@ -14,6 +14,9 @@ _COMMANDS = {"claude_code": "claude", "pi": "pi"}
 _FOLDERS = ("~/.local/bin", "~/.claude/local", "~/.pi/agent/bin", "/opt/homebrew/bin",
             "/usr/local/bin", "~/.npm-global/bin", "~/.bun/bin")
 _VERSION_SECONDS = 10
+#: The marks before a conversation are short.
+_START = 64 * 1024
+_MESSAGE = re.compile(rb'"type": ?"(?:user|assistant)"')
 _VERSION = re.compile(r"\d+(?:\.\d+)+(?:-[0-9A-Za-z.-]+)?")
 #: Identity of a harness session that may have started this Server. A child
 #: that inherits it believes that it runs inside that other session.
@@ -55,6 +58,7 @@ def pi_sessions() -> Path:
 class InstalledHarnesses:
     def __init__(self) -> None:
         self._versions: dict[str, tuple[object, str | None]] = {}
+        self._with_messages: set[Path] = set()
 
     def executable(self, harness: str) -> str | None:
         return shutil.which(_COMMANDS[harness], path=search_path()) if harness in _COMMANDS else None
@@ -80,9 +84,30 @@ class InstalledHarnesses:
     def extension(self, harness: str) -> str | None:
         return str(Path(__file__).with_name("pi_console.ts")) if harness == "pi" else None
 
+    @staticmethod
+    def _claude_files(native_session_id: str) -> list[Path]:
+        return list((claude_home() / "projects").glob(f"*/{native_session_id}.jsonl"))
+
+    def _has_messages(self, path: Path) -> bool:
+        """Claude Code can write its own marks in the file before the first message."""
+        if path not in self._with_messages:
+            try:
+                with path.open("rb") as stream:
+                    start = stream.read(_START + 1)
+            except OSError:
+                return False
+            if len(start) <= _START and not _MESSAGE.search(start):
+                return False
+            self._with_messages.add(path)
+        return True
+
+    def spent(self, harness: str, native_session_id: str) -> bool:
+        """Claude Code refuses to start a session with an identity that has a file."""
+        return harness == "claude_code" and bool(self._claude_files(native_session_id))
+
     def has_history(self, harness: str, native_session_id: str, directory: str) -> bool:
         if harness == "claude_code":
-            return any((claude_home() / "projects").glob(f"*/{native_session_id}.jsonl"))
+            return any(self._has_messages(path) for path in self._claude_files(native_session_id))
         if harness == "pi":
             root, name = pi_sessions(), f"*_{native_session_id}.jsonl"
             return any(root.glob("*/" + name)) or any(root.glob(name))

@@ -367,8 +367,12 @@ class AgentConsoleService:
             else:
                 native = chosen.native_session_id
                 self._repository.touch_session(uow, native, now)
-        # A harness writes its history, and also a copy, only after the first message.
-        resume = self._harnesses.has_history(profile.harness, native, folder)
+            # A harness writes its history, and also a copy, only after the first message.
+            resume = self._harnesses.has_history(profile.harness, native, folder)
+            if not resume and self._harnesses.spent(profile.harness, native):
+                # It wrote only a mark of its own. It can neither resume that nor start with this identity again.
+                spent, native = native, str(uuid.uuid4())
+                self._repository.renew_session(uow, spent, identity=native, now=now)
         copied_from = chosen.copied_from if chosen is not None and not resume and self._kept(chosen, folder) else None
         self._reports.forget(agent_id)
         return self._launch(profile, native, executable, folder, resume=resume, copied_from=copied_from, turn=turn)

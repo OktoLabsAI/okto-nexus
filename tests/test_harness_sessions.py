@@ -36,6 +36,10 @@ def asked(text, folder, **more):
     return {"type": "user", "cwd": str(folder), "entrypoint": "cli", "message": {"role": "user", "content": text}} | more
 
 
+def asked_in_terminal(text):
+    return {"type": "user", "message": {"role": "user", "content": text}}
+
+
 def answered(model="claude-opus-5-6", **more):
     return {"type": "assistant", "message": {"role": "assistant", "model": model, "content": []}} | more
 
@@ -50,6 +54,17 @@ def listed(client, harness="claude_code"):
     answer = client.get(f"/api/v1/consoles/harnesses/{harness}/sessions")
     assert answer.status_code == 200, answer.text
     return answer.json()["data"]["sessions"]
+
+
+def ask(client, text, agent="code-reviewer"):
+    message = client.post(f"/api/v1/consoles/{agent}/ask", json={"text": text}).json()["data"]["message_id"]
+    until = time.monotonic() + 8
+    while time.monotonic() < until:
+        answer = client.get(f"/api/v1/consoles/{agent}/answers/{message}").json()["data"]
+        if answer["state"] in ("answered", "failed"):
+            return answer["answer"]
+        time.sleep(0.05)
+    raise AssertionError(answer)
 
 
 def ready(ws):
@@ -199,7 +214,7 @@ def test_an_open_session_continues_only_in_a_copy(setup, monkeypatch):  # noqa: 
         read_until(ws, "SAID in the copy")
     client.post("/api/v1/consoles/code-reviewer/end")
     copied = (root / "projects" / "demo" / f"{copy['id']}.jsonl").read_text()
-    assert copied == before + "in the copy\n" and (root / "projects" / "demo" / f"{session}.jsonl").read_text() == before
+    assert copied == before + json.dumps(asked_in_terminal("in the copy")) + "\n" and (root / "projects" / "demo" / f"{session}.jsonl").read_text() == before
     client.post("/api/v1/consoles/code-reviewer/open", json={})
     with stream(client) as ws:
         assert ready(ws)[:2] == ["--resume", copy["id"]]
@@ -207,6 +222,29 @@ def test_an_open_session_continues_only_in_a_copy(setup, monkeypatch):  # noqa: 
     client.post("/api/v1/consoles/code-reviewer/open", json={"conversation": "new"})
     with stream(client) as ws:
         assert ready(ws)[0] == "--session-id"
+
+
+@posix_only
+def test_a_copy_that_has_only_a_mark_of_the_harness_is_made_again(setup):  # noqa: F811
+    """Claude Code can write a file for the copy before its first message. It then
+    refuses to resume that file, and also to use its identity again."""
+    client, _deps, project = setup
+    root = project.parent / "claude"
+    session = claude(root, project, {"type": "history-suppression", "cause": "migration"}, asked("Fix the basket", project))
+    create(client, project, session={"id": session, "copy": True}, answers_messages=True)
+    first = item(client)["conversations"][0]["id"]
+    client.post("/api/v1/consoles/code-reviewer/open", json={})
+    with stream(client) as ws:
+        assert ready(ws)[:5] == ["--resume", session, "--fork-session", "--session-id", first]
+    client.post("/api/v1/consoles/code-reviewer/end")
+    assert (root / "projects" / "demo" / f"{first}.jsonl").exists()
+    # A message with the terminal closed, and then the terminal again.
+    assert ask(client, "Is it done?") == "Answer 2 to: Is it done?"  # It has the history of the original.
+    [copy] = item(client)["conversations"]
+    assert copy["id"] not in (first, session)
+    client.post("/api/v1/consoles/code-reviewer/open", json={})
+    with stream(client) as ws:
+        assert ready(ws)[:2] == ["--resume", copy["id"]]
 
 
 @posix_only
