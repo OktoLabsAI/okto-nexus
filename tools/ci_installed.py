@@ -215,6 +215,7 @@ pathlib.Path(REPORT).write_text(json.dumps(results, indent=2) + "\\n", encoding=
             command = [sys.executable, '-I', '-u', '-m', 'pytest', '-c', str(config),
                        '--rootdir=' + str(ROOT), '--confcutdir=' + str(ROOT / 'tests'),
                        *[str(ROOT / p) for p in selected], '-v', '--tb=short',
+                       '--continue-on-collection-errors',  # One file cannot hide the others.
                        '-o', f'faulthandler_timeout={TEST_LIMIT_SECONDS}',
                        '-o', 'faulthandler_exit_on_timeout=true']
             exit_code, stuck = run_to_the_end(command, progress=Path(temp) / 'progress.ndjson',

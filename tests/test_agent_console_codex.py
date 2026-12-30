@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import re
@@ -208,6 +207,7 @@ def person(root, folder, text="Fix the basket", *rows, source="vscode", policy="
 
 
 def test_sessions_of_the_person_can_be_continued_or_copied(codex):
+    import fcntl  # Not on Windows.
     client, project, root = codex
     session = person(root, project)
     person(root, project, source="exec")

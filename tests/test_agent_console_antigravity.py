@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fcntl
 import http.server
 import json
 import subprocess
@@ -243,6 +242,7 @@ def person(client, project, root):
 
 
 def test_sessions_of_the_person_can_be_continued_or_copied(agy):
+    import fcntl  # Not on Windows.
     client, project, root = agy
     session = person(client, project, root)
     [found] = listed(client, "antigravity")

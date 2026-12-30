@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import fcntl
 import json
 import os
 import re
-import resource
 import sys
 import threading
 import time
@@ -422,6 +420,7 @@ def test_nothing_waits_for_messages_after_the_terminal_ends(world):
 
 
 def test_a_message_reaches_the_terminal_of_a_server_with_many_open_files(tmp_path):
+    import resource  # Not on Windows.
     inboxes = PosixConsoleInboxes(tmp_path / "inboxes")
     path, text, received = inboxes.prepare("reviewer")["OKTO_CONSOLE_INBOX"], "long " * 60_000, []
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
@@ -451,6 +450,7 @@ def test_a_message_reaches_the_terminal_of_a_server_with_many_open_files(tmp_pat
 
 
 def _free(path):
+    import fcntl  # Not on Windows.
     with path.open("w") as stream:
         try:
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
