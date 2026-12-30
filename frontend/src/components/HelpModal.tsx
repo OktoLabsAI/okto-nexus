@@ -82,9 +82,11 @@ const SECTIONS: Section[] = [
         </P>
         <H>3. Connect a harness that already runs</H>
         <P>
-          In <b>Agents</b>, select <b>Connect a running harness</b> and run the
-          command that the window shows. The harness then appears in
-          Conversations and reads your message the next time it checks Nexus.
+          In <b>Agents</b>, select <b>Connect a running harness</b>. You can
+          continue one of its sessions here, with its history and settings. Or
+          keep it in its own terminal and run the command that the window
+          shows: it then appears in Conversations and reads your message the
+          next time it checks Nexus.
         </P>
         <H>Files and pending items</H>
         <P>

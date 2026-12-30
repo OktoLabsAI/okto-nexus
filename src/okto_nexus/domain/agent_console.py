@@ -81,6 +81,8 @@ class NativeSession:
     harness: str
     created_at: str
     last_opened_at: str
+    #: The harness copies this session when it opens the conversation first.
+    copied_from: str | None = None
 
 
 @dataclass(frozen=True)
@@ -175,11 +177,12 @@ def _claude_hooks(*, receive: bool) -> dict:
 
 
 def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *, resume: bool = False,
-                      turn: bool = False, tools: bool = False, extension: str | None = None) -> tuple[str, ...]:
+                      copied_from: str | None = None, turn: bool = False, tools: bool = False, extension: str | None = None) -> tuple[str, ...]:
     """Arguments after the executable. They never pass through a shell.
 
     ``turn`` runs one request without a terminal and prints the answer. Without
-    a session identity the harness keeps nothing after that turn. ``tools``
+    a session identity the harness keeps nothing after that turn. ``copied_from``
+    starts the session with the history of another one. ``tools``
     connects the harness to this Server as the agent. ``extension`` is the file
     that does the same work inside Pi.
     """
@@ -187,6 +190,8 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
         arguments = ["--print", "--output-format", "json"] if turn else []
         if native_session_id is None:
             arguments += ["--no-session-persistence"]
+        elif copied_from:
+            arguments += ["--resume", copied_from, "--fork-session", "--session-id", native_session_id]
         else:
             arguments += ["--resume" if resume else "--session-id", native_session_id]
         settings = ({} if turn else _claude_hooks(receive=tools)) | ({"alwaysThinkingEnabled": False} if profile.thinking == "off" else {})
@@ -199,6 +204,7 @@ def harness_arguments(profile: ConsoleProfile, native_session_id: str | None, *,
     elif profile.harness == "pi":
         arguments = ["--print"] if turn else []
         # Pi opens the session with this identity, or creates it.
+        arguments += ["--fork", copied_from] if copied_from else []
         arguments += ["--no-session"] if native_session_id is None else ["--session-id", native_session_id]
         if extension and (tools or not turn):
             arguments += ["--extension", extension]

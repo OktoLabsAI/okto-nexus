@@ -43,6 +43,15 @@ def terminal_environment(environment=None) -> dict[str, str]:
     return result
 
 
+def claude_home() -> Path:
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser()
+
+
+def pi_sessions() -> Path:
+    home = Path(os.environ.get("PI_CODING_AGENT_DIR") or "~/.pi/agent").expanduser()
+    return Path(os.environ.get("PI_CODING_AGENT_SESSION_DIR") or home / "sessions").expanduser()
+
+
 class InstalledHarnesses:
     def __init__(self) -> None:
         self._versions: dict[str, tuple[object, str | None]] = {}
@@ -73,11 +82,8 @@ class InstalledHarnesses:
 
     def has_history(self, harness: str, native_session_id: str, directory: str) -> bool:
         if harness == "claude_code":
-            root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser() / "projects"
-            return any(root.glob(f"*/{native_session_id}.jsonl"))
+            return any((claude_home() / "projects").glob(f"*/{native_session_id}.jsonl"))
         if harness == "pi":
-            home = Path(os.environ.get("PI_CODING_AGENT_DIR") or "~/.pi/agent").expanduser()
-            root = Path(os.environ.get("PI_CODING_AGENT_SESSION_DIR") or home / "sessions").expanduser()
-            name = f"*_{native_session_id}.jsonl"
+            root, name = pi_sessions(), f"*_{native_session_id}.jsonl"
             return any(root.glob("*/" + name)) or any(root.glob(name))
         return False

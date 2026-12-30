@@ -16,6 +16,10 @@ Persistent agents
 - Keep each conversation in the harness and continue it after a restart. Nexus
   follows a conversation that you start or choose inside the harness.
 - Choose the project folder from a list of the folders on the Nexus machine.
+- Continue a session of Claude Code or Pi that you started in your own terminal:
+  choose it from a list, and the new agent has its history, folder, model, thinking
+  level and permission mode. A session that is open in another terminal continues in
+  a copy, and the original does not change.
 - Choose the model and the thinking level from the lists that the installed
   harness gives for your account.
 - Let an agent receive messages at once. A message enters the conversation in the

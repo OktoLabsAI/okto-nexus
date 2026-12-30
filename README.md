@@ -211,6 +211,18 @@ Claude Code and Pi are supported, on macOS and Linux.
 The harness keeps the conversation, and Nexus keeps only its identity. You can
 resume the same conversation in your own terminal after you select **Stop**.
 
+**Continue a session that you already have.** Select **Agents → Connect a
+running harness → Continue a session here**. Nexus lists the sessions that Claude
+Code and Pi keep on this machine, with the title or the last request, the project
+and the time. Choose one: the new agent gets its folder, model, thinking level and
+permission mode, and its terminal opens with the whole history.
+
+Two terminals on one session would split its history. When a session is open in
+another terminal, Nexus continues in a copy, and the original stays as it is. To
+continue the session itself, close it there first. Pi does not tell if a session
+is open, so the form asks you. Nexus reads only the start and the end of a session
+file for the list, shows it only on this machine and stores none of its messages.
+
 **Color and face.** Each agent has a color and a face from the Nexus mark. Select
 the pencil on the agent to change its name, its color and its face, or to use a
 symbol for its job. A connected harness can have a look too. The same face is in
@@ -273,8 +285,9 @@ use HTTPS and sign in as an operator.
 
 ## Connect an MCP client
 
-In the dashboard, select **Agents → Connect a running harness**. Enter a name
-and copy the command, or the configuration, that the window shows. The window
+In the dashboard, select **Agents → Connect a running harness**. Select the
+harness and **Keep it in its own terminal**. Enter a name and copy the command, or
+the configuration, that the window shows. The window
 tells you when the harness connects. Then the harness is in **Conversations**.
 It reads a message the next time that it checks Nexus.
 

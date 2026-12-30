@@ -5,7 +5,7 @@ from __future__ import annotations
 from ....domain.agent_console import ConsoleProfile, ConsoleTurn, NativeSession
 
 _PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages, nexus_tools, thinking, accepts_calls"
-_SESSION = "native_session_id, agent_id, workspace_id, harness, created_at, last_opened_at"
+_SESSION = "native_session_id, agent_id, workspace_id, harness, created_at, last_opened_at, copied_from"
 _SESSION_LIMIT = 50
 _TURN = ("t.turn_id, t.agent_id, t.stateless, m.message_id, m.workspace_id, m.from_agent_id, m.subject, m.body, t.final, "
          "COALESCE(CASE WHEN json_valid(m.target) THEN json_extract(m.target, '$.strategy') END, '') = 'direct', "
@@ -157,16 +157,19 @@ class SqliteAgentConsoleRepository:
             f"SELECT {_SESSION} FROM agent_native_sessions WHERE agent_id = ? "
             "ORDER BY last_opened_at DESC, rowid DESC LIMIT ?", (agent_id, _SESSION_LIMIT))]
 
-    def add_session(self, uow, *, native_session_id, profile, now):
+    def session_owners(self, uow):
+        return dict(uow.connection.execute("SELECT native_session_id, agent_id FROM agent_native_sessions").fetchall())
+
+    def add_session(self, uow, *, native_session_id, profile, now, copied_from=None):
         uow.connection.execute(
-            f"INSERT INTO agent_native_sessions ({_SESSION}) VALUES (?,?,?,?,?,?)",
-            (native_session_id, profile.agent_id, profile.workspace_id, profile.harness, now, now))
+            f"INSERT INTO agent_native_sessions ({_SESSION}) VALUES (?,?,?,?,?,?,?)",
+            (native_session_id, profile.agent_id, profile.workspace_id, profile.harness, now, now, copied_from))
 
     def report_session(self, uow, *, native_session_id, profile, at):
         """Record a conversation that the person chose inside the harness. A
         conversation of another agent stays with that agent."""
         uow.connection.execute(
-            f"INSERT INTO agent_native_sessions ({_SESSION}) VALUES (?,?,?,?,?,?) "
+            f"INSERT INTO agent_native_sessions ({_SESSION}) VALUES (?,?,?,?,?,?,NULL) "
             "ON CONFLICT(native_session_id) DO UPDATE SET last_opened_at = excluded.last_opened_at "
             "WHERE agent_id = excluded.agent_id AND last_opened_at < excluded.last_opened_at",
             (native_session_id, profile.agent_id, profile.workspace_id, profile.harness, at, at))

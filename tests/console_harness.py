@@ -20,8 +20,15 @@ if args[:2] == ["--print", "--input-format"]:  # Questions about the installatio
               dict(value="--not a model", displayName="Bad")]
     print(json.dumps(dict(type="control_response", response=dict(subtype="success", request_id=request["request_id"],
           response=dict(models=models, account=dict(email="person@example.test")))), ensure_ascii=False), flush=True); time.sleep(60)
+def copied():  # --resume OLD --fork-session --session-id NEW: the copy is written with its first message.
+    if "--fork-session" not in args: return ""
+    old = root / (args[1] + ".jsonl")
+    if not old.exists(): print("No conversation found"); sys.exit(1)
+    args[:5] = ["--session-id", args[4]]
+    return old.read_text()
 if args[0] == "--print":
     args = args[3:]
+    before = copied()
     session = None if args[0] == "--no-session-persistence" else args[1]
     history = root / ((session or "none") + ".jsonl")
     if args[0] == "--resume" and not history.exists():
@@ -33,10 +40,11 @@ if args[0] == "--print":
         print(json.dumps(dict(type="result", is_error=True, result="Your account has no credit."))); sys.exit(1)
     if session:
         root.mkdir(parents=True, exist_ok=True)
-        with history.open("a") as stream: stream.write(json.dumps(prompt) + "\n")
+        with history.open("a") as stream: stream.write(before + json.dumps(prompt) + "\n")
     seen = len(history.read_text().splitlines()) if session else 0
     text = "NO_REPLY" if "stay quiet" in prompt else "Answer %d to: %s" % (seen, prompt.splitlines()[-3])
     print(json.dumps(dict(type="result", is_error=False, result=text, args=args))); sys.exit(0)
+given = list(args); before = copied()
 session = args[1]
 history = root / (session + ".jsonl")
 if args[0] == "--resume" and not history.exists():
@@ -45,7 +53,7 @@ def size(*_):
     columns, rows = os.get_terminal_size(0)
     print("SIZE %dx%d" % (columns, rows), flush=True)
 signal.signal(signal.SIGWINCH, size)
-print("READY " + json.dumps(dict(args=args, tty=os.isatty(0), folder=os.getcwd(), term=os.environ["TERM"],
+print("READY " + json.dumps(dict(args=given, tty=os.isatty(0), folder=os.getcwd(), term=os.environ["TERM"],
       leaked=[k for k in os.environ if k.startswith("OKTO_NEXUS_") or k == "CLAUDECODE"],
       key=os.environ.get("OKTO_CONSOLE_KEY"), url=os.environ.get("OKTO_CONSOLE_URL"),
       foreground=os.tcgetpgrp(0) == os.getpgrp())), flush=True)
@@ -75,7 +83,8 @@ def work(line):
 tell("SessionStart", session_id=session, cwd=os.getcwd())
 for line in sys.stdin:
     history.parent.mkdir(parents=True, exist_ok=True)
-    with history.open("a") as stream: stream.write(line)
+    with history.open("a") as stream: stream.write(before + line)
+    before = ""
     if line.strip() == "exit": print("BYE"); sys.exit(7)
     if line.startswith("change "):  # The person starts or chooses another conversation.
         _, session, folder = line.split()

@@ -55,9 +55,17 @@ class ProfileBody(BaseModel):
     avatar: str | None = Field(default=None, pattern=_AVATAR_PATTERN)
 
 
+class SessionBody(BaseModel):
+    id: str = Field(min_length=8, max_length=128)
+    #: Leave the original as it is, and continue with a copy of its history.
+    copy_history: bool = Field(default=False, alias="copy")
+
+
 class CreateBody(ProfileBody):
     name: str = Field(min_length=1, max_length=100)
     preset_id: str | None = None
+    #: A session of the harness that becomes the first conversation. It brings its own folder.
+    session: SessionBody | None = None
 
 
 class AskBody(BaseModel):
@@ -181,24 +189,41 @@ def build_router() -> APIRouter:
             return _map_error(error)
         return _ok(result)
 
+    @router.get("/consoles/harnesses/{harness}/sessions")
+    async def list_sessions(request: Request, harness: str):
+        """What the harness keeps on this machine. Its terminal shows the same list."""
+        try:
+            await _authorize(request)
+            result = await anyio.to_thread.run_sync(request.app.state.agent_console.sessions, harness)
+        except OktoNexusError as error:
+            return _map_error(error)
+        return _ok(result)
+
     @router.post("/consoles")
     async def create_persistent_agent(request: Request, body: CreateBody):
         from ....application.agent_creation import create_agent_in_uow
         deps, service = request.app.state.deps, request.app.state.agent_console
 
-        def create(uow):
+        def create(uow, session):
             flags, preset_id = _resolve_permission_payload(deps, uow, preset_id=body.preset_id, permissions=None)
             agent_id = service.available_id(uow, body.name)
             # The key is not shown: this agent works here, without a client to configure.
             create_agent_in_uow(deps, uow, request.app.state.auth, agent_id=agent_id,
                                 metadata={"display_name": body.name.strip()}, color=body.color, avatar=body.avatar,
                                 permissions=flags, preset_id=preset_id)
-            service.save(uow, agent_id=agent_id, **body.model_dump(exclude={*_IDENTITY, "preset_id"}))
+            definition = body.model_dump(exclude={*_IDENTITY, "preset_id", "session"})
+            if session is not None:
+                definition["project_root"] = session.folder
+            profile = service.save(uow, agent_id=agent_id, **definition)
+            if session is not None:
+                service.join(uow, profile, session, copy=body.session.copy_history)
             return agent_id
 
         try:
             await _authorize(request)
-            agent_id = await _run(request, create)
+            session = None if body.session is None else await anyio.to_thread.run_sync(
+                partial(service.session, body.harness, body.session.id, copy=body.session.copy_history))
+            agent_id = await _run(request, partial(create, session=session))
         except OktoNexusError as error:
             return _map_error(error)
         return _ok({"agent_id": agent_id})

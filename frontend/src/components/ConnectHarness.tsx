@@ -1,39 +1,58 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {Check, Copy} from 'lucide-react';
 import {api} from '../api';
+import type {ConsoleHarness, HarnessSession} from '../agentConsoleApi';
 import {connectionId, MCP_CLIENTS, mcpCommand, type McpClient} from '../mcpConnection';
 import {freshLook, type Look} from '../agentLook';
 import {HarnessIcon} from './AgentAvatar';
 import {AgentLookFields} from './AgentLookFields';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from './AgentActionModal';
+import {SessionChoice} from './SessionChoice';
 
-/** Join a harness that the person opened in their own terminal. */
-export function ConnectHarness({others, onClose, onChanged}: {others: Parameters<typeof freshLook>[0]; onClose: () => void; onChanged: () => void}) {
+const WAYS = [
+  {id: 'here', title: 'Continue a session here', text: 'Nexus opens one of its sessions, with the history and the settings that it has.'},
+  {id: 'there', title: 'Keep it in its own terminal', text: 'It reads and sends messages through Nexus, and its console stays where it is.'},
+] as const;
+
+/** Bring in a harness that the person uses in their own terminal. ``harnesses`` are those that Nexus can open. */
+export function ConnectHarness({others, harnesses, startWith = 'claude', onSession, onClose, onChanged}: {
+  others: Parameters<typeof freshLook>[0]; harnesses: ConsoleHarness[]; startWith?: McpClient;
+  onSession: (harness: string, session: HarnessSession) => void; onClose: () => void; onChanged: () => void;
+}) {
   const [name, setName] = useState('');
   const [look, setLook] = useState<Look>(() => freshLook(others));
-  const [client, setClient] = useState<McpClient>('claude');
+  const [client, setClient] = useState<McpClient>(startWith);
+  const [way, setWay] = useState<'here' | 'there'>('here');
   const [created, setCreated] = useState<{id: string; key: string} | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const harness = MCP_CLIENTS.find(item => item.id === client)?.harness;
+  const local = harnesses.find(item => item.id === harness && item.available);
+  const here = !!local && way === 'here';
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (here) return;
     setBusy(true); setError(null);
-    const harness = MCP_CLIENTS.find(item => item.id === client)?.harness;
     api.createAgent({agent_id: connectionId(name), metadata: {display_name: name.trim(), ...(harness ? {harness} : {})}, ...look})
       .then(result => {setCreated({id: result.agent_id, key: result.api_key}); onChanged();})
       .catch(reason => setError((reason as Error).message)).finally(() => setBusy(false));
   };
-  return <AgentActionModal title="Connect a running harness" onClose={onClose} busy={busy} compact="tall" expandable={false} guardChanges={false} testId="connect-harness">
-    {!created ? <form id="connect-harness-form" onSubmit={submit} className="space-y-3 text-sm">
-      <p className="text-surface-500">Use this for a harness that you open in your own terminal. It reads and sends messages through Nexus, and its console stays in your terminal.</p>
-      <AgentLookFields id="new" name={name} look={look} onName={setName} onLook={setLook} placeholder="My laptop" autoFocus/>
+  return <AgentActionModal title="Connect a running harness" onClose={onClose} busy={busy} compact={created ? 'tall' : false} expandable={false} guardChanges={false} testId="connect-harness">
+    {!created ? <form id="connect-harness-form" onSubmit={submit} className="space-y-4 text-sm">
       <fieldset><legend className="font-medium">Harness</legend><div className="mt-1 flex flex-wrap gap-2">{MCP_CLIENTS.map(item => <label key={item.id}
         className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 ${client === item.id ? 'border-accent-500 bg-accent-50 dark:bg-accent-900/40' : 'border-surface-300 dark:border-surface-600'}`}>
         <input type="radio" name="client" checked={client === item.id} onChange={() => setClient(item.id)}/><HarnessIcon harness={{id: item.harness, label: item.label}} size={18}/>{item.label}</label>)}</div></fieldset>
+      {local && <fieldset><legend className="font-medium">How</legend><div className="mt-1 grid gap-2 sm:grid-cols-2">{WAYS.map(item => <label key={item.id}
+        className={`flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 ${way === item.id ? 'border-accent-500 bg-accent-50 dark:bg-accent-900/40' : 'border-surface-300 dark:border-surface-600'}`}>
+        <input type="radio" name="way" className="mt-1" checked={way === item.id} onChange={() => setWay(item.id)}/><span><span className="font-medium">{item.title}</span>
+          <span className="block text-xs text-surface-500">{item.text}</span></span></label>)}</div></fieldset>}
+      {here ? <SessionChoice key={local.id} harness={local.id} label={local.label} onChoose={session => onSession(local.id, session)}/> : <>
+        {!local && <p className="text-surface-500">{WAYS[1].text}</p>}
+        <AgentLookFields id="new" name={name} look={look} onName={setName} onLook={setLook} placeholder="My laptop"/></>}
       {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}</p>}
     </form> : <HarnessCommands agentId={created.id} apiKey={created.key} startWith={client} onConnected={onChanged}/>}
     <AgentModalFooter><ModalCancelButton onClose={onClose}>{created ? 'Done' : 'Cancel'}</ModalCancelButton>
-      {!created && <button type="submit" form="connect-harness-form" className="btn btn-primary" disabled={busy || !connectionId(name)}>Continue</button>}</AgentModalFooter>
+      {!created && !here && <button type="submit" form="connect-harness-form" className="btn btn-primary" disabled={busy || !connectionId(name)}>Continue</button>}</AgentModalFooter>
   </AgentActionModal>;
 }
 

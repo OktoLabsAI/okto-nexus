@@ -41,6 +41,7 @@ from ..domain.agent_console import (
 from ..domain.approvals import OPERATOR_AGENT_ID
 from ..domain.base import iso_plus
 from ..domain.handoff import work_text
+from ..domain.harness_sessions import HarnessSession
 from ..domain.ids import resolve_realpath, resolve_workspace_id
 from ..errors import ErrorCode, OktoNexusError
 from .agent_console_keys import ConsoleKeys
@@ -52,6 +53,7 @@ from .ports import (
     ConsoleTerminals,
     HarnessLocator,
     HarnessQuestions,
+    HarnessSessions,
 )
 
 _CHECK_SECONDS = 1.0
@@ -84,7 +86,7 @@ def _iso(epoch: float | None) -> str | None:
 class AgentConsoleService:
     def __init__(self, *, factory, repository: AgentConsoleRepository, agents, workspaces,
                  harnesses: HarnessLocator, terminals: ConsoleTerminals, reports: ConsoleReports,
-                 inboxes: ConsoleInboxes, questions: HarnessQuestions, keys: ConsoleKeys, mcp_url: str | None, clock: Clock) -> None:
+                 inboxes: ConsoleInboxes, questions: HarnessQuestions, stored: HarnessSessions, keys: ConsoleKeys, mcp_url: str | None, clock: Clock) -> None:
         self._factory = factory
         self._repository = repository
         self._agents = agents
@@ -94,6 +96,7 @@ class AgentConsoleService:
         self._reports = reports
         self._inboxes = inboxes
         self._questions = questions
+        self._stored = stored
         self._keys = keys
         self._mcp_url = mcp_url
         self._clock = clock
@@ -181,7 +184,7 @@ class AgentConsoleService:
                     "project": project,
                     "conversations": [{"id": s.native_session_id, "created_at": s.created_at,
                                        "last_opened_at": s.last_opened_at} for s in sessions
-                                      if self._harnesses.has_history(s.harness, s.native_session_id, project)],
+                                      if self._kept(s, project)],
                 })
             counts = self._repository.turn_counts(uow, since=iso_plus(self._clock.now_iso(), -TURN_WINDOW_SECONDS))
             for item in result:
@@ -278,6 +281,49 @@ class AgentConsoleService:
             self._repository.drop_waiting_turns(uow, agent_id)
         return profile
 
+    # -- sessions that Nexus did not start --------------------------------
+
+    def sessions(self, harness: str) -> dict[str, Any]:
+        """What the person can continue here. The conversations of the agents are not part of it."""
+        harness = validate_harness(harness)
+        with self._factory.unit_of_work(write=False) as uow:
+            taken = set(self._repository.session_owners(uow))
+        taken |= {self._current(agent_id) for agent_id in self._terminals.running()}
+        found, more = self._stored.recent(harness)
+        opened = self._stored.open_now(harness)
+        return {"more": more, "sessions": [
+            {"id": session.session_id, "folder": session.folder, "name": session.name, "request": session.request,
+             "model": session.model, "thinking": session.thinking, "permission_mode": session.permission_mode,
+             "used_at": used, "open": None if opened is None else session.session_id in opened}
+            for session, used in found if session.session_id not in taken]}
+
+    def session(self, harness: str, session_id: str, *, copy: bool) -> HarnessSession:
+        harness = validate_harness(harness)
+        found = self._stored.find(harness, session_id)
+        if found is None:
+            raise OktoNexusError(ErrorCode.NOT_FOUND, "That session is not available any more. Choose another one.", {})
+        # Two terminals on one session would split its history.
+        if not copy and found.session_id in (self._stored.open_now(harness) or ()):
+            raise OktoNexusError(ErrorCode.CONFLICT, "This session is open in another terminal. Close it there, or "
+                                 "continue in a copy.", {"open": True})
+        return found
+
+    def join(self, uow, profile: ConsoleProfile, session: HarnessSession, *, copy: bool) -> None:
+        """The first conversation of a new agent. The caller owns the transaction."""
+        now = self._clock.now_iso()
+        if copy:
+            return self._repository.add_session(uow, native_session_id=str(uuid.uuid4()), profile=profile, now=now,
+                                                copied_from=session.session_id)
+        if session.session_id in self._repository.session_owners(uow):
+            raise OktoNexusError(ErrorCode.CONFLICT, "Another agent already has this session. Open that agent, or "
+                                 "continue in a copy.", {})
+        self._repository.add_session(uow, native_session_id=session.session_id, profile=profile, now=now)
+
+    def _kept(self, session, folder: str) -> bool:
+        """The harness has the conversation, or can still copy it."""
+        return any(self._harnesses.has_history(session.harness, item, folder)
+                   for item in (session.native_session_id, session.copied_from) if item)
+
     # -- terminal --------------------------------------------------------
 
     def _prepare(self, agent_id: str, conversation: str | None, *, turn: bool = False) -> ConsoleLaunch:
@@ -306,30 +352,30 @@ class AgentConsoleService:
             # A conversation belongs to one harness and one folder.
             sessions = [s for s in self._repository.sessions(uow, agent_id)
                         if (s.harness, s.workspace_id) == (profile.harness, profile.workspace_id)]
-            if conversation == "new":
-                native = None
+            last = sessions[0] if sessions else None
+            if conversation == "new":  # The last one is used when it is still empty.
+                chosen = last if last is not None and not self._kept(last, folder) else None
             elif conversation == "last":
-                native = sessions[0].native_session_id if sessions else None
+                chosen = last
             else:
-                native = next((s.native_session_id for s in sessions if s.native_session_id == conversation), None)
-                if native is None:
+                chosen = next((s for s in sessions if s.native_session_id == conversation), None)
+                if chosen is None:
                     raise OktoNexusError(ErrorCode.NOT_FOUND, "That conversation is not available for this agent.", {})
-            if conversation == "new" and sessions and not self._harnesses.has_history(
-                    profile.harness, sessions[0].native_session_id, folder):
-                native = sessions[0].native_session_id  # The last one is still empty.
-            if native is None:
+            if chosen is None:
                 native = str(uuid.uuid4())
                 self._repository.add_session(uow, native_session_id=native, profile=profile, now=now)
             else:
+                native = chosen.native_session_id
                 self._repository.touch_session(uow, native, now)
-        # A harness writes its history only after the first message.
+        # A harness writes its history, and also a copy, only after the first message.
         resume = self._harnesses.has_history(profile.harness, native, folder)
+        copied_from = chosen.copied_from if chosen is not None and not resume and self._kept(chosen, folder) else None
         self._reports.forget(agent_id)
-        return self._launch(profile, native, executable, folder, resume=resume, turn=turn)
+        return self._launch(profile, native, executable, folder, resume=resume, copied_from=copied_from, turn=turn)
 
-    def _launch(self, profile, native, executable, folder, *, resume=False, turn=False) -> ConsoleLaunch:
+    def _launch(self, profile, native, executable, folder, *, resume=False, copied_from=None, turn=False) -> ConsoleLaunch:
         tools = profile.nexus_tools and self._mcp_url is not None
-        arguments = harness_arguments(profile, native, resume=resume, turn=turn, tools=tools,
+        arguments = harness_arguments(profile, native, resume=resume, copied_from=copied_from, turn=turn, tools=tools,
                                       extension=self._harnesses.extension(profile.harness))
         environment = {} if turn else {"OKTO_CONSOLE_SESSION": self._reports.prepare(profile.agent_id)}
         key = self._keys.issue(profile.agent_id) if tools else None

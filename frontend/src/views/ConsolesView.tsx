@@ -2,7 +2,7 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {MessageSquare, Pencil, Plug, Plus, SquareTerminal, Trash2} from 'lucide-react';
 import {agentIdentity, consoleIdentity} from '../agentIdentity';
 import {api, type AgentRow} from '../api';
-import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
+import {agentConsoleApi, type ConsoleAgent, type ConsoleList, type HarnessSession} from '../agentConsoleApi';
 import {agentActivity, folderName, isWorking} from '../agentConsolePresentation';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from '../components/AgentActionModal';
 import {AgentAccess} from '../components/AgentAccess';
@@ -11,9 +11,9 @@ import {AgentConsole} from '../components/AgentConsole';
 import {AgentDefinitionForm} from '../components/AgentDefinitionForm';
 import {AgentIdentityForm} from '../components/AgentIdentityForm';
 import {ConnectHarness} from '../components/ConnectHarness';
-import {mcpActivity} from '../mcpConnection';
+import {MCP_CLIENTS, mcpActivity, type McpClient} from '../mcpConnection';
 
-type Panel = {kind: 'connect'} | {kind: 'form'; agent: ConsoleAgent | null} | {kind: 'identity'; agent: AgentRow} | {kind: 'console' | 'remove' | 'access'; agentId: string} | null;
+type Panel = {kind: 'connect'; startWith?: McpClient} | {kind: 'form'; agent: ConsoleAgent | null; from?: {harness: string; session: HarnessSession}} | {kind: 'identity'; agent: AgentRow} | {kind: 'console' | 'remove' | 'access'; agentId: string} | null;
 
 /** Agents that work in this machine's harnesses and keep their conversations there. */
 export function ConsolesView({projects, open, onOpened, onMessage}: {
@@ -93,9 +93,11 @@ export function ConsolesView({projects, open, onOpened, onMessage}: {
           <button className="rounded-lg p-2 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-700" aria-label={`Edit ${identity.name}`} title="Edit"
             onClick={() => setPanel({kind: 'identity', agent})}><Pencil size={15}/></button>
           <button className="btn btn-secondary" onClick={() => onMessage(agent.agent_id)}><MessageSquare size={15}/>Message</button></li>;})}</ul></section>}
-    {panel?.kind === 'connect' && <ConnectHarness others={everyone} onClose={() => {setPanel(null); void load();}} onChanged={load}/>}
-    {panel?.kind === 'form' && data && <AgentDefinitionForm agent={panel.agent} others={everyone} harnesses={data.harnesses}
+    {panel?.kind === 'connect' && <ConnectHarness others={everyone} harnesses={data?.allowed ? data.harnesses : []} startWith={panel.startWith}
+      onSession={(harness, session) => setPanel({kind: 'form', agent: null, from: {harness, session}})} onClose={() => {setPanel(null); void load();}} onChanged={load}/>}
+    {panel?.kind === 'form' && data && <AgentDefinitionForm agent={panel.agent} from={panel.from} others={everyone} harnesses={data.harnesses}
       projects={[...new Set([...items.map(item => item.project), ...projects])]} onClose={() => setPanel(null)} onAccess={agentId => setPanel({kind: 'access', agentId})}
+      onOtherSession={() => setPanel({kind: 'connect', startWith: MCP_CLIENTS.find(item => item.harness === panel.from?.harness)?.id})}
       onSaved={agentId => {const created = !panel.agent; void load().then(() => setPanel(created ? {kind: 'console', agentId} : null));}}/>}
     {panel?.kind === 'identity' && <AgentIdentityForm agent={panel.agent} onClose={() => setPanel(null)} onAccess={() => setPanel({kind: 'access', agentId: panel.agent.agent_id})} onSaved={() => {setPanel(null); void load();}}/>}
     {panel?.kind === 'access' && <AgentAccess agentId={panel.agentId} persistent={!!active} onClose={() => setPanel(null)} onChanged={() => void load()}/>}

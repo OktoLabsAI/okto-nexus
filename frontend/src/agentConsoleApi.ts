@@ -17,6 +17,11 @@ export interface ConsoleAgent {
 }
 export interface ConsoleModel {id: string; name: string; description: string | null; group: string | null; thinking: string[]}
 export interface ConsoleModels {default_thinking: string[]; models: ConsoleModel[]}
+/** A session that the person started in their own terminal. ``open``: `null` when the harness does not tell. */
+export interface HarnessSession {
+  id: string; folder: string; name: string | null; request: string | null; model: string | null; thinking: string | null;
+  permission_mode: string | null; used_at: string; open: boolean | null;
+}
 export interface Folder {name: string; path: string}
 /** ``parents`` goes from the disk to the open folder, which is the last one. */
 export interface FolderList {path: string; home: string; parents: Folder[]; folders: Folder[]; truncated: boolean}
@@ -38,7 +43,9 @@ export const agentConsoleApi = {
     call<FolderList>(`/api/v1/consoles/folders?${new URLSearchParams({...(folder ? {path: folder} : {}), ...(hidden ? {hidden: 'true'} : {})})}`, {signal}),
   models: (harness: string, signal?: AbortSignal) =>
     call<ConsoleModels>(`/api/v1/consoles/harnesses/${encodeURIComponent(harness)}/models`, {signal}),
-  create: (definition: ConsoleDefinition & {name: string}) =>
+  sessions: (harness: string, signal?: AbortSignal) =>
+    call<{sessions: HarnessSession[]; more: boolean}>(`/api/v1/consoles/harnesses/${encodeURIComponent(harness)}/sessions`, {signal}),
+  create: (definition: ConsoleDefinition & {name: string; session?: {id: string; copy: boolean}}) =>
     send<{agent_id: string}>('/api/v1/consoles', 'POST', definition),
   save: (agentId: string, definition: ConsoleDefinition) =>
     send<{agent_id: string}>(path(agentId, 'profile'), 'PUT', definition),
