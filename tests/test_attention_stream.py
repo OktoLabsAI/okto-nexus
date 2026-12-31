@@ -256,6 +256,21 @@ def test_cookie_logout_clears_open_stream_and_does_not_fall_back_to_loopback(str
             assert response.status_code == 401
 
 
+def test_opening_nexus_only_on_its_computer_clears_the_open_stream_of_another_one(stream_env):
+    env = stream_env
+    here = {"x-api-key": env.key, "x-nexus-ui": "1"}
+    with client(env) as local, client(env, headers={"Host": "nexus.example.com"}) as other:
+        assert local.patch("/api/v1/settings", json={"dashboard_local_only": False}, headers=here).status_code == 200
+        assert local.post("/api/v1/operator-auth/account", json=ACCOUNT, headers=here).status_code == 200
+        assert other.post("/api/v1/operator-auth/login", json=ACCOUNT, headers={"x-nexus-ui": "1"}).status_code == 200
+        with other.stream("GET", PATH) as response:
+            iterator = opened(response)
+            control(next_event(iterator), "attention-reset", "snapshot_required")
+            assert local.patch("/api/v1/settings", json={"dashboard_local_only": True}, headers=here).status_code == 200
+            control(next_event(iterator), "attention-reset", "authorization_lost", clear=True)
+            ended(iterator)
+
+
 def test_disabling_attention_clears_stream_and_refuses_new_stream(stream_env):
     env = stream_env
     with client(env) as http:
