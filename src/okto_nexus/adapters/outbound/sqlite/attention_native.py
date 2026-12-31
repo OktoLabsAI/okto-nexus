@@ -67,13 +67,16 @@ actors AS MATERIALIZED (
         JOIN execution_operations op ON op.server_id=s.server_id AND op.executor_id=s.executor_id AND op.operation_id=s.open_operation_id
     UNION SELECT 'operator' WHERE EXISTS(SELECT 1 FROM live_requests)
 ),
+actor_audiences AS MATERIALIZED (
+    SELECT x.agent_id, {policy_audiences('x')} AS audiences FROM actors x
+),
 agent_facts AS MATERIALIZED (
-    SELECT a.agent_id, json_object('agent',json_set({_object('a', _AGENT)},'$.policy_audiences',json({policy_audiences('a')})),
+    SELECT a.agent_id, json_object('agent',json_set({_object('a', _AGENT)},'$.policy_audiences',json(x.audiences)),
         'methods',json({_METHODS}), 'endpoints',json({_ENDPOINTS}), 'profiles',json({_PROFILES}),
         'execution_policy',json({_EXECUTION_POLICY}),
         'runtime_override',{_nullable('ro', 'agent_id', 'runtime_enabled session_policy')},
         'runtime_epoch',COALESCE(pe.epoch,0)) AS facts
-    FROM agents a JOIN actors x ON x.agent_id=a.agent_id
+    FROM agents a JOIN actor_audiences x ON x.agent_id=a.agent_id
     LEFT JOIN agent_runtime_overrides ro ON ro.agent_id=a.agent_id
     LEFT JOIN agent_runtime_policy_epochs pe ON pe.agent_id=a.agent_id
 ),
