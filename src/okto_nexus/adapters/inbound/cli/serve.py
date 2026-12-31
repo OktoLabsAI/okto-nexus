@@ -580,6 +580,8 @@ def run_serve(args: list[str], env: Mapping[str, str] | None = None, *,
             service_log.write('STARTING', state='STARTING')
         except OSError:
             print('[okto-nexus] LOG_UNAVAILABLE: service diagnostics could not be opened.', file=sys.stderr)
+        from nexus_connector_core.open_files import allow_many_open_files
+        allow_many_open_files()  # Every session needs several of them, and a macOS terminal gives 256.
         try:
             deps = bootstrap(env, rest)
             deps.config._explicit_fields = config._explicit_fields

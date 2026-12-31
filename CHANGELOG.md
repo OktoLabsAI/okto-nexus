@@ -6,7 +6,7 @@ All notable changes to Okto Nexus are documented in this file.
 
 ### 0.6.1
 
-No database migration. Core stays at 0.0.19 and Connector at 0.0.18.
+No database migration. Core is 0.0.20 and Connector is 0.0.19. Update the Connector on your other computers too.
 
 - Simplify the queries of Home and of the waiting work. With the audience of the policies,
   0.6.0 came close to the limit of an older SQLite, such as 3.45 in Ubuntu 24.04.
@@ -16,6 +16,9 @@ No database migration. Core stays at 0.0.19 and Connector at 0.0.18.
   On a slow computer, the next message could continue the earlier conversation.
 - Show an answer as delivered when it had to wait for its recipient to recover. Its relay state stayed
   at `NO_ENDPOINT`, although the recipient got it.
+- Keep working with many sessions at once. A macOS terminal gives a program only 256 open files, and
+  Nexus stopped answering there. Nexus and the Connector now ask for up to 8192.
+- Start a session on macOS also when Nexus has more than 1024 open files. The new session ended at once.
 
 ### 0.6.0
 

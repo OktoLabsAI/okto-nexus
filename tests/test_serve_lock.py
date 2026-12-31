@@ -182,6 +182,19 @@ def test_failed_bootstrap_releases_both_locks(tmp_path, monkeypatch):
         pass
 
 
+def test_serve_asks_for_more_open_files_before_it_opens_any(tmp_path, monkeypatch):
+    from okto_nexus.adapters.inbound.cli.serve import run_serve
+    from okto_nexus.bootstrap import dependencies
+    seen = []
+    def stop(*_):
+        seen.append('bootstrap')
+        raise OktoNexusError(ErrorCode.CONFIG_ERROR, 'stop here', {})
+    monkeypatch.setattr('nexus_connector_core.open_files.allow_many_open_files', lambda: seen.append('limit'))
+    monkeypatch.setattr(dependencies, 'bootstrap', stop)
+    assert run_serve(['--home', str(tmp_path)]) == 1
+    assert seen == ['limit', 'bootstrap']
+
+
 def test_unavailable_lock_storage_reports_failure_without_bootstrap(tmp_path, monkeypatch, capsys):
     from okto_nexus.adapters.inbound.cli.serve import run_serve
     from okto_nexus.bootstrap import dependencies
