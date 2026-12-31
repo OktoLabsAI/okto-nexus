@@ -43,6 +43,17 @@ def is_loopback(name: str) -> bool:
     return (getattr(address, "ipv4_mapped", None) or address).is_loopback
 
 
+def own_address(connection: HTTPConnection) -> str:
+    """The address that the person at this computer opens. Nexus can listen on only one."""
+    host = getattr(connection.app.state, "bind_host", "127.0.0.1")
+    if host == "::":
+        host = "::1"
+    elif host in ("", "0.0.0.0", "localhost"):
+        host = "127.0.0.1"
+    port = (connection.scope.get("server") or (None, 8202))[1]
+    return f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
+
+
 def through_proxy(connection: HTTPConnection) -> bool:
     """A sign that another program passed this request on.
 

@@ -60,6 +60,15 @@ def test_another_computer_gets_no_page_and_no_sign_in(app, here):
     assert there.get("/api/v1/agents").status_code == 401
 
 
+@pytest.mark.parametrize("bind, address", [
+    ("0.0.0.0", "http://127.0.0.1:8202"), ("::", "http://[::1]:8202"), ("192.168.0.5", "http://192.168.0.5:8202"),
+])
+def test_the_page_shows_an_address_that_nexus_listens_on(app, here, bind, address):
+    app.state.bind_host = bind
+    page = other(app).get("/")
+    assert page.status_code == 403 and f"<code>{address}</code>" in page.text
+
+
 def test_a_proxy_here_does_not_open_it_for_its_visitors(app, here):
     for headers in ({"Host": "nexus.example.com"}, {"X-Forwarded-For": "192.0.2.9"}, {"CF-Ray": "1"}):
         visitor = other(app, HERE, "http://127.0.0.1:8202")

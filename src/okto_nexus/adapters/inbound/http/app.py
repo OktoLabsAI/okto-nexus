@@ -64,7 +64,7 @@ from ..mcp.registration import (
 )
 from . import routes, stream
 from .identity_ctx import console_credential, current_agent
-from .local_request import from_this_computer, host_name, is_loopback, through_proxy
+from .local_request import from_this_computer, host_name, is_loopback, own_address, through_proxy
 from .lock import HEARTBEAT_INTERVAL_SECONDS, ServeLock
 from .mcp_contacts import McpContacts, client_name, local_mcp_url
 
@@ -396,7 +396,7 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
                     403,
                     "CROSS_ORIGIN_BLOCKED",
                     "Refused a request from another page or for another host name. On this computer, use "
-                    f"http://127.0.0.1:{(request.scope.get('server') or (None, 8202))[1]}. A program can also "
+                    f"{own_address(request)}. A program can also "
                     "authenticate with an api_key.",
                 )
             from .identity_ctx import administrator_call, trusted_local_operator, current_operator
@@ -965,6 +965,7 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     from ...outbound.sqlite.console_machines import SqliteConsoleMachineRepository
     from ..machines.listener import MachineListener
     from ..machines.tool_calls import McpToolCalls
+    app.state.bind_host = bind_host
     app.state.console_keys = ConsoleKeys(local_mcp_url(bind_host, bind_port))
     app.state.console_machines = ConsoleMachineService(factory=deps.connection_factory,
         repository=SqliteConsoleMachineRepository(), workspaces=deps.repos.workspaces, local=LocalMachine(deps.config.home_dir, tools=app.state.console_keys),

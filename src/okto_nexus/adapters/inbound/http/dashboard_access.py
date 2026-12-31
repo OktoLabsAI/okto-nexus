@@ -8,7 +8,7 @@ from __future__ import annotations
 from starlette.requests import HTTPConnection
 from starlette.responses import HTMLResponse, JSONResponse
 
-from .local_request import at_this_computer
+from .local_request import at_this_computer, own_address
 from .operator_auth import COOKIE
 
 _PAGES = ("/assets/", "/logos/")
@@ -20,7 +20,7 @@ _PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;
 font:16px/1.5 system-ui,sans-serif}main{max-width:34rem;padding:1.5rem}h1{font-size:1.25rem}
 code{overflow-wrap:anywhere}</style></head><body><main><h1>This Nexus opens only on its own computer</h1>
-<p>Are you at that computer? Open <code>http://127.0.0.1:%s</code>. If Nexus runs in a container or a virtual
+<p>Are you at that computer? Open <code>%s</code>. If Nexus runs in a container or a virtual
 machine there, start it with <code>--dashboard-local-only false</code>.</p>
 <p>To open it from here, clear <strong>Open Nexus only on this computer</strong> there, in
 <strong>Advanced &rarr; System settings</strong>. You can also use an SSH tunnel.</p></main></body></html>"""
@@ -57,7 +57,7 @@ class DashboardAccessMiddleware:
                     await send({"type": "websocket.close", "code": 4403, "reason": LOCAL_ONLY_REASON})
                     return
                 if scope["path"] == "/":
-                    response = HTMLResponse(_PAGE % (scope.get("server") or (None, 8202))[1], status_code=403)
+                    response = HTMLResponse(_PAGE % own_address(connection), status_code=403)
                 else:
                     response = JSONResponse({"ok": False, "error": {"code": LOCAL_ONLY, "message": LOCAL_ONLY_REASON}},
                                             status_code=403)
