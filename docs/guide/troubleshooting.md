@@ -33,8 +33,9 @@ Change the port in the configuration of each MCP client too.
 
 ## Another server already owns the home
 
-One data folder serves one Nexus. Stop the other one with `okto-nexus service stop`, or choose another
-folder with `--home`.
+One data folder serves one Nexus. Stop the other one with `okto-nexus service stop`. If you started
+it with another port, give that port too: `okto-nexus service stop --port 8203`. You can also choose
+another folder with `--home`.
 
 ## A computer is offline
 

@@ -4,7 +4,10 @@ All notable changes to Okto Nexus are documented in this file.
 
 ## Unreleased
 
-### 0.6.1
+- Correct Help: a new agent receives messages at once, and a setting shows the option for each agent.
+- Complete the options in `docs/reference.md`, and correct names of pages that changed.
+
+## 0.6.1 - 2026-12-31
 
 No database migration. Core is 0.0.20 and Connector is 0.0.19. Update the Connector on your other computers too.
 
@@ -31,7 +34,7 @@ No database migration. Core is 0.0.20 and Connector is 0.0.19. Update the Connec
   find their packages on macOS and Linux.
 - Add a user guide in `docs/guide`, and move the technical part of the README to `docs/reference.md`.
 
-### 0.6.0
+## 0.6.0 - 2026-12-30
 
 Migration 199 adds the Administrator, migration 200 examines waiting work again after a policy
 changes, and migration 201 adds the places where an agent creates agents. Core is 0.0.19 and Connector is 0.0.18.
@@ -68,7 +71,7 @@ changes, and migration 201 adds the places where an agent creates agents. Core i
 - An audience never stands between you and an agent. You always reach every agent, and every
   agent can answer you.
 
-### 0.5.0
+## 0.5.0
 
 Migration 198 adds the computers that you connect. Core is 0.0.18 and Connector is 0.0.17.
 
@@ -93,7 +96,7 @@ Dashboard
 - Rename **Advanced → Remote machines and Codex** to **Managed connections**. The page
   stays for Windows computers and for work with time limits and approvals.
 
-### 0.4.0
+## 0.4.0
 
 Migrations 192 to 197 add persistent agents, their look, their calls and their copied sessions. Core stays at 0.0.17 and Connector
 at 0.0.16.
@@ -193,7 +196,7 @@ Sessions that Nexus manages
 - Show the terminal and the input of a reused session. The page waited for steps that
   belong only to a new one.
 
-### 0.3.10
+## 0.3.10
 
 No database migration. Core stays at 0.0.17 and Connector at 0.0.16.
 
@@ -253,7 +256,7 @@ Command line, documentation and tests
 - Add a pull request template and a fast lint workflow (#127, #128).
 - Add tests for the dashboard time and label helpers (#122, #123).
 
-### 0.3.7 development
+## 0.3.7 development
 
 - Evolve the opt-in operational Home with separate current connection,
   productive work and human-blocking evidence. Keep independent work in Active
@@ -269,7 +272,7 @@ Command line, documentation and tests
   pins, stop services or enable the presentation by default. Qualification and
   remaining gates are tracked in `NEXUS_HOME_ESTADOS_R1`.
 
-### 0.2.2
+## 0.2.2
 
 - Add global MCP inheritance defaults, nullable agent overrides and explicit
   harness overrides, with the effective choice bound to each opening operation.
@@ -280,7 +283,7 @@ Command line, documentation and tests
   global MCP entries. Global policy changes preserve already-running sessions.
 - Require Connector Core 0.0.3; remote hosts should use Connector 0.0.2.
 
-### 0.2.1
+## 0.2.1
 
 - Isolate local runtime recovery and event publication by agent, with durable
   admission fences, independent retries, scoped diagnostics and operator recovery.
@@ -301,7 +304,7 @@ Command line, documentation and tests
 - Drain retained local events for inactive and archived agents during recovery,
   without restoring access or creating actionable native approval requests.
 
-### 0.2.0 development
+## 0.2.0 development
 
 - Complete the PR #34 remediation implementation and approved local Codex/Claude
   qualification, with additive schema064 and verified local0.2.0 installation.

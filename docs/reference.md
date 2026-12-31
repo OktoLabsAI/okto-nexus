@@ -366,7 +366,7 @@ only the minimal searchable and authorization catalog. The default local
 `ArtifactStore` adapter writes each payload and its `manifest.json` below
 `~/.okto_nexus/artifacts/<workspace>/<agent>/<artifact-id>/`. Imported files
 are copied into that managed location, so the artifact survives later changes
-to the original workspace file. The dashboard's **Artifacts** screen pages
+to the original workspace file. The dashboard's **Files** page pages
 through the managed payload catalog, filters by one or more producing agents
 and a production date interval, and previews or downloads the selected payload.
 
@@ -443,7 +443,7 @@ roots only. A cap error returns `QUOTA_EXCEEDED` to the caller. Its details give
 When a chain reaches a limit, Nexus sends one inbox message to the operator and
 one to the agent that started the chain. The agent that hit the limit gets the
 error instead. The message names the limit, its value and the setting to change.
-Meta-harness shows it in the conversation with the agent that stopped. It starts
+**Conversations** shows it in the conversation with the agent that stopped. It starts
 no agent turn. To continue the work, send a new message: it starts a new chain.
 
 ## MCP surface
@@ -560,7 +560,7 @@ an explicit value such as `--feature-trace true`.
 | `OKTO_NEXUS_POLL_INTERVAL_MS` | `--poll-interval-ms` | 200 | Waiter interval; minimum 1 |
 | `OKTO_NEXUS_RUNTIME_IDLE_INTERVAL_MS` | `--runtime-idle-interval-ms` | 1000 | Longest sleep of the serve runtime loops when no work is pending; 100 to 60000 |
 | `OKTO_NEXUS_MAX_WAIT_TIMEOUT_SECONDS` | `--max-wait-timeout-seconds` | 30 | Server wait ceiling; minimum 0 |
-| `OKTO_NEXUS_HANDOFF_LEASE_TTL_SECONDS` | `--handoff-lease-ttl-seconds` | 300 | Minimum 1 |
+| `OKTO_NEXUS_HANDOFF_LEASE_TTL_SECONDS` | `--handoff-lease-ttl-seconds` | 3600 | Minimum 1 |
 | `OKTO_NEXUS_MAX_INLINE_BYTES` | `--max-inline-bytes` | 65536 | Inline artifact/content limit |
 | `OKTO_NEXUS_INBOX_LEASE_TTL_SECONDS` | `--inbox-lease-ttl-seconds` | 300 | Minimum 1 |
 | `OKTO_NEXUS_SESSION_STALE_TTL_SECONDS` | `--session-stale-ttl-seconds` | 60 | Derived stale threshold |
@@ -575,6 +575,22 @@ an explicit value such as `--feature-trace true`.
 | `OKTO_NEXUS_META_HARNESS_RECEIPT_DISPLAY` | `--meta-harness-receipt-display` | `inline` | `inline` flags or legacy `timeline` messages |
 | `OKTO_NEXUS_EXPOSE_WORKSPACE_PATH` | `--expose-workspace-path` | `false` | Operator REST/dashboard path disclosure |
 | `OKTO_NEXUS_AUTO_PRUNE_ON_START` | `--auto-prune-on-start` | `false` | One bounded best-effort startup pass |
+
+### Agents, handoffs and attention
+
+| Environment | CLI | Default | Notes |
+|---|---|---:|---|
+| `OKTO_NEXUS_HANDOFF_NOTIFY_EXPIRY` | `--handoff-notify-expiry` | `true` | Tell the creator and the previous claimant when a lease expires |
+| `OKTO_NEXUS_HANDOFF_SILENCE_WARN_FRACTION` | `--handoff-silence-warn-fraction` | 0.5 | Part of the lease without a message to the creator, before one warning; 0 to 1, 0 turns it off |
+| `OKTO_NEXUS_DELIVERY_COALESCE` | `--delivery-coalesce` | `off` | `same_sender` joins the unsent messages of one sender to a busy agent |
+| `OKTO_NEXUS_ATTENTION_UNCLAIMED_SECONDS` | `--attention-unclaimed-seconds` | 300 | Time before an open handoff without a claimant needs attention; 0 to 86400, 0 turns it off |
+| `OKTO_NEXUS_ATTENTION_DISCONNECTED_SECONDS` | `--attention-disconnected-seconds` | 300 | The same for a disconnected executor with pending work |
+| `OKTO_NEXUS_CONNECTION_KEY_TTL_SECONDS` | `--connection-key-ttl-seconds` | 86400 | Life of a new connection key; 0 to 315360000, 0 is unlimited |
+| `OKTO_NEXUS_REMOTE_MACHINE_POLICY` | `--remote-machine-policy` | `manual` | Another computer asks for the same agent: `manual`, `deny` or `auto_replace` |
+| `OKTO_NEXUS_RUNTIME_UPDATE_POLICY` | `--runtime-update-policy` | `review` | A runtime has a newer build: `review` holds it, `follow` adopts it |
+| `OKTO_NEXUS_CONSOLE_MESSAGE_CHOICE` | `--console-message-choice` | `false` | Show **Receive messages at once** in the form of an agent |
+
+The limits of one message chain are in [Chain limits](#chain-limits).
 
 ### Retention
 
@@ -598,7 +614,6 @@ embeddings. Handoffs and other non-message live rows are not age-pruned.
 | `OKTO_NEXUS_METRICS_DIR` | `--metrics-dir` | `{home}/metrics` | Local telemetry JSONL/state |
 | `OKTO_NEXUS_METRICS_BEACON_URL` | `--metrics-beacon-url` | `https://nexus-metrics.oktolabs.ai` | Used only in beacon mode |
 | `OKTO_NEXUS_TRANSPORT_SECURITY` | `--transport-security` | `http_https` | `http_https`: HTTP/HTTPS and WS/WSS; `https_only`: HTTPS/WSS only |
-
 | `OKTO_NEXUS_METRICS_RETENTION_DAYS` | `--metrics-retention-days` | 30 | Minimum 0 |
 | `OKTO_NEXUS_METRICS_PUBLISH_INTERVAL_SECONDS` | `--metrics-publish-interval-seconds` | 3600 | Minimum 60 |
 
@@ -629,11 +644,40 @@ exposed in configuration.
 | `OKTO_NEXUS_FEATURE_MEMORY` | `--feature-memory` | `false` |
 | `OKTO_NEXUS_FEATURE_HEALTH` | `--feature-health` | `false` |
 | `OKTO_NEXUS_FEATURE_REPLAY` | `--feature-replay` | `false` |
+| `OKTO_NEXUS_FEATURE_HARNESS_INTEGRATIONS` | `--feature-harness-integrations` | `true` |
+| `OKTO_NEXUS_FEATURE_ATTENTION` | `--feature-attention` | `true` |
+| `OKTO_NEXUS_FEATURE_OBSERVATIONS` | `--feature-observations` | `false` |
 
 `feature_memory` changes tool registration and requires restart/reconnect.
+`feature_harness_integrations` also needs a restart to publish its MCP tools.
 The other flags gate live behavior.
 
+### External observations
+
+These limits apply when `feature_observations` is on.
+
+| Environment | CLI | Default | Notes |
+|---|---|---:|---|
+| `OKTO_NEXUS_OBSERVATION_MAX_VALID_FOR_SECONDS` | `--observation-max-valid-for-seconds` | 3600 | Longest validity of a report; 1 to 3600 |
+| `OKTO_NEXUS_OBSERVATION_FUTURE_TOLERANCE_SECONDS` | `--observation-future-tolerance-seconds` | 30 | Allowed clock difference; 0 to 300 |
+| `OKTO_NEXUS_OBSERVATION_SOURCE_STALE_SECONDS` | `--observation-source-stale-seconds` | 30 | Time without a report before a source is stale; 1 to 3600 |
+| `OKTO_NEXUS_OBSERVATION_SOURCE_RATE_PER_MINUTE` | `--observation-source-rate-per-minute` | 60 | Reports of one source; 1 to 6000 |
+| `OKTO_NEXUS_OBSERVATION_SOURCE_BURST` | `--observation-source-burst` | 20 | Burst of one source; 1 to 1024 |
+| `OKTO_NEXUS_OBSERVATION_AGENT_RATE_PER_MINUTE` | `--observation-agent-rate-per-minute` | 1920 | Reports of all sources of one agent; 1 to 60000 |
+| `OKTO_NEXUS_OBSERVATION_AGENT_BURST` | `--observation-agent-burst` | 80 | Burst of all sources of one agent; 1 to 4096 |
+| `OKTO_NEXUS_OBSERVATION_INSTALLATION_RATE_PER_MINUTE` | `--observation-installation-rate-per-minute` | 8192 | Reports in this Nexus; 1 to 600000 |
+| `OKTO_NEXUS_OBSERVATION_INSTALLATION_BURST` | `--observation-installation-burst` | 512 | Burst in this Nexus; 1 to 16384 |
+| `OKTO_NEXUS_OBSERVATION_MAX_SOURCES_PER_AGENT` | `--observation-max-sources-per-agent` | 32 | Sources of one agent; 1 to 1024 |
+| `OKTO_NEXUS_OBSERVATION_MAX_SOURCES` | `--observation-max-sources` | 4096 | Sources in this Nexus; 1 to 65536 |
+| `OKTO_NEXUS_OBSERVATION_MAX_INSTANCES` | `--observation-max-instances` | 4096 | Observed instances in this Nexus; 1 to 65536 |
+| `OKTO_NEXUS_OBSERVATION_MAX_CORRELATION_RECORDS` | `--observation-max-correlation-records` | 4096 | Correlation records, with the cleared ones; 1 to 65536 |
+| `OKTO_NEXUS_OBSERVATION_MAX_TOKENS_PER_SOURCE` | `--observation-max-tokens-per-source` | 8 | Active publish credentials of one source; 1 to 64 |
+| `OKTO_NEXUS_OBSERVATION_EVENT_RETENTION_DAYS` | `--observation-event-retention-days` | 7 | Days to keep the reports; 1 to 90 |
+| `OKTO_NEXUS_OBSERVATION_MAX_EVENTS` | `--observation-max-events` | 20000 | Reports to keep; 1 to 1000000 |
+
 ### Serve-only and transport-specific settings
+
+The dashboard does not change these. Restart Nexus to apply them.
 
 | Environment | CLI | Default | Scope |
 |---|---|---:|---|
@@ -641,6 +685,12 @@ The other flags gate live behavior.
 | `OKTO_NEXUS_HOST` | `--host` | `0.0.0.0` | `serve` |
 | `OKTO_NEXUS_MACHINE_PORT` | `--machine-port` | 8210 | Port for [other computers](guide/computers.md) |
 | `OKTO_NEXUS_MACHINE_HOST` | `--machine-host` | `0.0.0.0` | Address of that port |
+| `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED` | `--console-remote-enabled` | `false` | Open terminals and the Administrator from another computer; needs HTTPS |
+| `OKTO_NEXUS_RUNTIME_RECOVERY_INTERVAL_SECONDS` | `--runtime-recovery-interval-seconds` | 30 | Time between attempts to recover runtimes; 1 to 86400 |
+| `OKTO_NEXUS_RUNTIME_HANDOFF_AUTO_CLAIM_ENABLED` | `--runtime-handoff-auto-claim-enabled` | `true` | Agents that allow it can claim handoffs by themselves |
+| `OKTO_NEXUS_RUNTIME_SESSION_INTERACTION_ENABLED` | `--runtime-session-interaction-enabled` | `false` | Send input to one exact session |
+| `OKTO_NEXUS_MAX_NEW_ROOTS_PER_AGENT_PER_MINUTE` | `--max-new-roots-per-agent-per-minute` | 32 | New message chains of one agent; 1 to 4096 |
+| `OKTO_NEXUS_MAX_NEW_ROOTS_PER_WORKSPACE_PER_MINUTE` | `--max-new-roots-per-workspace-per-minute` | 128 | New message chains in one workspace; 1 to 16384 |
 | `OKTO_NEXUS_LOG_LEVEL` | `--log-level` | `warning` | `critical` through `trace` |
 | — | `--project-root` | `.` | Initial dashboard workspace |
 | `OKTO_NEXUS_NO_BANNER` | — | unset | Suppress serve banner |
@@ -684,9 +734,8 @@ invalidation. Its dashboard page and badge are tracked separately in PR-07.
 Use `--help` on every command for the full argument grammar.
 
 The optional [Operational Home](operational-home.md) brings logical work,
-canonical decisions and results into one workspace-scoped view. During HOME-R1
-qualification, choose **Use operational Home** above the classic view. Its
-presentation switch preserves terminal/runtime operation and existing data.
+canonical decisions and results into one workspace-scoped view. Open it in
+**Advanced → Managed connections → Work**.
 
 ### Tail
 
@@ -813,12 +862,13 @@ resource-release and event-history proofs before admitting new work. A dispatch
 refusal that provably never called Core does not require a nonexistent session
 journal. Previously submitted messages are never automatically replayed.
 
-New messages arriving during recovery stay unclaimed in a durable queue. The
-Meta-harness shows **Waiting for runtime recovery**; MCP can still consume them.
+New messages arriving during recovery stay unclaimed in a durable queue.
+**Advanced → History → Execution records** shows them with
+`WAITING_FOR_RUNTIME_RECOVERY`; MCP can still consume them.
 Before admission, Nexus revalidates the original sender credentials and current
 execution authorization. Recovery uses five retries with bounded backoff. An
-unresolved message moves to **Runtime recovery needs attention** after bounded
-queue checks. Inspect **Execution log** for recovery diagnostics. Disabling the
+unresolved message changes to `RECOVERY_ATTENTION_REQUIRED` there after bounded
+queue checks. The same page has the recovery diagnostics. Disabling the
 global option stops automatic retries and deferred delivery; it does not grant
 permission to reuse uncertain sessions. Changes to the Core installation or its
 inventory may still require reviewing the connection configuration.
@@ -993,7 +1043,7 @@ dashboard.
 
 ### Capability or tag targeting fails
 
-Create the capability/tag value in **Registry** first. Catalog validation is
+Create the capability/tag value in **Advanced → Rules → Tags and capabilities** first. Catalog validation is
 fail-closed.
 
 ### Memory tools are absent

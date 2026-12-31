@@ -8,12 +8,6 @@ Operational Home brings work, decisions and results into the dashboard's first
 screen. The terminal remains a complete way to use Nexus; visiting Home is
 optional. This presentation does not start an agent or grant execution access.
 
-During qualification, select **Use operational Home** above the classic Home.
-Select **Use classic Home** to return. The preference belongs to this browser;
-switching presentation does not stop the daemon, change grants, acknowledge
-messages or alter Core/Connector execution. The default remains classic until
-the HOME-R1 and UI-R1 rollout gates are qualified.
-
 ## Find work in one place
 
 This page is **Advanced → Managed connections → Work**. It is about the
@@ -143,8 +137,7 @@ restart the page set so records from incompatible revisions are not combined.
   [external observations](external-observations.md). Native work is independent.
 - **Question or runtime operation needs recovery:** use the canonical
   [Attention](attention.md) or [runtime operator guide](harness-integrations/operator-guide.md).
-- **Presentation regression:** switch to classic Home. Runtime and terminal
-  controls remain available; reverting the presentation requires no data reset.
+- **The page does not work:** runtime and terminal controls remain available.
 
 The implementation contract, reproducible measurements and acceptance ledger
 are in [UI-R1](../NEXUS_UI_R1/NEXUS_UI_EXECUTION_LEDGER_R1.json), alongside

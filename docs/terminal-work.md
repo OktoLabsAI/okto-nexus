@@ -162,10 +162,8 @@ by session mode and executor. [Session capability matrix](../NEXUS_SESSOES_INTER
 
 ## Roll back the session interface
 
-Choose **Use classic Home** in **Settings** to switch the current browser
-back to its classic view. The Server continues to reconcile admitted work
-and process its queue. Return to operational Home or use the terminal to
-check the same session.
+Use the terminal to check the same session. The Server continues to reconcile
+admitted work and process its queue.
 
 For a Server rollback, turn on **Pause new session messages** under
 **Settings → Expert settings → Connections** and save. This pauses new
