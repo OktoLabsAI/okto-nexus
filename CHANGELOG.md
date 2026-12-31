@@ -2,6 +2,16 @@
 
 All notable changes to Okto Nexus are documented in this file.
 
+## Unreleased
+
+Database migration 202.
+
+- Use Nexus from your phone with the mobile app. It is off until you enable it in **Advanced → System settings**, and until then
+  Nexus opens no port and no connection for it. A phone connects with a QR code, and you allow it on the computer. Away
+  from home it uses a server whose address you enter. That server passes on encrypted bytes and cannot read them. See
+  [Phones](docs/guide/phones.md).
+- Show the exit code of a program that ended in a terminal, as the field `exit`.
+
 ## 0.6.2 - 2026-12-31
 
 No database migration. Core is 0.0.21 and Connector is 0.0.20. Update the Connector on your other computers too.

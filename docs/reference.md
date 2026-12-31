@@ -148,6 +148,7 @@ Important boundaries:
 | MCP `/mcp` | Active `nxs_` key required | Active `nxs_` key required |
 | MCP `/administration/mcp` | Key of the present request of the Administrator | Refused |
 | EPT monitor endpoints | Scoped `nxsept_` accepted | Scoped `nxsept_` accepted |
+| Port 8211, for [phones](guide/phones.md) | Phone that you allowed | Phone that you allowed |
 
 MCP-over-HTTP connections always represent an agent. The dashboard/REST loopback trust path represents
 the local operator. Browser-origin checks protect mutating operator routes, and
@@ -182,6 +183,26 @@ session hashes, and bounded human-action audit records, without agent keys.
 Startup no longer issues an agent key for dashboard login. `okto-nexus serve` has
 no HTTPS, so use an [SSH tunnel](guide/settings.md#use-everything-also-from-another-network)
 across a network that you do not trust.
+
+### Phones
+
+While `mobile_app_enabled` is off (default), Nexus does nothing for phones. While it is on, port 8211 is open as long as a
+phone is connected to this Nexus, or you connect one. It uses TLS 1.3 with the certificate of the port for computers.
+
+- A phone proves its own key and gets a session for at most 24 hours. Sessions end with Nexus.
+- The port answers `/phone/v1/*` and the fixed list of calls that the mobile app uses, and refuses everything else. With them the
+  phone is the person at this computer, also for terminals and the Administrator, and also while `dashboard_local_only` is on. No
+  header can make a request look like that. The audit shows `phone <id>`.
+- Each change has a number (`Okto-Command`) and a time (`Okto-Time`). Nexus keeps the number and its answer for 24 hours, so a
+  change that arrives twice runs once, and one that is older than 30 seconds does not run.
+- With `mobile_server_address`, Nexus opens an outgoing connection to this server, only while the port must be open. The server passes on
+  encrypted bytes. It sees the network addresses, the times and the amount of data. The number that the server knows belongs to the key
+  `phones/relay-key.pem` in the home of Nexus.
+- After you remove a phone, its access ends at once. The port and the connection to the server stay until the phone knows it, for at
+  most seven days, so that the phone can delete its data.
+- `mobile_app_enabled` and `mobile_server_address` change only where Nexus also opens terminals. A phone, the Administrator and
+  a key of `operator` from another computer cannot change them. Who resets all settings switches the app off,
+  also from there.
 
 Permanent agent keys can authenticate REST and MCP, but helper monitors should
 receive only a short-lived ephemeral poll token (`nxsept_...`). EPTs are bound
@@ -609,6 +630,8 @@ an explicit value such as `--feature-trace true`.
 | `OKTO_NEXUS_RUNTIME_UPDATE_POLICY` | `--runtime-update-policy` | `review` | A runtime has a newer build: `review` holds it, `follow` adopts it |
 | `OKTO_NEXUS_DASHBOARD_LOCAL_ONLY` | `--dashboard-local-only` | `true` | Open the dashboard only on the computer that runs Nexus |
 | `OKTO_NEXUS_CONSOLE_MESSAGE_CHOICE` | `--console-message-choice` | `false` | Show **Receive messages at once** in the form of an agent |
+| `OKTO_NEXUS_MOBILE_APP_ENABLED` | `--mobile-app-enabled` | `false` | Enable the [mobile app](guide/phones.md). Applies at once |
+| `OKTO_NEXUS_MOBILE_SERVER_ADDRESS` | `--mobile-server-address` | empty | Server for the mobile app away from home, for example `relay1.example.com`. Empty: only the local network. Applies at once |
 
 The limits of one message chain are in [Chain limits](#chain-limits).
 
@@ -705,6 +728,10 @@ The dashboard does not change these. Restart Nexus to apply them.
 | `OKTO_NEXUS_HOST` | `--host` | `0.0.0.0` | `serve` |
 | `OKTO_NEXUS_MACHINE_PORT` | `--machine-port` | 8210 | Port for [other computers](guide/computers.md) |
 | `OKTO_NEXUS_MACHINE_HOST` | `--machine-host` | `0.0.0.0` | Address of that port |
+| `OKTO_NEXUS_MOBILE_PORT` | `--mobile-port` | 8211 | Port for [phones](guide/phones.md) |
+| `OKTO_NEXUS_MOBILE_HOST` | `--mobile-host` | `0.0.0.0` | Address of that port. The QR code shows it, unless it is `0.0.0.0` |
+| `OKTO_NEXUS_MOBILE_SERVER_TICKET` | `--mobile-server-ticket` | empty | Ticket for the server of the mobile app, only if its operator gave you one. Use the variable: other users of this computer can see a flag |
+| `OKTO_NEXUS_MOBILE_SERVER_CA` | `--mobile-server-ca` | empty | File with the certificate authority of a test server |
 | `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED` | `--console-remote-enabled` | `false` | Open terminals and the Administrator from another computer over HTTPS. It also needs `OKTO_NEXUS_DASHBOARD_LOCAL_ONLY=false`. `okto-nexus serve` has no HTTPS, so use an SSH tunnel |
 | `OKTO_NEXUS_RUNTIME_RECOVERY_INTERVAL_SECONDS` | `--runtime-recovery-interval-seconds` | 30 | Time between attempts to recover runtimes; 1 to 86400 |
 | `OKTO_NEXUS_RUNTIME_HANDOFF_AUTO_CLAIM_ENABLED` | `--runtime-handoff-auto-claim-enabled` | `true` | Agents that allow it can claim handoffs by themselves |
@@ -916,7 +943,8 @@ The domain/MCP contract has a closed catalog of 29 canonical codes:
 
 REST adapters also use transport-specific codes such as `AUTH_FAILED`,
 `CROSS_ORIGIN_BLOCKED`, `DASHBOARD_LOCAL_ONLY`, `INVALID_PARAM`, `INVALID_WINDOW`,
-`INVALID_SETTING`, `EMBEDDINGS_UNAVAILABLE`, and `INTERNAL`.
+`INVALID_SETTING`, `EMBEDDINGS_UNAVAILABLE`, and `INTERNAL`. The port for phones also uses `COMMAND_INVALID`,
+`COMMAND_EXPIRED`, `COMMAND_REUSED`, `COMMAND_RUNNING`, `COMMAND_INTERRUPTED`, and `SHUTTING_DOWN`.
 
 ## Managed connections
 

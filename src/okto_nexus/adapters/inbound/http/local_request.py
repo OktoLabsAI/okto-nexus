@@ -10,7 +10,9 @@ reason the guide says never to point one at Nexus.
 from __future__ import annotations
 
 import socket
+from dataclasses import dataclass
 from ipaddress import ip_address
+from typing import Any
 from urllib.parse import urlsplit
 
 from starlette.requests import HTTPConnection
@@ -104,6 +106,26 @@ def from_this_computer(connection: HTTPConnection, *, by_name: bool = False) -> 
     """
     return bool(connection.client and is_loopback(connection.client.host)
                 and _names_this_computer(connection, by_name) and not through_proxy(connection))
+
+
+PHONE = "okto_nexus.phone"
+
+
+@dataclass(frozen=True, eq=False)
+class PhoneMark:
+    """The person of this computer, by a phone that proved itself. Only the gate of the phone port makes one.
+
+    A request is text and this is an object, so no header, address or body can become one.
+    """
+
+    #: Of ``application.phones``. Its end takes the right away, also from an open stream.
+    session: Any
+
+
+def by_phone(connection: HTTPConnection) -> str | None:
+    """The phone that the person uses for this call."""
+    mark = connection.scope.get(PHONE)
+    return mark.session.phone_id if type(mark) is PhoneMark and not mark.session.ended else None
 
 
 def at_this_computer(connection: HTTPConnection) -> bool:

@@ -38,7 +38,8 @@ test('actual sidebar renders only three everyday destinations plus the Administr
   assert.equal((markup.match(/<button/g)||[]).length,5);
   assert.deepEqual([...markup.matchAll(/data-view="([^"]+)"/g)].map(x=>x[1]),['Consoles','Chat','Artifacts','Administrator','Advanced']);
   assert.match(markup,/Conversations/);assert.match(markup,/unread-badge/);
-  assert.doesNotMatch(markup,/data-view="(?:History|Attention|Rules|Remote|Settings)"/);
+  assert.doesNotMatch(markup,/data-view="(?:History|Attention|Rules|Remote|Settings|Phones)"/);
+  assert.match(html(NavigationSidebar,{view:'Phones',unread:0,mobileApp:true,onNavigate(){}}),/data-view="Phones" aria-current="page"/);
 });
 
 test('nested advanced destination selects Advanced and navigation callbacks receive exact IDs',()=>{

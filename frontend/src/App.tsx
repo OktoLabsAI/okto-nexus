@@ -58,6 +58,7 @@ import { MessagesView } from "./views/MessagesView";
 import { HandoffsView } from "./views/HandoffsView";
 import { ChatView } from './views/ChatView';
 import {AdministratorView} from './views/AdministratorView';
+import {PhonesView} from './views/PhonesView';
 import { EventsView } from "./views/EventsView";
 import { MemoryView } from "./views/MemoryView";
 import { ArtifactsView } from "./views/ArtifactsView";
@@ -216,7 +217,7 @@ function Dashboard({
     }
   }, []);
   // The everyday pages show only what a person can act on. The rest is in Advanced.
-  const simple = view === 'Home' || view === 'Consoles' || view === 'Chat' || view === 'Artifacts' || view === 'Attention' || view === 'Administrator';
+  const simple = view === 'Home' || view === 'Consoles' || view === 'Chat' || view === 'Artifacts' || view === 'Attention' || view === 'Administrator' || view === 'Phones';
   const [chatAgent, setChatAgent] = useState<string | null>(null);
   const [openFile, setOpenFile] = useState<string | null>(null);
   const [terminalAgent, setTerminalAgent] = useState<string | null>(null);
@@ -359,6 +360,8 @@ function Dashboard({
     return next;
   }, []);
 
+  const reloadInfo = useCallback(() => {loadInfo().catch(() => undefined);}, [loadInfo]);
+
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
@@ -370,9 +373,7 @@ function Dashboard({
   }, []);
 
 
-  useEffect(() => {
-    loadInfo().catch(() => undefined);
-  }, [loadInfo, refreshTick]);
+  useEffect(reloadInfo, [reloadInfo, refreshTick]);
 
   useEffect(() => {
     if (!memoryEnabled && view === "Memory") setView("Advanced");
@@ -764,7 +765,7 @@ function Dashboard({
         data-testid="nav-sidebar"
       >
         <div className="w-56 flex flex-col h-full">
-          <NavigationSidebar view={view} onNavigate={setView} unread={operatorUnread} team={team}/>
+          <NavigationSidebar view={view} onNavigate={setView} unread={operatorUnread} team={team} mobileApp={!!info?.features?.mobile_app}/>
         </div>
       </aside>
 
@@ -776,6 +777,7 @@ function Dashboard({
           {view === 'Chat' && <ChatView selected={chatAgent} onSelect={setChatAgent} liveTick={liveTick} onAgents={() => setView('Consoles')} onFiles={artifactId => {setOpenFile(artifactId); setView('Artifacts');}}
             onOpenTerminal={agentId => {setTerminalAgent(agentId); setView('Consoles');}}/>}
           {view === 'Administrator' && <AdministratorView/>}
+          {view === 'Phones' && <PhonesView onSettings={() => setView('Settings')} onOff={reloadInfo}/>}
           {view === 'Advanced' && <AdvancedView memoryEnabled={memoryEnabled} onNavigate={setView}/>}
           {view === 'Attention' && <div className="h-full flex flex-col min-h-0">
             {attention.state.status === 'disabled' && <div className="px-4 pt-3 flex flex-wrap gap-2">
@@ -825,7 +827,7 @@ function Dashboard({
           {view === "Artifacts" && (
             <ArtifactsView workspace={workspace} liveTick={liveTick} open={openFile} onOpened={() => setOpenFile(null)} />
           )}
-          {view === "Settings" && <SettingsView onSettingsApplied={loadInfo} onPendingChange={onSettingsPending}/>}
+          {view === "Settings" && <SettingsView onSettingsApplied={loadInfo} onPendingChange={onSettingsPending} onPhones={() => setView('Phones')}/>}
       </main>
       </div>
       {attentionInspection && attention.state.status !== 'forbidden' && attention.state.status !== 'disabled' &&

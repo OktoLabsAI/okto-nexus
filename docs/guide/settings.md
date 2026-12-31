@@ -19,6 +19,7 @@ terminals, the Administrator and `okto-nexus service` need that address, so they
 
 While you [connect another computer](computers.md) or have one connected, Nexus also opens port 8210 on
 the network, even with `--host 127.0.0.1`. That port accepts only the computers that you allowed.
+[Phones](phones.md) have port 8211 in the same way, and only while you enable the mobile app.
 
 ## Run it in the background
 

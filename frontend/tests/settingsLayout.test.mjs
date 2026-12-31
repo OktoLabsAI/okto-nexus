@@ -26,7 +26,7 @@ test('the limits of external observations appear after somebody turns them on', 
 
 test('every essential setting exists on the Server', () => {
   const server = readFileSync(new URL('../../src/okto_nexus/config.py', import.meta.url), 'utf8');
-  for (const key of Object.keys({...layout.ESSENTIAL, ...layout.ACCESS})) assert.ok(server.includes(key), key);
+  for (const key of Object.keys(layout.NAMED)) assert.ok(server.includes(key), key);
 });
 
 test('a cleanup is a sentence', () => {

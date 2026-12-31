@@ -19,6 +19,7 @@ import {
   Settings,
   Shield,
   ShieldAlert,
+  Smartphone,
   Tags,
   TerminalSquare,
   X,
@@ -177,6 +178,25 @@ const SECTIONS: Section[] = [
         <H>Access</H>
         <P>The connection is encrypted and each computer has its own credential. This Nexus can run programs there with your
           account, so connect only computers that you trust to it. <b>Remove</b> ends the access at once.</P>
+      </>
+    ),
+  },
+  {
+    id: 'phones',
+    title: 'Phones',
+    icon: <Smartphone size={14}/>,
+    content: (
+      <>
+        <H>Use Nexus from your phone</H>
+        <P>Select <b>Enable the mobile app</b> in <b>Advanced → System settings</b> and save. The page <b>Phones</b> then appears in the
+          menu. <b>Connect a phone</b> shows a QR code for the Okto Nexus app. Both screens then show the same six characters.
+          Compare them and select <b>Allow</b>.</P>
+        <H>Away from home</H>
+        <P>Without a server address, the app works only in your local network. With one, it also works away from home, through that
+          server. It passes on encrypted data and cannot read it.</P>
+        <H>Access</H>
+        <P>A phone that you allowed can do what you can do at this computer, also use terminals. <b>Phones → Remove</b> ends its access
+          at once.</P>
       </>
     ),
   },

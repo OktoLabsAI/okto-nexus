@@ -24,6 +24,7 @@ from ..config import (
     NexusConfig,
     OBSERVATION_INTEGER_LIMITS,
     TRUST_MODES,
+    server_address,
 )
 from ..errors import ErrorCode, OktoNexusError
 from .ports import Clock, UnitOfWork
@@ -34,7 +35,7 @@ class SettingSpec:
     """One editable knob: type, bounds and the operator-facing description."""
 
     key: str
-    type: str  # "int" | "float" | "bool" | "enum"
+    type: str  # "int" | "float" | "bool" | "enum" | "text"
     description: str
     minimum: float | None = None
     maximum: float | None = None
@@ -108,6 +109,18 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         "dashboard_local_only", "bool",
         "Open the dashboard only on the computer that runs Nexus. On (default) refuses other computers, "
         "also with the operator account. Agents with a key and connected computers keep working.",
+    ),
+    SettingSpec(
+        "mobile_app_enabled", "bool",
+        "Enable the mobile app. Off (default) does nothing for phones: no open port and no connection. On opens the port "
+        "for phones while one is connected or you connect one. Changing it needs the computer that runs Nexus.",
+        group="mobile",
+    ),
+    SettingSpec(
+        "mobile_server_address", "text",
+        "Server address. Empty (default): the app works only in your local network, and Nexus connects to no server. "
+        "With the name of a server, the app also works away from home. Changing it needs the computer that runs Nexus.",
+        group="mobile",
     ),
     SettingSpec(
         "transport_security", "enum",
@@ -516,6 +529,8 @@ def _coerce(spec: SettingSpec, raw: Any) -> Any:
                 {"key": spec.key, "value": raw},
             )
         return fvalue
+    if spec.type == "text":
+        return server_address(raw)
     # int
     try:
         value = int(raw)

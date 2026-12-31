@@ -714,15 +714,23 @@ async def agent_style_set(nexus, given):
 
 # -- the platform ------------------------------------------------------------------
 
+#: Only the person changes them, at the computer of Nexus. ``PATCH /settings`` refuses the Administrator too.
+_MOBILE = ("mobile_app_enabled", "mobile_server_address")
+
+
+async def _settings(nexus) -> list[dict]:
+    return [item for item in (await nexus("GET", "/settings"))["items"] if item["editable"] and item["key"] not in _MOBILE]
+
+
 @_operation("List the settings of Nexus with their meaning and values.", reads=True)
 async def settings_list(nexus, given):
     return {"settings": [{name: item[name] for name in ("key", "description", "value", "default", "choices", "min", "max", "requires_restart")}
-                         for item in (await nexus("GET", "/settings"))["items"] if item["editable"]]}
+                         for item in await _settings(nexus)]}
 
 
 @_operation("Change settings of Nexus.", required=("values",), values={"type": "object", "minProperties": 1, "description": "{key: value} from settings_list."})
 async def settings_set(nexus, given):
-    before = {item["key"]: item["value"] for item in (await nexus("GET", "/settings"))["items"] if item["editable"]}
+    before = {item["key"]: item["value"] for item in await _settings(nexus)}
     if unknown := sorted(set(given["values"]) - set(before)):
         raise _wrong(f"These settings do not exist: {', '.join(unknown)}.")
     changed = {key: value for key, value in given["values"].items() if value != before[key]}

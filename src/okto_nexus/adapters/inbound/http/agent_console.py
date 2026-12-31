@@ -1,8 +1,7 @@
 """Persistent agents and their terminal in the dashboard.
 
 A console has the power of a shell, so its access rule is narrower than the
-rest of the dashboard: a direct request from this machine that uses a loopback
-name, or a signed-in operator over HTTPS when remote consoles are enabled.
+rest of the dashboard: ``terminal_allowed``, or a connected phone of the person.
 """
 
 from __future__ import annotations
@@ -20,9 +19,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import HTTPConnection
 
 from ....domain.agent_console import MAX_INSTRUCTIONS
+from ....domain.phones import is_fresh
 from ....errors import ErrorCode, OktoNexusError
-from .dashboard_access import signed_in_operator
-from .local_request import from_this_computer
+from .dashboard_access import terminal_allowed
+from .local_request import by_phone
 from .routes import (
     _AVATAR_PATTERN,
     _COLOR_PATTERN,
@@ -35,6 +35,7 @@ from .routes import (
 
 _MAX_FRAME = 1024 * 1024
 _IDENTITY = {"name", "color", "avatar"}
+_INPUT_TOO_OLD = 4408
 
 
 class ProfileBody(BaseModel):
@@ -94,11 +95,7 @@ class MachineBody(BaseModel):
 
 
 async def _allowed(connection: HTTPConnection) -> bool:
-    if getattr(connection.app.state, "local_open", False) and from_this_computer(connection):
-        return True
-    return (connection.app.state.deps.config.console_remote_enabled
-            and connection.url.scheme in ("https", "wss")
-            and bool(await anyio.to_thread.run_sync(signed_in_operator, connection)))
+    return by_phone(connection) is not None or await terminal_allowed(connection)
 
 
 async def _authorize(request: Request) -> None:
@@ -123,18 +120,28 @@ async def _send_output(ws: WebSocket, viewer) -> None:
         if isinstance(item, bytes):
             await ws.send_bytes(item)
             continue
-        await ws.send_text(json.dumps({name: item[name] for name in ("type", "replay", "code") if name in item}))
+        message = {name: item[name] for name in ("type", "replay", "code") if name in item}
+        if message.get("code") is not None:
+            message["exit"] = message["code"]  # The name that the app of the phone uses.
+        await ws.send_text(json.dumps(message))
         if item["type"] in ("ended", "lagged", "gone"):
             return
 
 
+class _TooOld(Exception):
+    """Somebody on the way held an input back. Without this check, a "yes" could arrive for another question."""
+
+
 async def _receive_input(ws: WebSocket, viewer) -> None:
+    phone = by_phone(ws) is not None
     while True:
         text = await ws.receive_text()
         if len(text) > _MAX_FRAME:
             raise ValueError("The terminal input frame is too large.")
         message = json.loads(text)
         if message["type"] == "input":
+            if phone and not is_fresh(message.get("time"), now=ws.app.state.deps.clock.now_epoch()):
+                raise _TooOld
             viewer.write(message["data"].encode("utf-8", "surrogatepass"))
         elif message["type"] == "resize":
             viewer.resize(*validate_size(message["columns"], message["rows"]))
@@ -378,7 +385,8 @@ def build_router() -> APIRouter:
     @router.websocket("/consoles/{agent_id}/stream")
     async def console_stream(ws: WebSocket, agent_id: str):
         # The HTTP authentication middleware does not see WebSockets.
-        if not _same_origin(ws) or not await _allowed(ws):
+        # A phone is no browser, so it has no page that could be the wrong one.
+        if not (by_phone(ws) or _same_origin(ws)) or not await _allowed(ws):
             await ws.close(code=4403)
             return
         try:
@@ -398,6 +406,8 @@ def build_router() -> APIRouter:
                 close_code = code
             except (WebSocketDisconnect, RuntimeError):
                 close_code = None  # The window is gone. The harness keeps running.
+            except _TooOld:
+                close_code = _INPUT_TOO_OLD
             except (ValueError, KeyError, TypeError, AttributeError, ConsoleError):
                 close_code = 1008
             group.cancel_scope.cancel()

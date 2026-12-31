@@ -26,12 +26,14 @@ test('a page name that moved always leads to a tab that exists', () => {
   }
 });
 
-test('sidebar has three everyday destinations, the Administrator and Advanced, and Home only for a team; Attention is utility', () => {
+test('sidebar has three everyday destinations, the Administrator and Advanced, Home only for a team, and Phones only with the mobile app; Attention is utility', () => {
   const shown = team => nav.PRIMARY_NAVIGATION.filter(x => nav.isNavigationVisible(x, {memoryEnabled: false, team})).map(x => [x.id,x.label]);
   assert.deepEqual(shown(true)[0], ['Home','Home']);
   assert.deepEqual(shown(true).slice(1), shown(false));
   assert.deepEqual(shown(false), [['Consoles','Agents'],['Chat','Conversations'],['Artifacts','Files']]);
-  assert.deepEqual(nav.SECONDARY_NAVIGATION.map(x => [x.id,x.label]), [['Administrator','Administrator'],['Advanced','Advanced']]);
+  const second = mobileApp => nav.SECONDARY_NAVIGATION.filter(x => nav.isNavigationVisible(x, {memoryEnabled: false, mobileApp})).map(x => x.label);
+  assert.deepEqual(second(undefined), ['Administrator','Advanced']);
+  assert.deepEqual(second(true), ['Administrator','Phones','Advanced']);
   assert.equal(nav.getNavigationEntry('Attention').section, 'utility');
 });
 

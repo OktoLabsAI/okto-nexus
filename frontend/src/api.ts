@@ -740,7 +740,7 @@ export interface SessionRow {
 
 export interface SettingItem {
   key: string;
-  type: "int" | "bool" | "enum";
+  type: "int" | "bool" | "enum" | "text";
   group: string;
   description: string;
   value: number | boolean | string;

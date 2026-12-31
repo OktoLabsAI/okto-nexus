@@ -7,9 +7,10 @@
 5. [Administrator](administrator.md)
 6. [Rules](rules.md)
 7. [Other computers](computers.md)
-8. [Connect an MCP client](mcp.md)
-9. [Run and update](settings.md)
-10. [Troubleshooting](troubleshooting.md)
+8. [Phones](phones.md)
+9. [Connect an MCP client](mcp.md)
+10. [Run and update](settings.md)
+11. [Troubleshooting](troubleshooting.md)
 
 For the protocol, the settings and the error codes, see the [technical reference](../reference.md).
 

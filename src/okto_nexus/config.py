@@ -11,6 +11,7 @@ NOT import the MCP SDK or ``sqlite3``.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
@@ -270,6 +271,16 @@ class NexusConfig:
     # after the person connects one, and it serves nothing else.
     machine_host: str = "0.0.0.0"
     machine_port: int = 8210
+    # The phones of the person. While this is off, Nexus does nothing for them.
+    mobile_app_enabled: bool = False
+    # A server for the way from outside. Empty: only the local network, and no connection to any server.
+    mobile_server_address: str = ""
+    mobile_host: str = "0.0.0.0"
+    mobile_port: int = 8211
+    # Empty: the list of the server decides.
+    mobile_server_ticket: str = ""
+    # Certificate authority of a test server.
+    mobile_server_ca: str = ""
     # Startup-only indexed recovery of lost runtime commit notifications.
     # This is internal store polling, never native peer status polling.
     runtime_recovery_interval_seconds: int = 30
@@ -295,7 +306,7 @@ class NexusConfig:
         for name, low, high in (("runtime_recovery_interval_seconds", 1, 86400),
                 ("attention_unclaimed_seconds", 0, 86400),
                 ("attention_disconnected_seconds", 0, 86400),
-                ("runtime_idle_interval_ms", 100, 60000), ("machine_port", 1, 65535),
+                ("runtime_idle_interval_ms", 100, 60000), ("machine_port", 1, 65535), ("mobile_port", 1, 65535),
                 ("max_relay_depth", 0, 64), ("max_generated_messages_per_root", 1, 4096),
                 ("max_executions_per_root", 1, 1024), ("root_deadline_seconds", 1, 86400),
                 ("max_new_roots_per_agent_per_minute", 1, 4096), ("max_new_roots_per_workspace_per_minute", 1, 16384)):
@@ -334,6 +345,7 @@ _INT_FIELDS: dict[str, tuple[str, str, int, int]] = {
         "--runtime-recovery-interval-seconds", 30, 1,
     ),
     "machine_port": ("OKTO_NEXUS_MACHINE_PORT", "--machine-port", 8210, 1),
+    "mobile_port": ("OKTO_NEXUS_MOBILE_PORT", "--mobile-port", 8211, 1),
     "runtime_idle_interval_ms": ("OKTO_NEXUS_RUNTIME_IDLE_INTERVAL_MS", "--runtime-idle-interval-ms", 1000, 100),
     "max_relay_depth": ("OKTO_NEXUS_MAX_RELAY_DEPTH", "--max-relay-depth", 4, 0),
     "max_generated_messages_per_root": ("OKTO_NEXUS_MAX_GENERATED_MESSAGES_PER_ROOT", "--max-generated-messages-per-root", 32, 1),
@@ -503,6 +515,10 @@ _ENUM_FIELDS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
 # belong here.
 _STRING_FIELDS: dict[str, tuple[str, str, str]] = {
     "machine_host": ("OKTO_NEXUS_MACHINE_HOST", "--machine-host", "0.0.0.0"),
+    "mobile_host": ("OKTO_NEXUS_MOBILE_HOST", "--mobile-host", "0.0.0.0"),
+    "mobile_server_address": ("OKTO_NEXUS_MOBILE_SERVER_ADDRESS", "--mobile-server-address", ""),
+    "mobile_server_ticket": ("OKTO_NEXUS_MOBILE_SERVER_TICKET", "--mobile-server-ticket", ""),
+    "mobile_server_ca": ("OKTO_NEXUS_MOBILE_SERVER_CA", "--mobile-server-ca", ""),
     "metrics_beacon_url": (
         "OKTO_NEXUS_METRICS_BEACON_URL",
         "--metrics-beacon-url",
@@ -533,6 +549,7 @@ _BOOL_FIELDS: dict[str, tuple[str, str, bool]] = {
     "console_message_choice": (
         "OKTO_NEXUS_CONSOLE_MESSAGE_CHOICE", "--console-message-choice", False,
     ),
+    "mobile_app_enabled": ("OKTO_NEXUS_MOBILE_APP_ENABLED", "--mobile-app-enabled", False),
     "dashboard_local_only": (
         "OKTO_NEXUS_DASHBOARD_LOCAL_ONLY", "--dashboard-local-only", True,
     ),
@@ -723,6 +740,22 @@ def _resolve_float(field_name, flag, env_var, default, minimum, maximum, env, cl
     return value
 
 
+_SERVER_NAME = re.compile(
+    r"(?=.{1,253}\Z)(localhost|([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(?=[a-z0-9-]*[a-z])[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)")
+
+
+def server_address(text: object) -> str:
+    """The clean name of a server, with its port when that is not 443. Empty means none."""
+    if isinstance(text, str) and not text.strip():
+        return ""
+    clean = text.strip().lower().removeprefix("https://").removesuffix("/") if isinstance(text, str) else ""
+    name, colon, port = clean.partition(":")
+    if not _SERVER_NAME.fullmatch(name) or colon and not (re.fullmatch("[0-9]{1,5}", port) and 0 < int(port) < 65536):
+        raise OktoNexusError(ErrorCode.CONFIG_ERROR, "Enter only the name of the server, for example relay1.example.com.",
+                             {"key": "mobile_server_address"})
+    return name if not colon or int(port) == 443 else f"{name}:{int(port)}"
+
+
 def _resolve_str(
     flag: str,
     env_var: str,
@@ -848,6 +881,7 @@ def load_config(env: Mapping[str, str], argv: list[str] | None = None) -> NexusC
 
     for field_name, (env_var, flag, default) in _STRING_FIELDS.items():
         kwargs[field_name] = _resolve_str(flag, env_var, env=env, cli=cli) or default
+    kwargs["mobile_server_address"] = server_address(kwargs["mobile_server_address"])
 
     for field_name, (env_var, flag, default) in _BOOL_FIELDS.items():
         kwargs[field_name] = _resolve_bool(field_name, flag, env_var, default, env, cli)

@@ -4,7 +4,7 @@ import {agentConsoleApi, type ConsoleMachine} from '../agentConsoleApi';
 import {agentCount, machineDetails, machineName, machineState} from '../machines';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from './AgentActionModal';
 
-const ICON = 'rounded-lg p-2 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-700';
+export const ICON = 'rounded-lg p-2 text-surface-500 hover:bg-surface-100 dark:hover:bg-surface-700';
 
 /** The computers that the person connected, with what they can do about each one. */
 export function OtherComputers({machines, onConnect, onChanged}: {machines: ConsoleMachine[]; onConnect: () => void; onChanged: () => void}) {
@@ -26,7 +26,8 @@ export function OtherComputers({machines, onConnect, onChanged}: {machines: Cons
 }
 
 interface PanelProps {machine: ConsoleMachine; onClose: () => void; onDone: () => void}
-function useChange(onDone: () => void) {
+/** One change of a panel: it closes after success and shows why it failed. */
+export function useChange(onDone: () => void) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const run = (work: Promise<unknown>) => {setBusy(true); setError(null); work.then(onDone).catch(reason => {setError((reason as Error).message); setBusy(false);});};
   return {busy, run, problem: error && <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">{error}</p>};

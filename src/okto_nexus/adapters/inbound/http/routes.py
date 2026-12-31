@@ -73,8 +73,8 @@ from ..mcp.tools.messages import build_service as _build_message_service
 from ..mcp.tools.poll_tokens import build_service as _build_poll_token_service
 from ..runtime_admin import (RuntimeProfileBody, RuntimeEndpointBody, RuntimeBootBody,
     RuntimeEndpointUpdateBody, RuntimeReconcileBody, RuntimeProfileUpdateBody)
-from .dashboard_access import LOCAL_ONLY, LOCAL_ONLY_REASON, dashboard_allowed
-from .identity_ctx import get_authenticated_agent
+from .dashboard_access import LOCAL_ONLY, LOCAL_ONLY_REASON, dashboard_allowed, terminal_allowed
+from .identity_ctx import administrator_call, get_authenticated_agent
 
 
 META_HARNESS_MAX_UPLOAD_BYTES = 25 * 1024 * 1024
@@ -724,7 +724,7 @@ def build_router() -> APIRouter:
                 "features": {
                     name: bool(getattr(deps.config, name))
                     for name in FEATURE_FLAG_FIELDS
-                },
+                } | {"mobile_app": deps.config.mobile_app_enabled},
             }
         )
 
@@ -3742,11 +3742,16 @@ def build_router() -> APIRouter:
             if "dashboard_local_only" in body and not dashboard_allowed(request):
                 # Without this, a key of the operator opens the dashboard from another computer.
                 return _err(403, LOCAL_ONLY, f"{LOCAL_ONLY_REASON} Change this option there.")
+            mobile = {"mobile_app_enabled", "mobile_server_address"} & set(body)
+            if mobile and (administrator_call.get() or not await terminal_allowed(request)):
+                # A phone could allow a call of the Administrator, and so change what a phone must not change.
+                return _err(403, ErrorCode.PERMISSION_DENIED, "Change the mobile app on the computer that runs Nexus.")
             applied = await _run(request, lambda uow: service.update(uow, body))
         except OktoNexusError as exc:
             if exc.code == ErrorCode.CONFIG_ERROR:
-                return _err(422, "INVALID_SETTING", exc.message)
+                return _err(422, "INVALID_SETTING", exc.message, {"key": exc.details["key"]} if "key" in (exc.details or {}) else None)
             return _map_error(exc)
+        await request.app.state.phones.apply()
         return _ok({"applied": applied})
 
     @router.post("/settings/reset")
@@ -3757,6 +3762,7 @@ def build_router() -> APIRouter:
             cleared = await _run(request, lambda uow: service.reset(uow))
         except OktoNexusError as exc:
             return _map_error(exc)
+        await request.app.state.phones.apply()
         return _ok({"cleared": cleared})
 
     @router.post("/admin/reset")
