@@ -2,7 +2,7 @@ import { useSettingsDraft } from './SettingsDrafts';
 import { useEffect, useState } from "react";
 import { api, type OperatorStatus } from "../api";
 
-export function OperatorAccess() {
+export function OperatorAccess({localOnly}: {localOnly: boolean}) {
   const [status, setStatus] = useState<OperatorStatus | null>(null);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -34,7 +34,7 @@ export function OperatorAccess() {
   const mismatch = !!confirm && password !== confirm;
   return <section className="panel p-5 space-y-3">
     <h2 className="font-display font-semibold text-sm">Operator access</h2>
-    <p className="text-xs text-surface-500">Local access needs no login. Configure a separate account for the remote dashboard.</p>
+    <p className="text-xs text-surface-500">Local access needs no login. Configure a separate account for the remote dashboard.{localOnly && ' Other computers can use it after you clear “Open Nexus only on this computer”.'}</p>
     <div><span className="inline-flex rounded-full bg-surface-100 dark:bg-surface-800 px-2.5 py-1 text-xs text-surface-600 dark:text-surface-300">{!status ? 'Loading account…' : status.configured ? "Remote sign-in configured" : "Remote sign-in not configured"}</span></div>
     <form className="space-y-4 pt-2" onSubmit={event => {event.preventDefault(); if (!managed) void save();}}>
       <fieldset disabled={busy || !status} className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">

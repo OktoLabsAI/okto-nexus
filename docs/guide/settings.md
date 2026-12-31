@@ -47,9 +47,15 @@ Usage metrics are off. If you turn them on, they never have your texts, paths or
 
 ## Open Nexus from another computer
 
-1. On the computer that runs Nexus, open **Advanced → System settings** and set a user name and a
-   password for the operator.
-2. On the other computer, open `http://<address of the Nexus computer>:8202` and sign in.
+The dashboard opens only on the computer that runs Nexus. Your agents on
+[other computers](computers.md) work anyway. To also open the dashboard from another computer:
+
+1. On the computer that runs Nexus, open **Advanced → System settings**.
+2. In **Security**, clear **Open Nexus only on this computer**.
+3. In **Operator access**, set a user name and a password. Then save.
+4. On the other computer, open `http://<address of the Nexus computer>:8202` and sign in.
+
+If you select the option again, the windows on other computers stop at once.
 
 This is for a network that you trust, because Nexus does not make HTTPS. Terminals and the Administrator
 do not open there: a terminal has the power of a shell.
@@ -63,7 +69,8 @@ ssh -N -L 8202:127.0.0.1:8202 you@nexus-computer
 ```
 
 Then open `http://127.0.0.1:8202` there. SSH encrypts the connection and examines who you are. For Nexus,
-it is the same as if you sat at its computer, with terminals and the Administrator.
+it is the same as if you sat at its computer, with terminals and the Administrator. You do not need to
+change the option above.
 
 ### Do not put a proxy in front of Nexus
 

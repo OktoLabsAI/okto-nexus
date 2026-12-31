@@ -105,6 +105,11 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         choices=("off", "same_sender"),
     ),
     SettingSpec(
+        "dashboard_local_only", "bool",
+        "Open the dashboard only on the computer that runs Nexus. On (default) refuses other computers, "
+        "also with the operator account. Agents with a key and connected computers keep working.",
+    ),
+    SettingSpec(
         "transport_security", "enum",
         "Allow HTTP/HTTPS and WS/WSS (default), or require HTTPS/WSS. "
         "Configure TLS before selecting HTTPS only. Applies to new requests and connections; "

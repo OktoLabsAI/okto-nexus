@@ -13,9 +13,13 @@ No database migration. Core is 0.0.20 and Connector is 0.0.19.
   others, a visitor could use the dashboard without a sign-in and, with some of them, the terminals and the
   Administrator. One rule now decides this in every place, and it refuses each sign of a proxy that
   [the reference](docs/reference.md#http-surfaces-and-authentication) lists. Some proxies show no sign.
+- Open the dashboard only on the computer of Nexus. **Open Nexus only on this computer** in **Advanced →
+  System settings** is on, also after an update. If you open the dashboard from another computer, clear it
+  first, or start Nexus with `--dashboard-local-only false`. Agents, connected computers and SSH tunnels
+  keep working.
 - Correct the guide. It recommended a proxy with HTTPS for access from another network. It now shows an SSH
   tunnel, which also opens the terminals and the Administrator.
-- Nothing changes on the computer of Nexus: browsers, the command line, scripts and harnesses work as before.
+- Nothing else changes on the computer of Nexus: browsers, the command line, scripts and harnesses work as before.
   A script that calls Nexus with a name from the `hosts` file must now use `127.0.0.1`, `localhost` or the
   name of the computer.
 - Correct Help: a new agent receives messages at once, and a setting shows the option for each agent.

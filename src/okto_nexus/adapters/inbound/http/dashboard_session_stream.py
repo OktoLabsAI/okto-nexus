@@ -18,7 +18,7 @@ from .dashboard_session_input import (
     _runtime_error,
 )
 from .identity_ctx import get_authenticated_agent, runtime_request_context
-from .operator_auth import COOKIE
+from .dashboard_access import signed_in_operator
 
 
 def _encode(event, document):
@@ -45,12 +45,11 @@ async def _follow(request, read, initial):
     interval = state.sse_poll_seconds
     ping = state.sse_ping_seconds
     signed_in = getattr(request.state, 'operator_session', False)
-    token = request.cookies.get(COOKIE)
     previous = None
     waiting = 0.0
 
     while server is None or not server.should_exit:
-        if signed_in and not await anyio.to_thread.run_sync(state.operator_auth.resolve, token):
+        if signed_in and not await anyio.to_thread.run_sync(signed_in_operator, request):
             yield _encode('conversation-unavailable', {'version': 1, 'reason': 'authorization_lost'})
             return
         try:

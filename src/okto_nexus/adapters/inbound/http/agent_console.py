@@ -21,8 +21,8 @@ from starlette.requests import HTTPConnection
 
 from ....domain.agent_console import MAX_INSTRUCTIONS
 from ....errors import ErrorCode, OktoNexusError
+from .dashboard_access import signed_in_operator
 from .local_request import from_this_computer
-from .operator_auth import COOKIE
 from .routes import (
     _AVATAR_PATTERN,
     _COLOR_PATTERN,
@@ -94,16 +94,12 @@ class MachineBody(BaseModel):
     name: str = Field(min_length=1, max_length=40)
 
 
-def _signed_in(connection: HTTPConnection) -> bool:
-    return bool(connection.app.state.operator_auth.resolve(connection.cookies.get(COOKIE)))
-
-
 async def _allowed(connection: HTTPConnection) -> bool:
     if getattr(connection.app.state, "local_open", False) and from_this_computer(connection):
         return True
     return (connection.app.state.deps.config.console_remote_enabled
             and connection.url.scheme in ("https", "wss")
-            and await anyio.to_thread.run_sync(_signed_in, connection))
+            and bool(await anyio.to_thread.run_sync(signed_in_operator, connection)))
 
 
 async def _authorize(request: Request) -> None:

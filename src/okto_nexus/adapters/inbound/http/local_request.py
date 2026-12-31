@@ -52,12 +52,12 @@ def through_proxy(connection: HTTPConnection) -> bool:
                    for name in connection.headers.keys()))
 
 
-def _names_this_computer(connection: HTTPConnection) -> bool:
+def _names_this_computer(connection: HTTPConnection, address: str | None = None) -> bool:
     hosts = connection.headers.getlist("host")
     if len(hosts) != 1:
         return False
     name = host_name(hosts[0])
-    if is_loopback(name):
+    if is_loopback(name) or address is not None and name == address:
         return True
     # A program here can also use the name of the computer. It then names the port of
     # Nexus too, and the address of a proxy has another one.
@@ -73,3 +73,15 @@ def from_this_computer(connection: HTTPConnection) -> bool:
     """
     return bool(connection.client and is_loopback(connection.client.host)
                 and _names_this_computer(connection) and not through_proxy(connection))
+
+
+def at_this_computer(connection: HTTPConnection) -> bool:
+    """Also a call to the network address of this computer that starts on it.
+
+    Both ends then have the same address. This is not enough to skip the sign-in.
+    """
+    if from_this_computer(connection):
+        return True
+    address = (connection.scope.get("server") or (None,))[0]
+    return bool(address and connection.client and connection.client.host == address
+                and _names_this_computer(connection, address.lower()) and not through_proxy(connection))

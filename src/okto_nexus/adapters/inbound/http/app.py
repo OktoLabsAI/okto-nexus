@@ -1018,6 +1018,8 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     app.add_middleware(TelemetryMiddleware)
     app.add_middleware(ApiKeyAuthMiddleware)
     app.add_middleware(V1RevisionMiddleware)
+    from .dashboard_access import DashboardAccessMiddleware
+    app.add_middleware(DashboardAccessMiddleware)
     from .transport_security import TransportSecurityMiddleware
     app.add_middleware(TransportSecurityMiddleware, config=deps.config)
 
@@ -1044,7 +1046,8 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
 
         @app.get("/")
         async def index() -> FileResponse:
-            return FileResponse(index_html)
+            # Ask each time: an update or ``dashboard_local_only`` can change the answer.
+            return FileResponse(index_html, headers={"Cache-Control": "no-cache"})
 
     else:
 

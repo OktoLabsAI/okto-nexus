@@ -142,8 +142,9 @@ Important boundaries:
 
 | Surface | Direct loopback client | Remote client |
 |---|---|---|
-| SPA shell/assets, `/healthz`, info, license | Public | Public |
-| Dashboard REST data/control plane | Keyless operator trust | Human operator session |
+| SPA shell/assets | Public | Refused while `dashboard_local_only` is on (default) |
+| `/healthz`, info, license | Public | Public |
+| Dashboard REST data/control plane | Keyless operator trust | Human operator session, while `dashboard_local_only` is off |
 | MCP `/mcp` | Active `nxs_` key required | Active `nxs_` key required |
 | MCP `/administration/mcp` | Key of the present request of the Administrator | Refused |
 | EPT monitor endpoints | Scoped `nxsept_` accepted | Scoped `nxsept_` accepted |
@@ -157,8 +158,15 @@ peer, a `Host` that names this computer, and no sign of a proxy: HTTP/1.0,
 A proxy that shows none of these cannot be recognized, so never point one at Nexus.
 Agent REST/MCP credentials remain separate from UI sessions.
 
+By default, `dashboard_local_only` is on: another computer gets no dashboard page,
+and Nexus refuses its operator sign-in and operator sessions with
+`DASHBOARD_LOCAL_ONLY` (403, or close code 4403). Agent keys, MCP, `/v1`, EPTs and the
+port for connected computers do not change. A window that calls the network address
+of Nexus on the same computer is local for this rule, and still needs the sign-in.
+
 For remote UI access, open the dashboard locally at `http://127.0.0.1:8202`,
-then set a username and password under **Settings → Operator access**. Remote
+clear **Open Nexus only on this computer** under **Advanced → System settings**,
+then set a username and password under **Operator access**. Remote
 browsers use **Operator sign-in**, not an agent API key. Passwords require at
 least 12 characters and are salted and hashed. Sessions expire after eight
 hours and use HttpOnly, SameSite cookies (Secure over HTTPS). Sign out revokes
@@ -592,6 +600,7 @@ an explicit value such as `--feature-trace true`.
 | `OKTO_NEXUS_CONNECTION_KEY_TTL_SECONDS` | `--connection-key-ttl-seconds` | 86400 | Life of a new connection key; 0 to 315360000, 0 is unlimited |
 | `OKTO_NEXUS_REMOTE_MACHINE_POLICY` | `--remote-machine-policy` | `manual` | Another computer asks for the same agent: `manual`, `deny` or `auto_replace` |
 | `OKTO_NEXUS_RUNTIME_UPDATE_POLICY` | `--runtime-update-policy` | `review` | A runtime has a newer build: `review` holds it, `follow` adopts it |
+| `OKTO_NEXUS_DASHBOARD_LOCAL_ONLY` | `--dashboard-local-only` | `true` | Open the dashboard only on the computer that runs Nexus |
 | `OKTO_NEXUS_CONSOLE_MESSAGE_CHOICE` | `--console-message-choice` | `false` | Show **Receive messages at once** in the form of an agent |
 
 The limits of one message chain are in [Chain limits](#chain-limits).
@@ -689,7 +698,7 @@ The dashboard does not change these. Restart Nexus to apply them.
 | `OKTO_NEXUS_HOST` | `--host` | `0.0.0.0` | `serve` |
 | `OKTO_NEXUS_MACHINE_PORT` | `--machine-port` | 8210 | Port for [other computers](guide/computers.md) |
 | `OKTO_NEXUS_MACHINE_HOST` | `--machine-host` | `0.0.0.0` | Address of that port |
-| `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED` | `--console-remote-enabled` | `false` | Open terminals and the Administrator from another computer over HTTPS. `okto-nexus serve` has no HTTPS, so use an SSH tunnel |
+| `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED` | `--console-remote-enabled` | `false` | Open terminals and the Administrator from another computer over HTTPS. It also needs `OKTO_NEXUS_DASHBOARD_LOCAL_ONLY=false`. `okto-nexus serve` has no HTTPS, so use an SSH tunnel |
 | `OKTO_NEXUS_RUNTIME_RECOVERY_INTERVAL_SECONDS` | `--runtime-recovery-interval-seconds` | 30 | Time between attempts to recover runtimes; 1 to 86400 |
 | `OKTO_NEXUS_RUNTIME_HANDOFF_AUTO_CLAIM_ENABLED` | `--runtime-handoff-auto-claim-enabled` | `true` | Agents that allow it can claim handoffs by themselves |
 | `OKTO_NEXUS_RUNTIME_SESSION_INTERACTION_ENABLED` | `--runtime-session-interaction-enabled` | `false` | Send input to one exact session |
@@ -898,7 +907,7 @@ The domain/MCP contract has a closed catalog of 29 canonical codes:
 | Compatibility/internal | `MIGRATED`, `INTERNAL_ERROR` |
 
 REST adapters also use transport-specific codes such as `AUTH_FAILED`,
-`CROSS_ORIGIN_BLOCKED`, `INVALID_PARAM`, `INVALID_WINDOW`,
+`CROSS_ORIGIN_BLOCKED`, `DASHBOARD_LOCAL_ONLY`, `INVALID_PARAM`, `INVALID_WINDOW`,
 `INVALID_SETTING`, `EMBEDDINGS_UNAVAILABLE`, and `INTERNAL`.
 
 ## Managed connections

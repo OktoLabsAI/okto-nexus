@@ -87,7 +87,8 @@ Update with `uv tool upgrade okto-nexus`, then stop Nexus and start it again.
 
 Nexus is for one person or one team that trusts each other, not for the public internet.
 
-- Agents always need a key. The dashboard opens without a sign-in only on the computer that runs Nexus.
+- Agents always need a key. The dashboard opens only on the computer that runs Nexus, without a sign-in.
+  A setting opens it to other computers, with a user name and a password.
 - Terminals open only on that computer, because a terminal has the power of a shell.
 - Do not put a reverse proxy or a public tunnel in front of Nexus. From another network, use an SSH tunnel: see
   [Open Nexus from another computer](https://github.com/OktoLabsAI/okto-nexus/blob/main/docs/guide/settings.md#open-nexus-from-another-computer).

@@ -791,9 +791,10 @@ okto-nexus admin issue-keys --project-root .
 okto-nexus --help           # command reference; MCP uses HTTP /mcp`}</Code>
         <H>Binding beyond loopback</H>
         <P>
-          With --host 0.0.0.0, direct localhost access remains open. For the
-          remote dashboard, configure a username and password locally in
-          Advanced → System settings → Operator access. Sessions last eight hours; Sign out
+          With --host 0.0.0.0, direct localhost access remains open. The dashboard
+          opens only on the computer of Nexus. For the remote dashboard, clear Open
+          Nexus only on this computer in Advanced → System settings, and configure a
+          username and password in Operator access. Sessions last eight hours; Sign out
           ends the session, and changing the password signs out all sessions.
           MCP and Connector continue to use agent API keys. Use HTTPS to
           encrypt remote sign-in and session traffic.

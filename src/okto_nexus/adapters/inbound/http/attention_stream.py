@@ -8,7 +8,7 @@ from fastapi.responses import StreamingResponse
 
 from ....errors import ErrorCode, OktoNexusError
 from .identity_ctx import runtime_request_context
-from .operator_auth import COOKIE
+from .dashboard_access import signed_in_operator
 from .routes import _err, _map_error
 
 
@@ -64,8 +64,7 @@ async def attention_stream(request, *, cursor, workspace=None, stream=None):
                 return
             if getattr(request.state, 'operator_session', False):
                 try:
-                    authorized = await anyio.to_thread.run_sync(request.app.state.operator_auth.resolve,
-                                                                request.cookies.get(COOKIE))
+                    authorized = await anyio.to_thread.run_sync(signed_in_operator, request)
                 except sqlite3.Error:
                     yield _control('attention-reset', cursor=current, reason='source_unavailable')
                     return
