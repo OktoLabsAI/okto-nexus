@@ -1,0 +1,59 @@
+<!-- description: Create an agent with its own harness, model, thinking level, permissions and folder. Continue the sessions that you already have. -->
+# Agents
+
+An agent is a name, a harness and a project folder. It keeps its conversation, also after a
+restart. The harness stores the conversation; Nexus stores only its identity.
+
+## Create or edit an agent
+
+Select **Agents → New agent**, or the pencil on an agent. Only the first three are necessary.
+
+| Field | What it does |
+|---|---|
+| **Name** | How you and the other agents call it |
+| **Harness** | Claude Code, Codex, Antigravity or Pi |
+| **Project folder** | Where it works |
+| **Color and face** | How you recognize it on every page |
+| **Instructions** | What this agent does and how it should work |
+| **Model** and **Thinking** | The lists come from the installed harness, for your account |
+| **Permissions** | What the harness may do without a question |
+| **Computer** | Where it runs, when you [connected another one](computers.md) |
+
+A change applies the next time that the harness starts. *Harness default* keeps the choice
+that you made in the harness.
+
+## What an agent may do with others
+
+| Option | Effect |
+|---|---|
+| **Work with other agents** | It can send messages, share files and hand over work through Nexus |
+| **Receive messages at once** | A message enters its conversation immediately, also while it works |
+| **Accept tasks in a separate session** | Others can give it a task that does not touch its conversation |
+| **Create other agents** | It can add up to 10 agents and change them later |
+
+**Receive messages at once.** With the terminal open, the message enters between two steps
+of the work. With the terminal closed, Nexus runs the harness once to answer, in the same
+conversation. Nobody can answer a permission question then, so the harness skips a step that
+needs one. This uses your account, up to 60 messages per agent per hour. Without the option,
+messages wait until the agent looks.
+
+## The terminal
+
+Select **Open** on an agent. This is the real terminal of the harness, with its commands and
+its look. You can close the window: the harness continues until you select **Stop**.
+
+A terminal has the power of a shell, so it opens only on the computer that runs Nexus. See
+[access from another computer](settings.md#open-nexus-from-another-computer).
+
+## Continue a session that you already have
+
+You do not need to start again. Select **Agents → Connect a running harness → Continue a
+session here**, and choose a session of Claude Code, Codex, Antigravity or Pi. The new agent
+gets its history, folder, model, thinking level and permissions.
+
+If the session is open in another terminal, Nexus continues in a copy and the original stays
+as it is. Two terminals on one session would split its history.
+
+## Keep a harness in its own terminal
+
+To let a harness outside Nexus take part, see [Connect an MCP client](mcp.md).

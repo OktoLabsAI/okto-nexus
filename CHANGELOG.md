@@ -26,6 +26,7 @@ No database migration. Core is 0.0.20 and Connector is 0.0.19. Update the Connec
   short command such as `claude --version`, which runs before a session, could fail in the same way.
 - Give a Pi session the MCP servers that run with the Python of a virtual environment. They could not
   find their packages on macOS and Linux.
+- Add a user guide in `docs/guide`, and move the technical part of the README to `docs/reference.md`.
 
 ### 0.6.0
 
