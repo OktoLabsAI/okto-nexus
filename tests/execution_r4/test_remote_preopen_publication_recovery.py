@@ -70,7 +70,9 @@ def test_remote_preopen_publication_cut_reconciles_without_reexecuting(onboardin
                         try:
                             return await attempts.reserve(attempt_id)
                         except CoreError as error:
-                            if error.code != 'STALE_OBSERVATION':
+                            # The observation can expire before or after the send. A new
+                            # call finds the first reservation by its identity.
+                            if error.code not in ('STALE_OBSERVATION', 'NEEDS_RECONCILIATION'):
                                 raise
                             await asyncio.sleep(.05)
             held = await reserve_fresh(page.attempt_ids[0])

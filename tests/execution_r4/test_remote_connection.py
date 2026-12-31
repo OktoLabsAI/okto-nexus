@@ -585,22 +585,36 @@ def test_owned_connector_reader_dispatches_five_actions_over_real_websocket(onbo
                     return
                 if event_recovery == 'lease_renewal':
                     import time
+                    from nexus_connector_core import CoreError
                     initial_deadline = native.context.lease_deadline_monotonic
                     async with asyncio.timeout(10):
                         while time.monotonic() <= initial_deadline + .05:
                             assert not native.native.stopped and control.status()['execution_ready']
                             await asyncio.sleep(.02)
                     runtime = next(iter(execution._sessions.values())).runtime
-                    current = runtime.r4_operation_context(dispatched['turn.submit'],
-                        connection_id=owner.state.connection_id,
-                        connection_generation=owner.state.connection_generation)
+                    async with asyncio.timeout(5):
+                        while True:
+                            try:
+                                current = runtime.r4_operation_context(dispatched['turn.submit'],
+                                    connection_id=owner.state.connection_id,
+                                    connection_generation=owner.state.connection_generation)
+                                break
+                            except CoreError as error:
+                                # The next renewal can be between its two steps.
+                                assert error.code == 'LEASE_UPDATE_PENDING' and error.retry_safe, error
+                                await asyncio.sleep(.01)
                     assert current.r4_authority.lease_serial >= 2
                     assert current.lease_deadline_monotonic > initial_deadline
                     assert native.opens == 1 and not native.native.stopped
-                    with deps.connection_factory.unit_of_work(write=False) as uow:
-                        row = uow.connection.execute(
-                            'SELECT lease_serial,status FROM execution_leases ORDER BY lease_serial DESC LIMIT 1').fetchone()
-                        assert row['lease_serial'] >= 2 and row['status'] == 'ACTIVE'
+                    async with asyncio.timeout(5):
+                        while True:
+                            with deps.connection_factory.unit_of_work(write=False) as uow:
+                                row = uow.connection.execute(
+                                    'SELECT lease_serial,status FROM execution_leases ORDER BY lease_serial DESC LIMIT 1').fetchone()
+                            assert row['lease_serial'] >= 2 and row['status'] in ('ISSUED', 'ACTIVE')
+                            if row['status'] == 'ACTIVE':
+                                break
+                            await asyncio.sleep(.01)
                 if native_decision is None and not initial_prompt and ((automatic and event_recovery != 'lease_renewal') or (reconcile_closed and not publication_failure and not history_count)):
                     from nexus_connector_core import RuntimeEvent
                     journal = await daemon.host.ensure_history_journal()

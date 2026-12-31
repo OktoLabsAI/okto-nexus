@@ -247,10 +247,12 @@ def test_managed_reply_observation_preserves_scope_and_revocation(tmp_path, monk
             {'message_id': 'foreign-workspace', 'include_replies': True}))
         assert wrong['error']['code'] == 'PERMISSION_DENIED', wrong
         after = snapshot(deps)
-        # This managed fixture independently publishes inventory; the observation
-        # must leave every other row, including all agents and leases, unchanged.
-        assert {k: v for k, v in after.items() if not k.startswith('execution_inventory_')} == {
-            k: v for k, v in before.items() if not k.startswith('execution_inventory_')}
+        # This managed fixture independently publishes inventory and counts its handoff
+        # rounds; the observation must leave every other row, including all agents and
+        # leases, unchanged.
+        own = ('execution_inventory_', 'handoff_runtime_schedule_scan')
+        assert {k: v for k, v in after.items() if not k.startswith(own)} == {
+            k: v for k, v in before.items() if not k.startswith(own)}
         with deps.connection_factory.unit_of_work() as uow:
             uow.connection.execute("UPDATE execution_session_capabilities SET revoked_at='2026-01-01T00:00:00Z'")
         assert rpc(state, cap['capability'], 'message_status',
