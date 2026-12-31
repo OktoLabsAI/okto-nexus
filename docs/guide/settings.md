@@ -51,11 +51,28 @@ Usage metrics are off. If you turn them on, they never have your texts, paths or
    password for the operator.
 2. On the other computer, open `http://<address of the Nexus computer>:8202` and sign in.
 
-Terminals and the Administrator open only on the Nexus computer. To allow another one, set
-`OKTO_NEXUS_CONSOLE_REMOTE_ENABLED=true` and use HTTPS. A terminal has the power of a shell.
+This is for a network that you trust, because Nexus does not make HTTPS. Terminals and the Administrator
+do not open there: a terminal has the power of a shell.
 
-Nexus does not make HTTPS by itself. Put a reverse proxy with TLS in front of it, and do not expose it
-to the internet.
+### Use everything, also from another network
+
+If you can enter the Nexus computer with SSH, open a tunnel on the other computer:
+
+```bash
+ssh -N -L 8202:127.0.0.1:8202 you@nexus-computer
+```
+
+Then open `http://127.0.0.1:8202` there. SSH encrypts the connection and examines who you are. For Nexus,
+it is the same as if you sat at its computer, with terminals and the Administrator.
+
+### Do not put a proxy in front of Nexus
+
+Do not point a reverse proxy, a public tunnel or a forwarded port of your router at Nexus. Nexus needs no
+sign-in on its own computer, and a proxy there makes its visitors look like you. Nexus refuses a request
+that shows a sign of a proxy, but some proxies show none.
+
+Before 0.6.2, Nexus recognized fewer of these signs, and this page recommended a proxy. If you use one,
+remove it. If other people could reach it, also look at your agents, their keys and the operator account.
 
 ## All settings
 

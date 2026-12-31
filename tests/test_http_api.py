@@ -263,7 +263,7 @@ def test_loopback_opens_rest_but_never_mcp(tmp_path):
     app = build_app(deps)
     assert app.state.local_open is True  # the local-first default
 
-    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+    with TestClient(app, client=("127.0.0.1", 50000), base_url="http://127.0.0.1") as client:
         # REST without any key: allowed for the local operator.
         assert client.get("/api/v1/graph").status_code == 200
         assert client.get("/api/v1/agents").status_code == 200
@@ -296,7 +296,7 @@ def test_loopback_trust_refuses_cross_origin_and_dns_rebinding(tmp_path):
     deps = bootstrap({}, ["--home", str(home)])
     app = build_app(deps)
 
-    with TestClient(app, client=("127.0.0.1", 50010)) as client:
+    with TestClient(app, client=("127.0.0.1", 50010), base_url="http://127.0.0.1") as client:
         # Non-browser same-machine caller (no Origin / no Fetch-Metadata): trusted.
         assert client.get("/api/v1/graph").status_code == 200
         # The real dashboard: loopback Origin + Host + Fetch-Metadata -> trusted.
@@ -332,11 +332,11 @@ def test_loopback_trust_refuses_cross_origin_and_dns_rebinding(tmp_path):
         )
         assert rebound.status_code == 403
         assert rebound.json()["error"]["code"] == "CROSS_ORIGIN_BLOCKED"
-        # A non-browser caller (no Fetch-Metadata) with an odd Host is NOT a
-        # rebinding vector - curl on the box can set any Host and is trusted.
+        # A non-browser caller with another Host is not a rebinding vector, but a
+        # proxy that keeps the Host of its visitor looks the same -> 403.
         assert (
             client.get("/api/v1/graph", headers={"host": "evil.example"}).status_code
-            == 200
+            == 403
         )
 
 

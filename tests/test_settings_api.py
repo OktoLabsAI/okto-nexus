@@ -25,7 +25,7 @@ def isolated_inventory(monkeypatch):
 def loopback_client(tmp_path):
     deps = bootstrap({}, ["--home", str(tmp_path / "home")])
     app = build_app(deps)
-    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+    with TestClient(app, client=("127.0.0.1", 50000), base_url="http://127.0.0.1") as client:
         yield deps, client
 
 
@@ -44,7 +44,7 @@ def test_settings_catalogue_lists_only_implemented_specs_with_description(loopba
 
 def test_patch_persists_and_applies_to_live_config(tmp_path):
     deps = bootstrap({}, ["--home", str(tmp_path / "home")])
-    with TestClient(build_app(deps), client=("127.0.0.1", 50000)) as client:
+    with TestClient(build_app(deps), client=("127.0.0.1", 50000), base_url="http://127.0.0.1") as client:
         response = client.patch(
             "/api/v1/settings", json={"session_stale_ttl_seconds": 120}
         )
@@ -54,7 +54,7 @@ def test_patch_persists_and_applies_to_live_config(tmp_path):
     # Persisted: a fresh bootstrap over the same home picks it up.
     deps2 = bootstrap({}, ["--home", str(deps.config.home_dir)])
     app2 = build_app(deps2)
-    with TestClient(app2, client=("127.0.0.1", 50001)):
+    with TestClient(app2, client=("127.0.0.1", 50001), base_url="http://127.0.0.1"):
         assert deps2.config.session_stale_ttl_seconds == 120
 
 
@@ -62,12 +62,12 @@ def test_patch_persists_and_applies_to_live_config(tmp_path):
 def test_explicit_default_false_remains_pinned_over_stored_true(tmp_path, source):
     home = tmp_path / 'home'
     deps = bootstrap({}, ['--home', str(home)])
-    with TestClient(build_app(deps), client=('127.0.0.1', 50000)) as client:
+    with TestClient(build_app(deps), client=('127.0.0.1', 50000), base_url='http://127.0.0.1') as client:
         assert client.patch('/api/v1/settings', json={'feature_hitl': True}).status_code == 200
     env = {'OKTO_NEXUS_FEATURE_HITL': 'false'} if source == 'env' else {}
     args = ['--home', str(home)] + (['--feature-hitl', 'false'] if source == 'cli' else [])
     pinned = bootstrap(env, args)
-    with TestClient(build_app(pinned), client=('127.0.0.1', 50001)) as client:
+    with TestClient(build_app(pinned), client=('127.0.0.1', 50001), base_url='http://127.0.0.1') as client:
         setting = next(item for item in client.get('/api/v1/settings').json()['data']['items'] if item['key'] == 'feature_hitl')
         assert setting['value'] is False and setting['source'] == 'cli/env' and not setting['editable']
         assert client.patch('/api/v1/settings', json={'feature_hitl': True}).status_code == 422
@@ -76,23 +76,23 @@ def test_explicit_default_false_remains_pinned_over_stored_true(tmp_path, source
 
 def test_transport_policy_applies_globally_and_persists(tmp_path):
     deps = bootstrap({}, ["--home", str(tmp_path / "home")])
-    with TestClient(build_app(deps), client=("127.0.0.1", 50000)) as client:
+    with TestClient(build_app(deps), client=("127.0.0.1", 50000), base_url="http://127.0.0.1") as client:
         assert deps.config.transport_security == "http_https"
         assert client.patch("/api/v1/settings", json={"transport_security": "invalid"}).status_code == 422
         assert client.patch("/api/v1/settings", json={"transport_security": "https_only"}).status_code == 200
         assert client.get("/healthz").status_code == 403
-        assert client.get("https://testserver/healthz").status_code == 200
+        assert client.get("https://127.0.0.1/healthz").status_code == 200
     deps2 = bootstrap({}, ["--home", str(deps.config.home_dir)])
-    with TestClient(build_app(deps2), client=("127.0.0.1", 50001)) as client:
+    with TestClient(build_app(deps2), client=("127.0.0.1", 50001), base_url="http://127.0.0.1") as client:
         assert deps2.config.transport_security == "https_only"
         assert client.get("/healthz").status_code == 403
-        assert client.patch("https://testserver/api/v1/settings", json={"transport_security": "http_https"}).status_code == 200
+        assert client.patch("https://127.0.0.1/api/v1/settings", json={"transport_security": "http_https"}).status_code == 200
         assert client.get("/healthz").status_code == 200
 
 
 def test_meta_harness_receipt_display_defaults_inline_and_persists(tmp_path):
     deps = bootstrap({}, ["--home", str(tmp_path / "home")])
-    with TestClient(build_app(deps), client=("127.0.0.1", 50000)) as client:
+    with TestClient(build_app(deps), client=("127.0.0.1", 50000), base_url="http://127.0.0.1") as client:
         items = client.get("/api/v1/settings").json()["data"]["items"]
         setting = next(
             item for item in items if item["key"] == "meta_harness_receipt_display"
@@ -120,7 +120,7 @@ def test_meta_harness_receipt_display_defaults_inline_and_persists(tmp_path):
 
     deps2 = bootstrap({}, ["--home", str(deps.config.home_dir)])
     app2 = build_app(deps2)
-    with TestClient(app2, client=("127.0.0.1", 50003)):
+    with TestClient(app2, client=("127.0.0.1", 50003), base_url="http://127.0.0.1"):
         assert deps2.config.meta_harness_receipt_display == "timeline"
 
 
@@ -152,7 +152,7 @@ def test_cli_pinned_setting_is_read_only(tmp_path):
         {}, ["--home", str(tmp_path / "home"), "--session-stale-ttl-seconds", "90"]
     )
     app = build_app(deps)
-    with TestClient(app, client=("127.0.0.1", 50002)) as client:
+    with TestClient(app, client=("127.0.0.1", 50002), base_url="http://127.0.0.1") as client:
         items = client.get("/api/v1/settings").json()["data"]["items"]
         pinned = next(i for i in items if i["key"] == "session_stale_ttl_seconds")
         assert pinned["source"] == "cli/env"
@@ -181,7 +181,7 @@ def test_runtime_update_policy_is_editable_and_cli_pin_is_read_only(
     pinned = bootstrap(
         {}, ["--home", str(tmp_path / "pin"), "--runtime-update-policy", "follow"]
     )
-    with TestClient(build_app(pinned), client=("127.0.0.1", 50003)) as pc:
+    with TestClient(build_app(pinned), client=("127.0.0.1", 50003), base_url="http://127.0.0.1") as pc:
         items = pc.get("/api/v1/settings").json()["data"]["items"]
         item = next(i for i in items if i["key"] == "runtime_update_policy")
         assert item["source"] == "cli/env"

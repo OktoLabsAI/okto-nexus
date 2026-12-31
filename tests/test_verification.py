@@ -1154,7 +1154,7 @@ def test_ts9_rest_verify_is_verifier_only_across_both_identities(tmp_path):
     # loopback client rides local_open and acts as the operator with no key.
     # No context manager: REST routes never need the MCP sub-app lifespan.
     client = TestClient(app)
-    loopback = TestClient(app, client=("127.0.0.1", 51515))
+    loopback = TestClient(app, client=("127.0.0.1", 51515), base_url="http://127.0.0.1")
 
     def verify_url(hid: str) -> str:
         return f"/api/v1/workspaces/{ws}/handoffs/{hid}/verify"
@@ -1295,7 +1295,7 @@ def test_ts11_hitl_intercepts_and_reexecutes_a_verifiable_create(tmp_path):
     assert kwargs["verify_by"] == {"kind": "agent", "agent_id": "gamma"}
     assert "session_id" not in kwargs and "session_secret" not in kwargs
     # The operator approves over REST (loopback rides local_open).
-    loopback = TestClient(build_app(deps), client=("127.0.0.1", 51516))
+    loopback = TestClient(build_app(deps), client=("127.0.0.1", 51516), base_url="http://127.0.0.1")
     r = loopback.post(
         f"/api/v1/approvals/{approval_id}/decision", json={"decision": "approve"}
     )
@@ -1381,6 +1381,6 @@ def test_ts11_verification_events_ride_the_trace_filter(tmp_path):
     assert waited["timed_out"] is False
     assert both <= {e["type"] for e in waited["events"]}
     # REST timeline: /events?trace= surfaces the same trajectory.
-    loopback = TestClient(build_app(deps), client=("127.0.0.1", 51517))
+    loopback = TestClient(build_app(deps), client=("127.0.0.1", 51517), base_url="http://127.0.0.1")
     data = loopback.get("/api/v1/events?trace=trc_i4").json()["data"]
     assert both <= {e["type"] for e in data["items"]}

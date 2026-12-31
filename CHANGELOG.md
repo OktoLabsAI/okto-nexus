@@ -2,8 +2,22 @@
 
 All notable changes to Okto Nexus are documented in this file.
 
-## Unreleased
+## 0.6.2 - 2026-12-31
 
+No database migration. Core is 0.0.20 and Connector is 0.0.19.
+
+**Security:** if a reverse proxy or a tunnel runs on the computer of Nexus, update now and remove it.
+
+- Never take the visitor of a proxy for the person at the computer. Nexus opens without a sign-in on its own
+  computer, and a proxy there connects from the same address. Nexus recognized only some proxies: with the
+  others, a visitor could use the dashboard without a sign-in and, with some of them, the terminals and the
+  Administrator. One rule now decides this in every place, and it refuses each sign of a proxy that
+  [the reference](docs/reference.md#http-surfaces-and-authentication) lists. Some proxies show no sign.
+- Correct the guide. It recommended a proxy with HTTPS for access from another network. It now shows an SSH
+  tunnel, which also opens the terminals and the Administrator.
+- Nothing changes on the computer of Nexus: browsers, the command line, scripts and harnesses work as before.
+  A script that calls Nexus with a name from the `hosts` file must now use `127.0.0.1`, `localhost` or the
+  name of the computer.
 - Correct Help: a new agent receives messages at once, and a setting shows the option for each agent.
 - Complete the options in `docs/reference.md`, and correct names of pages that changed.
 

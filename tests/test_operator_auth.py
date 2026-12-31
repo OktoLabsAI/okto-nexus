@@ -97,7 +97,7 @@ def test_agent_key_cannot_configure_human_account_and_still_authenticates_agent(
 
 
 def test_forwarding_headers_cannot_enable_local_trust(app):
-    with TestClient(app, client=('127.0.0.1', 5000)) as client:
+    with TestClient(app, client=('127.0.0.1', 5000), base_url='http://127.0.0.1') as client:
         headers = {'x-forwarded-for': '192.168.0.116'}
         assert not client.get('/api/v1/operator-auth/status', headers=headers).json()['data']['local']
         assert client.get('/api/v1/agents', headers=headers).status_code == 401

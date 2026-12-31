@@ -418,7 +418,7 @@ def test_ts6_flag_off_ignores_everything_then_live_toggle(tmp_path):
 
     assert fastapi is not None
     app = build_app(deps)
-    with TestClient(app, client=("127.0.0.1", 50110)) as client:
+    with TestClient(app, client=("127.0.0.1", 50110), base_url="http://127.0.0.1") as client:
         response = client.patch("/api/v1/settings", json={"feature_trace": True})
         assert response.status_code == 200
     assert deps.config.feature_trace is True
@@ -609,7 +609,7 @@ def test_ts7_rest_trace_timeline_and_serializers(tmp_path):
     _build_trajectory(tools, root, t)
 
     app = build_app(deps)
-    with TestClient(app, client=("127.0.0.1", 50111)) as client:
+    with TestClient(app, client=("127.0.0.1", 50111), base_url="http://127.0.0.1") as client:
         # (a) the trace timeline, ordered by event_id, only trajectory events.
         data = client.get(f"/api/v1/events?trace={t}").json()["data"]
         items = data["items"]

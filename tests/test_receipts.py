@@ -280,7 +280,7 @@ def _exchange_with_receipt(bus):
 def test_messages_list_hides_receipt_messages_unless_included(bus):
     deps = bus[0]
     sent_id = _exchange_with_receipt(bus)
-    with TestClient(build_app(deps), client=("127.0.0.1", 50200)) as client:
+    with TestClient(build_app(deps), client=("127.0.0.1", 50200), base_url="http://127.0.0.1") as client:
         default = client.get("/api/v1/messages").json()["data"]
         assert [m["message_id"] for m in default["items"]] == [sent_id]
         assert default["total"] == 1 and default["items"][0]["kind"] == "message"

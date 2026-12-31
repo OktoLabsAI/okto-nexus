@@ -11,7 +11,6 @@ import contextlib
 import json
 from functools import partial
 from pathlib import PurePath
-from urllib.parse import urlsplit
 
 import anyio
 from fastapi import APIRouter, Query, Request, WebSocket, WebSocketDisconnect
@@ -22,6 +21,7 @@ from starlette.requests import HTTPConnection
 
 from ....domain.agent_console import MAX_INSTRUCTIONS
 from ....errors import ErrorCode, OktoNexusError
+from .local_request import from_this_computer
 from .operator_auth import COOKIE
 from .routes import (
     _AVATAR_PATTERN,
@@ -33,8 +33,6 @@ from .routes import (
     _run,
 )
 
-_LOOPBACK = frozenset({"127.0.0.1", "::1", "localhost"})
-_PROXY_HEADERS = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip", "via")
 _RECHECK_SECONDS = 15.0
 _MAX_FRAME = 1024 * 1024
 _IDENTITY = {"name", "color", "avatar"}
@@ -96,25 +94,12 @@ class MachineBody(BaseModel):
     name: str = Field(min_length=1, max_length=40)
 
 
-def _from_this_machine(connection: HTTPConnection) -> bool:
-    """A direct loopback peer that also addressed this machine by a loopback name.
-
-    A proxy on this machine would make every remote person look local, and a
-    rebound domain would carry its own name in ``Host``.
-    """
-    if not getattr(connection.app.state, "local_open", False) or connection.client is None:
-        return False
-    host = (urlsplit("//" + connection.headers.get("host", "")).hostname or "").lower()
-    return (connection.client.host in _LOOPBACK and host in _LOOPBACK
-            and not any(name in connection.headers for name in _PROXY_HEADERS))
-
-
 def _signed_in(connection: HTTPConnection) -> bool:
     return bool(connection.app.state.operator_auth.resolve(connection.cookies.get(COOKIE)))
 
 
 async def _allowed(connection: HTTPConnection) -> bool:
-    if _from_this_machine(connection):
+    if getattr(connection.app.state, "local_open", False) and from_this_computer(connection):
         return True
     return (connection.app.state.deps.config.console_remote_enabled
             and connection.url.scheme in ("https", "wss")
@@ -125,8 +110,7 @@ async def _authorize(request: Request) -> None:
     _require_operator()
     if not await _allowed(request):
         raise OktoNexusError(ErrorCode.PERMISSION_DENIED,
-            "Consoles are available only on the Nexus machine. To use them from another machine, enable remote "
-            "consoles on the Server, use HTTPS and sign in.", {})
+            "Consoles are available only on the Nexus machine. From another machine, open an SSH tunnel to it.", {})
 
 
 def _same_origin(ws: WebSocket) -> bool:

@@ -47,7 +47,7 @@ def server(home, *, env=None):
     lock.acquire()
     try:
         app = build_app(deps, lock=lock)
-        with TestClient(app, client=('127.0.0.1', 50000), raise_server_exceptions=False) as client:
+        with TestClient(app, client=('127.0.0.1', 50000), base_url='http://127.0.0.1', raise_server_exceptions=False) as client:
             yield deps, app, client, lock
     finally:
         lock.release()
@@ -60,7 +60,7 @@ def test_bootstrap_and_unowned_http_app_do_not_publish_server_policy(tmp_path):
         assert rows(deps) == []
         app = build_app(deps)
         assert rows(deps) == []
-        with TestClient(app, client=('127.0.0.1', 50000)) as client:
+        with TestClient(app, client=('127.0.0.1', 50000), base_url='http://127.0.0.1') as client:
             assert rows(deps) == []
             assert client.patch('/api/v1/settings', json={'feature_hitl': True}).status_code == 200
             assert deps.config.feature_hitl is True
@@ -80,7 +80,7 @@ def test_real_lock_lifespan_publishes_resolved_overrides_and_mcp_bootstrap_canno
         app = build_app(deps, lock=lock)
         assert deps.config.feature_hitl is True
         assert rows(deps) == []  # App construction is not an owning lifespan.
-        with TestClient(app, client=('127.0.0.1', 50000)):
+        with TestClient(app, client=('127.0.0.1', 50000), base_url='http://127.0.0.1'):
             before = policy(deps)
             assert set(before) == set(KEYS)
             assert {key: bool(row['value']) for key, row in before.items()} == live(deps)
@@ -198,7 +198,7 @@ def test_lifespan_refuses_lock_without_exact_home_database_ownership(tmp_path, i
     try:
         app = build_app(deps, lock=lock)
         with pytest.raises(OktoNexusError) as caught:
-            with TestClient(app, client=('127.0.0.1', 50000)):
+            with TestClient(app, client=('127.0.0.1', 50000), base_url='http://127.0.0.1'):
                 pytest.fail('An invalid owner entered the serving lifespan.')
         assert caught.value.code == ErrorCode.CONFIG_ERROR
         assert rows(deps) == []

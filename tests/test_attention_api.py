@@ -366,7 +366,7 @@ def test_preferences_survive_server_restart(attention_env):
     seen = preference(env.client.post(BASE + "/" + original["attention_id"] + "/seen", json=revision_body(original)))
     restarted = dependencies.bootstrap({}, ["--home", str(env.deps.config.home_dir),
         "--feature-harness-integrations", "false", "--embedding-mode", "off"])
-    with TestClient(build_app(restarted), client=("127.0.0.1", 50001)) as client:
+    with TestClient(build_app(restarted), client=("127.0.0.1", 50001), base_url="http://127.0.0.1") as client:
         current = data(client.get(BASE, params={"kind": "delivery_parked"}))["items"][0]
         assert current["attention_id"] == original["attention_id"]
         assert current["seen_state"] == seen["seen_state"]
@@ -436,7 +436,7 @@ def test_attention_settings_explicit_defaults_pin_stored_overrides(attention_env
     if source == "cli":
         args += ["--feature-attention", "true", "--attention-unclaimed-seconds", "300"]
     restarted = dependencies.bootstrap(environ, args)
-    with TestClient(build_app(restarted), client=("127.0.0.1", 50001)) as client:
+    with TestClient(build_app(restarted), client=("127.0.0.1", 50001), base_url="http://127.0.0.1") as client:
         settings = {v["key"]: v for v in client.get("/api/v1/settings").json()["data"]["items"]}
         for key, expected in (("feature_attention", True), ("attention_unclaimed_seconds", 300)):
             assert settings[key]["value"] == expected

@@ -8,7 +8,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from dataclasses import dataclass, field
 from functools import partial
-from ipaddress import ip_address
 from typing import Annotated, Literal
 from weakref import WeakValueDictionary
 
@@ -58,6 +57,7 @@ from .dashboard_session_input import (
 )
 from .dashboard_session_steer import review_exact_steer
 from .executor_link import _safe_transport
+from .local_request import from_this_computer
 from .operator_auth import COOKIE, same_origin_request
 from .session_interaction_contract import (
     ClaudeOperationTarget,
@@ -300,20 +300,8 @@ class _Detach(ScopedSession):
     presentation: Literal['codex', 'pi', 'claude', 'codex_remote', 'pi_remote', 'claude_remote'] = 'codex'
 
 
-def _local_transport(request) -> bool:
-    if not request.client or any(name in request.headers for name in (
-            'forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto')):
-        return False
-    try:
-        hostname = request.url.hostname
-        local_host = hostname == 'localhost' or (hostname is not None and ip_address(hostname).is_loopback)
-        return bool(local_host and ip_address(request.client.host).is_loopback)
-    except ValueError:
-        return False
-
-
 def _transport(request, *, remote):
-    return _local_transport(request) or remote and request.url.scheme in ('https', 'wss')
+    return from_this_computer(request) or remote and request.url.scheme in ('https', 'wss')
 
 
 def _presentation_post(request, presentation):

@@ -175,7 +175,7 @@ def stub_client(tmp_path):
             )
         )
     app = build_app(deps)
-    with TestClient(app, client=("127.0.0.1", 50300)) as client:
+    with TestClient(app, client=("127.0.0.1", 50300), base_url="http://127.0.0.1") as client:
         yield client, sent
 
 
@@ -392,7 +392,7 @@ def test_search_unavailable_when_disabled_but_rest_works(tmp_path):
     assert embedding_ids(deps) == set()
 
     app = build_app(deps)
-    with TestClient(app, client=("127.0.0.1", 50301)) as client:
+    with TestClient(app, client=("127.0.0.1", 50301), base_url="http://127.0.0.1") as client:
         search = client.get("/api/v1/messages/search", params={"q": "hello"})
         assert search.status_code == 503
         assert search.json()["error"]["code"] == "EMBEDDINGS_UNAVAILABLE"
@@ -438,7 +438,7 @@ def test_build_app_honors_stored_embedding_mode_override(tmp_path):
         target={"strategy": "direct", "agent_id": "bob"},
     )
     assert len(embedding_ids(deps)) == 1
-    with TestClient(app, client=("127.0.0.1", 50311)) as client:
+    with TestClient(app, client=("127.0.0.1", 50311), base_url="http://127.0.0.1") as client:
         search = client.get(
             "/api/v1/messages/search", params={"q": "semantic content here"}
         )

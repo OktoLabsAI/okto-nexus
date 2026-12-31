@@ -1015,7 +1015,7 @@ def test_ts10_rest_delete_operator_only_cascade_no_event(tmp_path):
 
     from okto_nexus.adapters.inbound.http.app import build_app
 
-    loopback = TestClient(build_app(deps), client=("127.0.0.1", 51521))
+    loopback = TestClient(build_app(deps), client=("127.0.0.1", 51521), base_url="http://127.0.0.1")
     r = loopback.delete(f"/api/v1/memory/{m2['memory_id']}?workspace={workspace_id}")
     assert r.status_code == 200 and r.json()["data"]["deleted"] is True
     assert _count(deps, "memories") == 0

@@ -163,7 +163,7 @@ def _run_setup(root, monkeypatch, candidate, provider_home, workspace, requests,
         deps.repos.agents.upsert(uow, agent_id="operator")
         app.state.auth.issue_key(uow, agent_id="subject")
         token = app.state.auth.issue_key(uow, agent_id="operator")
-    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+    with TestClient(app, client=("127.0.0.1", 50000), base_url="http://127.0.0.1") as client:
         wait_inventory(client)
         headers = {"Authorization": "Bearer " + token}
         executor = app.state.embedded_inventory_owner.key.executor_id

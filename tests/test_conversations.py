@@ -51,7 +51,7 @@ def seeded(tmp_path):
         target={"strategy": "role", "role": "nobody-has-this"},
     )
     app = build_app(deps)
-    with TestClient(app, client=("127.0.0.1", 50200)) as client:
+    with TestClient(app, client=("127.0.0.1", 50200), base_url="http://127.0.0.1") as client:
         yield client
 
 

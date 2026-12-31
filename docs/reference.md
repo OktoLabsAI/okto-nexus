@@ -150,8 +150,12 @@ Important boundaries:
 
 MCP-over-HTTP connections always represent an agent. The dashboard/REST loopback trust path represents
 the local operator. Browser-origin checks protect mutating operator routes, and
-binding to `0.0.0.0` preserves direct loopback access. Forwarded requests never
-inherit loopback trust. Agent REST/MCP credentials remain separate from UI sessions.
+binding to `0.0.0.0` preserves direct loopback access. The trust needs a loopback
+peer, a `Host` that names this computer, and no sign of a proxy: HTTP/1.0,
+`Forwarded`, `Via`, `X-Forwarded-*`, `X-Original-*`, `X-Real-IP`, `X-Client-IP`,
+`X-Cluster-Client-IP`, `True-Client-IP`, `CDN-Loop`, `CF-*` or `Tailscale-*`.
+A proxy that shows none of these cannot be recognized, so never point one at Nexus.
+Agent REST/MCP credentials remain separate from UI sessions.
 
 For remote UI access, open the dashboard locally at `http://127.0.0.1:8202`,
 then set a username and password under **Settings → Operator access**. Remote
@@ -685,7 +689,7 @@ The dashboard does not change these. Restart Nexus to apply them.
 | `OKTO_NEXUS_HOST` | `--host` | `0.0.0.0` | `serve` |
 | `OKTO_NEXUS_MACHINE_PORT` | `--machine-port` | 8210 | Port for [other computers](guide/computers.md) |
 | `OKTO_NEXUS_MACHINE_HOST` | `--machine-host` | `0.0.0.0` | Address of that port |
-| `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED` | `--console-remote-enabled` | `false` | Open terminals and the Administrator from another computer; needs HTTPS |
+| `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED` | `--console-remote-enabled` | `false` | Open terminals and the Administrator from another computer over HTTPS. `okto-nexus serve` has no HTTPS, so use an SSH tunnel |
 | `OKTO_NEXUS_RUNTIME_RECOVERY_INTERVAL_SECONDS` | `--runtime-recovery-interval-seconds` | 30 | Time between attempts to recover runtimes; 1 to 86400 |
 | `OKTO_NEXUS_RUNTIME_HANDOFF_AUTO_CLAIM_ENABLED` | `--runtime-handoff-auto-claim-enabled` | `true` | Agents that allow it can claim handoffs by themselves |
 | `OKTO_NEXUS_RUNTIME_SESSION_INTERACTION_ENABLED` | `--runtime-session-interaction-enabled` | `false` | Send input to one exact session |
@@ -1105,8 +1109,8 @@ data in a public issue.
 
 - Nexus is designed for local or controlled single-tenant coordination, not as
   a public multi-tenant broker.
-- It does not terminate TLS. Put an authenticated TLS reverse proxy in front
-  of a remote bind.
+- It does not terminate TLS. From another network, use an SSH tunnel to the
+  loopback address. Do not put a reverse proxy in front of it.
 - The dashboard shell and public health/info/license assets remain public;
   data/control REST requires authentication outside loopback.
 - API keys are hash-only at rest and shown once. Regeneration invalidates the

@@ -89,7 +89,7 @@ def forbid_canonical_resolution(env, monkeypatch):
 
 def test_publish_shape_only_reaches_exact_route_without_promoting_identity(environment, monkeypatch):
     env = environment
-    with TestClient(env.app, client=('127.0.0.1', 50000)) as client:
+    with TestClient(env.app, client=('127.0.0.1', 50000), base_url='http://127.0.0.1') as client:
         before = snapshot(env)
         forbid_canonical_resolution(env, monkeypatch)
         response = client.post(PUBLISH, headers=bearer(generate_observation_token()), json={})
@@ -108,7 +108,7 @@ def test_publish_rejects_other_credentials_and_substitutes_before_route(environm
     token = generate_observation_token()
     env.app.state.operator_auth.configure(username='human', password='test-password-123', local=True)
     session = env.app.state.operator_auth.login('human', 'test-password-123')
-    with TestClient(env.app, client=('127.0.0.1', 50000)) as client:
+    with TestClient(env.app, client=('127.0.0.1', 50000), base_url='http://127.0.0.1') as client:
         client.cookies.set(COOKIE, session)
         before = snapshot(env)
         forbid_canonical_resolution(env, monkeypatch)
@@ -135,7 +135,7 @@ def test_publish_rejects_other_credentials_and_substitutes_before_route(environm
 def test_obs_family_cannot_enter_any_other_audience_or_public_exception(environment, monkeypatch):
     env = environment
     token = generate_observation_token()
-    with TestClient(env.app, client=('127.0.0.1', 50000), follow_redirects=False) as client:
+    with TestClient(env.app, client=('127.0.0.1', 50000), base_url='http://127.0.0.1', follow_redirects=False) as client:
         before = snapshot(env)
         forbid_canonical_resolution(env, monkeypatch)
         endpoints = [
@@ -220,12 +220,12 @@ def test_management_rejects_revocation_despite_warm_auth_cache(environment, chan
 def test_management_preserves_trusted_operator_context_without_publish_authority(environment, human):
     env = environment
     host = '192.0.2.20' if human else '127.0.0.1'
-    with TestClient(env.app, client=(host, 50000)) as client:
+    with TestClient(env.app, client=(host, 50000), base_url='http://127.0.0.1') as client:
         if human:
             env.app.state.operator_auth.configure(username='human', password='test-password-123', local=True)
             client.cookies.set(COOKIE, env.app.state.operator_auth.login('human', 'test-password-123'))
         before = snapshot(env)
-        response = client.post(MANAGEMENT, headers={'x-nexus-ui': '1', 'Origin': 'http://testserver'}) if human else client.post(MANAGEMENT)
+        response = client.post(MANAGEMENT, headers={'x-nexus-ui': '1', 'Origin': 'http://127.0.0.1'}) if human else client.post(MANAGEMENT)
         assert response.status_code == 200, response.text
         context = response.json()
         assert context['authentication_source'] == ('operator_session' if human else 'http_loopback')

@@ -1248,7 +1248,7 @@ def test_ts11_dag_events_ride_the_trace_filter(tmp_path):
     assert waited["timed_out"] is False
     assert EVENT_DEPENDENCY_FAILED in {e["type"] for e in waited["events"]}
     # REST timeline: /events?trace= surfaces the same trajectories.
-    loopback = TestClient(build_app(deps), client=("127.0.0.1", 51519))
+    loopback = TestClient(build_app(deps), client=("127.0.0.1", 51519), base_url="http://127.0.0.1")
     data = loopback.get("/api/v1/events?trace=trc_ok").json()["data"]
     assert EVENT_UNBLOCKED in {e["type"] for e in data["items"]}
     data = loopback.get("/api/v1/events?trace=trc_dead").json()["data"]

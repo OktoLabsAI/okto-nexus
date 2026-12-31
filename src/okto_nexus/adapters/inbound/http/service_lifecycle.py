@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ....application.service_lifecycle import project_server_readiness
 from ....errors import OktoNexusError
 from ...outbound.service_manager.identity import server_instance_id
+from .local_request import from_this_computer
 from .routes import _map_error, _require_operator
 
 
@@ -30,7 +31,7 @@ def build_router(lock) -> APIRouter:
     identity = server_instance_id(lock.home_dir, lock.db_path) if lock is not None else None
 
     def authorize(request):
-        if request.client is None or request.client.host not in {'127.0.0.1', '::1'}:
+        if not from_this_computer(request):
             return JSONResponse({'ok': False, 'error': {'code': 'PERMISSION_DENIED',
                 'message': 'Service lifecycle inspection requires the local operator channel.'}}, status_code=403)
         try:

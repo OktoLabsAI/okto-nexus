@@ -572,7 +572,7 @@ def test_a_local_harness_reaches_the_bound_address(host, port, url):
 @pytest.mark.parametrize("headers", [
     {}, {"origin": "https://evil.example"}, {"origin": "http://127.0.0.1:9999"},
     {"origin": "http://evil.example:8202", "host": "evil.example:8202"},
-    ORIGIN | {"x-forwarded-for": "10.0.0.9"},
+    ORIGIN | {"x-forwarded-for": "10.0.0.9"}, ORIGIN | {"x-forwarded-proto": "https"}, ORIGIN | {"cf-ray": "1"},
 ])
 def test_stream_refuses_other_pages_rebound_names_and_proxies(setup, headers):
     client, _, project = setup
