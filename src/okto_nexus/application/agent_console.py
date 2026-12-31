@@ -487,7 +487,7 @@ class AgentConsoleService:
             if native in facts["spent"]:
                 # It wrote only a mark of its own. It can neither resume that nor start with this identity again.
                 spent, native = native, str(uuid.uuid4())
-                self._repository.renew_session(uow, spent, identity=native, now=now)
+                self._repository.renew_session(uow, spent, identity=native)
         return {"session": native, "copied_from": chosen.copied_from if chosen.copied_from in kept else None}
 
     def _adopt(self, uow, harness: str, chosen: str | None, identity: str, kept) -> None:
@@ -495,7 +495,7 @@ class AgentConsoleService:
         if harness in WITH_COMPANION and chosen != identity and chosen not in kept:
             owners = self._repository.session_owners(uow)
             if chosen in owners and identity not in owners:
-                self._repository.renew_session(uow, chosen, identity=identity, now=self._clock.now_iso())
+                self._repository.renew_session(uow, chosen, identity=identity)
 
     async def _learn(self, agent_id: str, harness: str, folder: str, chosen: str, identity: str) -> None:
         """The harness gave this identity to the conversation that Nexus chose."""

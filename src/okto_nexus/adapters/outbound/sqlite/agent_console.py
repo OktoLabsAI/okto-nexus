@@ -181,9 +181,10 @@ class SqliteAgentConsoleRepository:
             f"INSERT INTO agent_native_sessions ({_SESSION}) VALUES (?,?,?,?,?,?,?)",
             (native_session_id, profile.agent_id, profile.workspace_id, profile.harness, now, now, copied_from))
 
-    def renew_session(self, uow, native_session_id, *, identity, now):
-        uow.connection.execute("UPDATE agent_native_sessions SET native_session_id = ?, last_opened_at = ? "
-                               "WHERE native_session_id = ?", (identity, now, native_session_id))
+    def renew_session(self, uow, native_session_id, *, identity):
+        """Only the name changes. The person can already be in a later conversation."""
+        uow.connection.execute("UPDATE agent_native_sessions SET native_session_id = ? WHERE native_session_id = ?",
+                               (identity, native_session_id))
 
     def report_session(self, uow, *, native_session_id, profile, at):
         """Record a conversation that the person chose inside the harness. A
