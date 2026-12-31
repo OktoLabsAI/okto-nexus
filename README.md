@@ -19,12 +19,12 @@ the derived `shared.md` view live outside that database.
 
 | Release fact | Value |
 |---|---|
-| Package | `okto-nexus 0.4.0` (development) |
+| Package | `okto-nexus 0.6.1` |
 | Python | `>=3.11` |
 | MCP surface | Use `tools/list` for the active feature configuration |
 | MCP resources | 12 versioned reference resources |
 | MCP prompts | 0 |
-| Surface revision | 62 |
+| Surface revision | 70 |
 | Database schema | Read the installed revision through `nexus_info` |
 | Storage | local SQLite/WAL catalog + adapter-backed artifact payloads |
 
