@@ -19,6 +19,8 @@ No database migration. Core is 0.0.20 and Connector is 0.0.19. Update the Connec
 - Keep working with many sessions at once. A macOS terminal gives a program only 256 open files, and
   Nexus stopped answering there. Nexus and the Connector now ask for up to 8192.
 - Start a session on macOS also when Nexus has more than 1024 open files. The new session ended at once.
+- Give a Pi session the MCP servers that run with the Python of a virtual environment. They could not
+  find their packages on macOS and Linux.
 
 ### 0.6.0
 
