@@ -3,6 +3,7 @@
 import json
 from contextlib import asynccontextmanager
 import socket
+import sys
 import threading
 import time
 from dataclasses import asdict, replace
@@ -30,6 +31,7 @@ from okto_nexus.adapters.inbound.http.session_interaction_contract import (
     ObservedRunTarget,
     SteerTargetView,
 )
+from okto_nexus.adapters.outbound import local_presenter_client
 from okto_nexus.adapters.outbound.local_presenter_client import (
     _LocalPresenter,
     open_local_presentation,
@@ -1276,6 +1278,24 @@ def test_loopback_network_carries_context_and_history_then_detaches(transport, q
             for scope, receipt in ((transport.scope, original_input), (transport.sibling, sibling_input))
         ]
         assert uow.connection.execute('SELECT COUNT(*) FROM execution_operations').fetchone()[0] == 0
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows does not number sockets from zero')
+def test_the_viewer_stays_open_when_the_program_has_many_open_files():
+    fcntl, resource = pytest.importorskip('fcntl'), pytest.importorskip('resource')
+    before = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if before[0] < 2048:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (2048, before[1]))
+    try:
+        near, far = socket.socketpair()
+        with near, far, socket.socket(fileno=fcntl.fcntl(near.fileno(), fcntl.F_DUPFD, 1500)) as high:
+            link = local_presenter_client._LocalPresenter(high, None, 'attachment', live_updates=False)
+            link.ensure_open()
+            far.shutdown(socket.SHUT_WR)
+            with pytest.raises(ConnectionError):
+                link.ensure_open()
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, before)
 
 
 def test_client_refuses_foreign_server_before_sending_the_operator_cookie(transport):

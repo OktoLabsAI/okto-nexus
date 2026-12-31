@@ -1,13 +1,13 @@
 """Origin-bound presenter client for the terminal relay."""
 
 import re
+import selectors
 import socket
 import ssl
 import time
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from ipaddress import ip_address
-from select import select
 from urllib.parse import quote, urlsplit
 
 from nexus_connector_core.protocol import canonical_json, strict_json
@@ -81,8 +81,12 @@ class _LocalPresenter:
         if self._peer.fileno() < 0:
             raise _unavailable()
         tls_pending = isinstance(self._peer, ssl.SSLSocket) and self._peer.pending()
-        if not tls_pending and not select([self._peer], [], [], 0)[0]:
-            return
+        if not tls_pending:
+            # select() refuses a socket whose number is above 1023.
+            with selectors.DefaultSelector() as ready:
+                ready.register(self._peer, selectors.EVENT_READ)
+                if not ready.select(0):
+                    return
         self._peer.settimeout(.2)
         try:
             data = self._peer.recv(16 * 1024)
