@@ -22,7 +22,8 @@ No database migration. Core is 0.0.20 and Connector is 0.0.19. Update the Connec
   Nexus stopped answering there. Nexus and the Connector now ask for up to 8192.
 - Start a session on macOS also when Nexus has more than 1024 open files. The new session ended at once.
 - Open a session on macOS also when its harness changes its program at the start, as Codex and Pi from
-  npm do. Now and then it failed with "No such process", although the harness ran.
+  npm do. Now and then it failed with "No such process", although the harness ran. On a slow Mac, a
+  short command such as `claude --version`, which runs before a session, could fail in the same way.
 - Give a Pi session the MCP servers that run with the Python of a virtual environment. They could not
   find their packages on macOS and Linux.
 
