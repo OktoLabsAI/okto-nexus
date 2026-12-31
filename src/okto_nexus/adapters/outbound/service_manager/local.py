@@ -133,6 +133,10 @@ class LocalServerLifecycle:
         return result
 
     def _inspect_process(self, *, timeout=2.0):
+        try:
+            before = read_json(self.home / LAUNCH_NAME)
+        except (ValueError, OSError):
+            before = {}
         result = inspect_local_server(home=self.home, database=self.database,
             host=self.host, port=self.port, timeout=timeout)
         if result['state'] != 'stopped':
@@ -144,6 +148,8 @@ class LocalServerLifecycle:
         except (ValueError, OSError):
             return {**result, 'state': 'unknown', 'reason': 'LAUNCH_RECEIPT_UNAVAILABLE',
                 'next_action': 'Inspect the retained launch receipt before retrying.'}
+        if receipt.get('state') == 'owned' and before.get('state') == 'pending':
+            receipt = before  # The child took ownership after the look at the guards.
         if receipt.get('state') == 'pending':
             result = {**result, 'launch_recovery': {'receipt_revision': document_revision(receipt),
                 'state': 'pending', 'action': 'recover-start'}}

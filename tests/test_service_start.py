@@ -12,6 +12,7 @@ import pytest
 
 from okto_nexus.adapters.inbound.cli.service import run_service
 from okto_nexus.adapters.outbound.service_manager.context import atomic_json, execution_context, read_json
+from okto_nexus.adapters.outbound.service_manager.inspection import inspect_local_server
 from okto_nexus.adapters.outbound.service_manager.local import LocalServerLifecycle, launch_exclusion
 from okto_nexus.application.service_lifecycle import ServiceLifecycle
 from okto_nexus.bootstrap.local_discovery import LocalDiscoveryConfiguration
@@ -108,6 +109,26 @@ def test_status_waits_while_another_cli_prepares_before_launch_receipt(tmp_path)
         assert not (adapter.home / 'service-launch.json').exists()
         result = adapter.inspect()
         assert result['state'] == 'starting' and result['reason'] == 'CONCURRENT_START'
+
+
+@pytest.mark.parametrize('before,after,expected', [
+    ({'state': 'pending'}, {'state': 'owned'}, ('starting', 'STARTUP_PENDING')),
+    ({'state': 'owned'}, {'state': 'failed', 'reason': 'STARTUP_FAILED'}, ('failed', 'STARTUP_FAILED')),
+    ({'state': 'owned'}, {'state': 'owned'}, ('stopped', 'NO_SERVICE_OWNER'))])
+def test_launch_that_changes_during_a_look_is_not_reported_as_stopped(tmp_path, monkeypatch, before, after, expected):
+    adapter = make_adapter(tmp_path)
+    adapter.home.mkdir()
+    path, launch = adapter.home / 'service-launch.json', {'token': 'one', 'pid': os.getpid()}
+    atomic_json(path, {**launch, **before})
+
+    def look(**options):
+        result = inspect_local_server(**options)  # The guards are free.
+        atomic_json(path, {**launch, **after})
+        return result
+
+    monkeypatch.setattr('okto_nexus.adapters.outbound.service_manager.local.inspect_local_server', look)
+    result = adapter.inspect()
+    assert (result['state'], result['reason']) == expected
 
 
 @pytest.mark.skipif(os.name != 'nt', reason='Windows CRT read handle denies DELETE sharing')
@@ -242,6 +263,28 @@ def test_lost_shutdown_response_is_recovered_by_correlated_durable_receipt():
     service = ServiceLifecycle(adapter, monotonic=lambda: 0, sleep=Mock())
     assert service.stop(timeout=1)['shutdown_outcome'] == 'drained'
     adapter.shutdown_receipt.assert_called_once_with('g')
+
+
+@pytest.mark.parametrize('force', [False, True])
+@pytest.mark.parametrize('reason', ['SERVICE_UNREACHABLE', 'INSTANCE_OWNERSHIP_UNCONFIRMED', 'INSTANCE_METADATA_UNAVAILABLE',
+                                    'STARTUP_PENDING', 'CONCURRENT_START'])
+def test_stop_looks_again_when_a_service_is_busy_or_still_starts(reason, force):
+    adapter, silent, now = Mock(), {'state': 'degraded', 'generation': None, 'reason': reason}, [0]
+    adapter.inspect.side_effect = [silent, silent, {'state': 'ready', 'generation': 'g'}, {'state': 'stopped'}]
+    adapter.request_stop.return_value = {'state': 'stopping', 'shutdown': {'state': 'DRAINED'}}
+    service = ServiceLifecycle(adapter, monotonic=lambda: now[0], sleep=lambda seconds: now.__setitem__(0, now[0] + seconds))
+    result = service.stop(timeout=30, **({'force': True, 'expected_generation': 'g'} if force else {}))
+    assert (result['state'], result['shutdown_outcome']) == ('stopped', 'drained')
+    adapter.request_stop.assert_called_once()
+
+
+def test_stop_reports_a_service_that_never_answers_within_its_time():
+    adapter, now = Mock(), [0]
+    adapter.inspect.return_value = {'state': 'degraded', 'generation': None, 'reason': 'SERVICE_UNREACHABLE'}
+    service = ServiceLifecycle(adapter, monotonic=lambda: now[0], sleep=lambda seconds: now.__setitem__(0, now[0] + seconds))
+    assert service.stop(timeout=3) == adapter.inspect.return_value
+    assert 3 <= now[0] < 3.2
+    adapter.request_stop.assert_not_called()
 
 
 def test_unconfirmed_exit_does_not_authorize_restart():

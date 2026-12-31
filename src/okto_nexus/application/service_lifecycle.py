@@ -6,6 +6,9 @@ from ..domain.service_lifecycle import ServiceReadiness
 
 #: A shorter question fails on a slow computer, and then the service looks unreachable.
 _LAST_LOOK_SECONDS = .5
+#: Nobody saw the service this time. It can still run, or it starts now, so look again.
+_NOT_OBSERVED = {'SERVICE_UNREACHABLE', 'INSTANCE_OWNERSHIP_UNCONFIRMED', 'INSTANCE_METADATA_UNAVAILABLE',
+                 'STARTUP_PENDING', 'CONCURRENT_START'}
 
 
 class ServiceLifecycle:
@@ -64,6 +67,9 @@ class ServiceLifecycle:
             raise ValueError('Expected generation applies only to an explicit force decision.')
         deadline = self.monotonic() + timeout
         before = self.adapter.inspect(timeout=min(2, timeout))
+        while before.get('reason') in _NOT_OBSERVED and (remaining := deadline - self.monotonic()) > 0:
+            self.sleep(min(.1, remaining))
+            before = self.adapter.inspect(timeout=min(2, max(_LAST_LOOK_SECONDS, remaining)))
         if force and before.get('generation') != expected_generation:
             return {**before, 'state': 'failed', 'reason': 'INSTANCE_CHANGED',
                     'next_action': 'Inspect the current generation; no force was requested.'}
