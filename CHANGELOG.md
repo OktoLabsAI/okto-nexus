@@ -4,6 +4,15 @@ All notable changes to Okto Nexus are documented in this file.
 
 ## Unreleased
 
+### 0.6.1
+
+No database migration. Core stays at 0.0.19 and Connector at 0.0.18.
+
+- Simplify the queries of Home and of the waiting work. With the audience of the policies,
+  0.6.0 came close to the limit of an older SQLite, such as 3.45 in Ubuntu 24.04.
+- Open the session of a one-shot agent as soon as a handoff or a held message reaches it. It could
+  wait up to 10 seconds.
+
 ### 0.6.0
 
 Migration 199 adds the Administrator, migration 200 examines waiting work again after a policy
