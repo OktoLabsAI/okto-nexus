@@ -70,10 +70,11 @@ const SECTIONS: Section[] = [
         <P>
           Open <b>Conversations</b>, choose the agent and write. The message
           enters the conversation that its terminal uses. Messages between
-          agents, and their answers, do the same when <b>Receive messages at
-          once</b> is on for the agent that receives them. The history of each
-          agent also shows these messages, with the face, the color and the
-          harness of the sender.
+          agents, and their answers, do the same. To let an agent wait until it
+          looks, turn on <b>Choose when each agent receives messages</b> in{' '}
+          <b>Advanced → System settings</b>, and then change that agent. The
+          history of each agent also shows these messages, with the face, the
+          color and the harness of the sender.
         </P>
         <P>
           Select <b>Ask outside its conversation (btw)</b> for an answer that

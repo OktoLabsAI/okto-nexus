@@ -9,8 +9,13 @@ okto-nexus serve --host 127.0.0.1     # only this computer can reach it
 okto-nexus serve --home ~/nexus-work  # another data folder
 ```
 
-`okto-nexus serve --help` has all of them. By default, Nexus listens on all network interfaces, and
-other computers need a sign-in or a key.
+`okto-nexus serve --help` shows the main ones, and the
+[technical reference](https://github.com/OktoLabsAI/okto-nexus/blob/main/docs/reference.md#configuration)
+has all of them. By default, Nexus listens on all network interfaces, and other computers need a
+sign-in or a key.
+
+While you [connect another computer](computers.md) or have one connected, Nexus also opens port 8210 on
+the network, even with `--host 127.0.0.1`. That port accepts only the computers that you allowed.
 
 ## Run it in the background
 
@@ -54,6 +59,6 @@ to the internet.
 
 ## All settings
 
-**Advanced → System settings → Expert settings** has every parameter. The
+**Advanced → System settings → Expert settings** has the parameters that you can change in Nexus. The
 [technical reference](https://github.com/OktoLabsAI/okto-nexus/blob/main/docs/reference.md#configuration)
-has the environment variables and the command line options.
+has all the environment variables and command line options, also the ones that you set only at the start.

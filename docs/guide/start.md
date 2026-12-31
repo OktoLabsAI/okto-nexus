@@ -34,7 +34,7 @@ background, see [Run and update](settings.md#run-it-in-the-background).
 
 1. Select **Agents → New agent**.
 2. Give it a name.
-3. Choose its harness. Nexus shows only the ones that it finds on this computer.
+3. Choose its harness. The ones that Nexus does not find on this computer say **Not installed**.
 4. Choose the project folder.
 5. Select **Create and open**.
 
