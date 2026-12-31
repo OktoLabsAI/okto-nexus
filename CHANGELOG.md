@@ -12,6 +12,10 @@ No database migration. Core stays at 0.0.19 and Connector at 0.0.18.
   0.6.0 came close to the limit of an older SQLite, such as 3.45 in Ubuntu 24.04.
 - Open the session of a one-shot agent as soon as a handoff or a held message reaches it. It could
   wait up to 10 seconds.
+- Keep the last conversation first when an agent of Antigravity starts another one in its terminal.
+  On a slow computer, the next message could continue the earlier conversation.
+- Show an answer as delivered when it had to wait for its recipient to recover. Its relay state stayed
+  at `NO_ENDPOINT`, although the recipient got it.
 
 ### 0.6.0
 
