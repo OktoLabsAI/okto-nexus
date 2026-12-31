@@ -161,7 +161,10 @@ def test_another_machine_sees_the_state_and_not_the_words(world):  # noqa: F811
         agent = world.agent(client, "Reviewer")
         client.post(f"/api/v1/consoles/{agent}/ask", json={"text": "Secret, take long", "stateless": True})
         world.wait(lambda: activity(client, agent)["tasks"])
-        there = TestClient(client.app, base_url="http://nexus.example", client=("127.0.0.1", 50001))
+        account = {"username": "ana", "password": "a-long-password-1"}
+        assert client.post("/api/v1/operator-auth/account", json=account, headers={"x-nexus-ui": "1"}).status_code == 200
+        there = TestClient(client.app, base_url="http://nexus.example", client=("192.168.0.9", 50001))
+        there.post("/api/v1/operator-auth/login", json=account, headers={"x-nexus-ui": "1"})
         row = next(row for row in there.get("/api/v1/consoles").json()["data"]["items"] if row["agent_id"] == agent)
         assert row["activity"]["tasks"][0]["text"] is None and row["activity"]["tasks"][0]["from"] == "operator"
         client.post(f"/api/v1/consoles/{agent}/end", json={})

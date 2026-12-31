@@ -29,7 +29,7 @@ def ctx(tmp_path):
     deps = bootstrap({}, ["--home", str(tmp_path / "home")])
     app = build_app(deps)
     app.state.default_workspace_id = "ws-a"
-    with TestClient(app, client=LOOPBACK) as client:
+    with TestClient(app, client=LOOPBACK, base_url="http://127.0.0.1") as client:
         yield deps, client
 
 
