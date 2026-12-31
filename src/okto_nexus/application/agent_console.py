@@ -567,13 +567,27 @@ class AgentConsoleService:
                     return True
             return bool(work)
 
-    async def retire(self, agent_id: str) -> None:
+    async def retire(self, agent_id: str, *, erased: bool = False) -> None:
         """The agent ends now. A computer that is away ends its terminal when it returns."""
         try:
             async with asyncio.timeout(5):
                 await self.close(agent_id)
         except (OktoNexusError, TimeoutError):
             pass
+        if erased:
+            await asyncio.to_thread(self._machines.get(None).forget, agent_id)
+
+    async def end_all(self, *, forget: bool) -> None:
+        """Before a database reset: what runs now cannot go on in the new history."""
+        def known():
+            with self._factory.unit_of_work(write=False) as uow:
+                return [profile.agent_id for profile, _ in self._repository.profiles(uow)]
+
+        agents = {work.turn.agent_id for work in (*self._turns.values(), *self._calls.values())}
+        agents.update(agent_id for machine in self._machines.all().values() for agent_id in machine.running())
+        if forget:
+            agents.update(await asyncio.to_thread(known))
+        await asyncio.gather(*(self.retire(agent_id, erased=forget) for agent_id in agents))
 
     async def attach(self, agent_id: str):
         return (await asyncio.to_thread(self._machine_of, agent_id)).attach(agent_id)

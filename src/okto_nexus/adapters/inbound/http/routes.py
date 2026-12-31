@@ -2010,7 +2010,7 @@ def build_router() -> APIRouter:
             return _map_error(exc)
         if not removed:
             return _err(404, "NOT_FOUND", "agent not found")
-        await request.app.state.agent_console.retire(agent_id)
+        await request.app.state.agent_console.retire(agent_id, erased=True)
         return _ok({"agent_id": agent_id, "deleted": True})
 
     # ------------------------------------------------------------------ #
