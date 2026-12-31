@@ -34,10 +34,18 @@ restart the computer, or run `kill -9 <pid>` with the `pid` that `okto-nexus ser
   without a window, and a new question could then stay without an answer.
 - Start a new conversation when a new agent gets the name of a deleted one. On the computer of Nexus, it
   continued the conversation of the earlier agent.
+- Accept work while Nexus renews its list of installed harnesses. For a moment, it could refuse a message with
+  `inventory_not_fresh`, or close a session during its answer.
+- Stop a busy or starting service with `okto-nexus service stop`. The command gave up at once and the service
+  went on. On Python 3.11, Nexus could also wait for ever at the end.
+- Keep `okto-nexus connect` open when it has more than 1,024 open files. The viewer closed without a reason.
 - Say in System settings that a change is not saved, also when you saved another one before. After a new user
   name for the operator, **Save changes** stayed disabled until you opened the page again.
 - Correct Help: a new agent receives messages at once, and a setting shows the option for each agent.
 - Complete the options in `docs/reference.md`, and correct names of pages that changed.
+
+**Known problem:** on Linux, Nexus can very rarely stay open when you stop it while a harness ends. It was the same
+in earlier versions. `okto-nexus service status --json` shows its `pid`, and `kill -9 <pid>` ends it.
 
 ## 0.6.1 - 2026-12-31
 
