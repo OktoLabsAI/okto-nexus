@@ -67,7 +67,7 @@ export function ConsolesView({projects, open, onOpened, onMessage}: {
     {error && <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}
       <button className="btn btn-secondary ml-3" onClick={() => void load()}>Try again</button></p>}
     {data && !data.allowed && <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-900/30 dark:text-amber-100">
-      Terminals open only on the machine where Nexus runs. Its administrator can allow other machines in the Server settings.</p>}
+      Terminals open only on the computer of Nexus. If you are there, open <code>http://127.0.0.1:{location.port || '80'}</code>. From another computer, use an SSH tunnel.</p>}
     {panel?.kind !== 'computer' && computers?.pending.map(item => <p key={item.id} role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-900/30 dark:text-amber-100">
       <span className="mr-auto"><b>{item.name}</b> wants to connect to this Nexus.</span><button className="btn btn-secondary" onClick={() => setPanel({kind: 'computer'})}>Review</button></p>)}
     {data?.allowed && data.harnesses.filter(harness => harness.unconfirmed && items.some(item => item.harness === harness.id && !item.machine)).map(harness =>

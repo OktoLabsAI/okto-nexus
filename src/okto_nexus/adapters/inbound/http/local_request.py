@@ -32,7 +32,8 @@ def host_name(value: str) -> str:
 
 
 def is_loopback(name: str) -> bool:
-    if name == "localhost":
+    name = name.removesuffix(".")
+    if name == "localhost" or name.endswith(".localhost"):
         return True
     try:
         address = ip_address(name)
@@ -52,27 +53,33 @@ def through_proxy(connection: HTTPConnection) -> bool:
                    for name in connection.headers.keys()))
 
 
-def _names_this_computer(connection: HTTPConnection, address: str | None = None) -> bool:
+def _names_this_computer(connection: HTTPConnection, by_name: bool, address: str | None = None) -> bool:
     hosts = connection.headers.getlist("host")
     if len(hosts) != 1:
         return False
     name = host_name(hosts[0])
     if is_loopback(name) or address is not None and name == address:
         return True
-    # A program here can also use the name of the computer. It then names the port of
-    # Nexus too, and the address of a proxy has another one.
+    if not by_name:
+        return False
+    # These names come with the port of Nexus. The address of a proxy has another one.
+    here = socket.gethostname().lower()
     server = connection.scope.get("server") or (None, None)
-    return name == socket.gethostname().lower() and hosts[0].endswith(f":{server[1]}")
+    return name in {"0.0.0.0", "::", here, here.partition(".")[0]} and hosts[0].endswith(f":{server[1]}")
 
 
-def from_this_computer(connection: HTTPConnection) -> bool:
+def from_this_computer(connection: HTTPConnection, *, by_name: bool = False) -> bool:
     """A direct call from a program or a browser on this computer.
 
     It does not say that a page of Nexus made the call. For a browser, the caller must
     also examine ``Origin``.
+
+    ``by_name`` also accepts the name of the computer and ``0.0.0.0``, for the scripts that
+    use them. Another page can sometimes make such a name lead here, so never use it for
+    something with the power of a shell.
     """
     return bool(connection.client and is_loopback(connection.client.host)
-                and _names_this_computer(connection) and not through_proxy(connection))
+                and _names_this_computer(connection, by_name) and not through_proxy(connection))
 
 
 def at_this_computer(connection: HTTPConnection) -> bool:
@@ -80,8 +87,8 @@ def at_this_computer(connection: HTTPConnection) -> bool:
 
     Both ends then have the same address. This is not enough to skip the sign-in.
     """
-    if from_this_computer(connection):
+    if from_this_computer(connection, by_name=True):
         return True
     address = (connection.scope.get("server") or (None,))[0]
     return bool(address and connection.client and connection.client.host == address
-                and _names_this_computer(connection, address.lower()) and not through_proxy(connection))
+                and _names_this_computer(connection, True, address.lower()) and not through_proxy(connection))

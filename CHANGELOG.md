@@ -19,9 +19,9 @@ No database migration. Core is 0.0.20 and Connector is 0.0.19.
   keep working.
 - Correct the guide. It recommended a proxy with HTTPS for access from another network. It now shows an SSH
   tunnel, which also opens the terminals and the Administrator.
-- Nothing else changes on the computer of Nexus: browsers, the command line, scripts and harnesses work as before.
-  A script that calls Nexus with a name from the `hosts` file must now use `127.0.0.1`, `localhost` or the
-  name of the computer.
+- On the computer of Nexus, browsers, the command line, scripts and harnesses work as before with
+  `127.0.0.1`, `localhost` or the name of the computer. A name from the `hosts` file and a program that uses
+  HTTP/1.0 are now refused, because a proxy looks the same.
 - Correct Help: a new agent receives messages at once, and a setting shows the option for each agent.
 - Complete the options in `docs/reference.md`, and correct names of pages that changed.
 

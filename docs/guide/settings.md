@@ -72,11 +72,15 @@ Then open `http://127.0.0.1:8202` there. SSH encrypts the connection and examine
 it is the same as if you sat at its computer, with terminals and the Administrator. You do not need to
 change the option above.
 
+If port 8202 is already in use on the other computer, change the first number, for example
+`-L 9000:127.0.0.1:8202`, and open `http://127.0.0.1:9000`. The second number is the port of Nexus.
+
 ### Do not put a proxy in front of Nexus
 
 Do not point a reverse proxy, a public tunnel or a forwarded port of your router at Nexus. Nexus needs no
 sign-in on its own computer, and a proxy there makes its visitors look like you. Nexus refuses a request
-that shows a sign of a proxy, but some proxies show none.
+that shows a sign of a proxy, but some proxies show none. With its defaults, a recent nginx or HAProxy
+still gives its visitors everything, also in this version and with **Open Nexus only on this computer**.
 
 Before 0.6.2, Nexus recognized fewer of these signs, and this page recommended a proxy. If you use one,
 remove it. If other people could reach it, also look at your agents, their keys and the operator account.

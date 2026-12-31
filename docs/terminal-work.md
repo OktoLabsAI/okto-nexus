@@ -258,7 +258,8 @@ recorded in the queue remains with the session.
 okto-nexus session receipt --id HARNESS_ID --workspace-id WORKSPACE_ID --session-id SESSION_ID --operator-profile OPERATOR --owner-generation GENERATION --intent INTENT
 ```
 
-Use the operator's Nexus server address over HTTPS from another machine.
+From another machine, use an
+[SSH tunnel](guide/settings.md#use-everything-also-from-another-network) to the Nexus server.
 
 On a Connector host with the Nexus CLI and a saved human operator login,
 `okto-nexus-connector connect -i --operator-profile OPERATOR` offers the native
@@ -302,7 +303,7 @@ okto-nexus session receipt --id HARNESS_ID --workspace-id WORKSPACE_ID --session
 ```
 
 For Pi hosted by Connector, the same commands use the selected Nexus server.
-Use HTTPS from a different machine. Ctrl+R reviews reorientation at the next
+From a different machine, use an SSH tunnel. Ctrl+R reviews reorientation at the next
 boundary and Ctrl+X reviews interruption of the current run. The review
 requires a confirmed active run and a Connector that supports exact-run
 controls. Confirming interruption pauses the session queue.

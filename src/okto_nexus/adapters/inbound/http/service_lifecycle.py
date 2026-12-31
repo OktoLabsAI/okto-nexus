@@ -31,7 +31,7 @@ def build_router(lock) -> APIRouter:
     identity = server_instance_id(lock.home_dir, lock.db_path) if lock is not None else None
 
     def authorize(request):
-        if not from_this_computer(request):
+        if not from_this_computer(request, by_name=True):
             return JSONResponse({'ok': False, 'error': {'code': 'PERMISSION_DENIED',
                 'message': 'Service lifecycle inspection requires the local operator channel.'}}, status_code=403)
         try:

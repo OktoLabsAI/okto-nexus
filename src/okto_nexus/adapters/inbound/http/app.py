@@ -390,7 +390,7 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
             # Same-machine trust, but never for a request that names another host,
             # nor for a cross-origin / DNS-rebound BROWSER request that merely
             # rides the loopback socket (CSRF).
-            if not human and not (from_this_computer(request) and _loopback_trust_ok(request)):
+            if not human and not (from_this_computer(request, by_name=True) and _loopback_trust_ok(request)):
                 return err(
                     403,
                     "CROSS_ORIGIN_BLOCKED",

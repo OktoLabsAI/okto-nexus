@@ -1,8 +1,8 @@
 """Persistent agents and their terminal in the dashboard.
 
 A console has the power of a shell, so its access rule is narrower than the
-rest of the dashboard: a direct request from this machine, or a signed-in
-operator over HTTPS when remote consoles are enabled.
+rest of the dashboard: a direct request from this machine that uses a loopback
+name, or a signed-in operator over HTTPS when remote consoles are enabled.
 """
 
 from __future__ import annotations

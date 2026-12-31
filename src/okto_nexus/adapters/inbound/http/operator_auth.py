@@ -180,7 +180,7 @@ def local_operator_request(request):
     from .app import _loopback_trust_ok
     return bool(request.headers.get('x-nexus-operator-session-required') != '1'
                 and getattr(request.app.state, 'local_open', True)
-                and from_this_computer(request) and _loopback_trust_ok(request))
+                and from_this_computer(request, by_name=True) and _loopback_trust_ok(request))
 
 
 def same_origin_request(request):

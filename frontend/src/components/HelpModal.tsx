@@ -796,8 +796,9 @@ okto-nexus --help           # command reference; MCP uses HTTP /mcp`}</Code>
           Nexus only on this computer in Advanced → System settings, and configure a
           username and password in Operator access. Sessions last eight hours; Sign out
           ends the session, and changing the password signs out all sessions.
-          MCP and Connector continue to use agent API keys. Use HTTPS to
-          encrypt remote sign-in and session traffic.
+          MCP and Connector continue to use agent API keys. From
+          another network, use an SSH tunnel: it encrypts everything, and it also
+          opens the terminals.
         </P>
       </>
     ),
