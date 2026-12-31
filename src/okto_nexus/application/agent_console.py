@@ -56,6 +56,9 @@ from .agent_options import agent_options, refuse_unknown
 from .console_errors import console_errors, is_offline
 from .ports import AgentConsoleRepository, Clock, ConsoleMachine, ConsoleMachines
 
+#: How long the first list after a start waits for the installed harnesses.
+_FIRST_LOOK_SECONDS = 5.0
+
 
 @dataclass(frozen=True)
 class _Work:
@@ -150,6 +153,12 @@ class AgentConsoleService:
             lookup = self._lookups.get(machine_id)
             if lookup is None or lookup.done():
                 self._lookups[machine_id] = asyncio.create_task(read(machine_id, machine), name="agent-console-versions")
+
+    async def first_look(self) -> None:
+        """After a start, the first list waits for the harnesses of this computer. Without it, none seems installed."""
+        lookup = self._lookups.get(None)
+        if None not in self._installed and lookup is not None:
+            await asyncio.wait({lookup}, timeout=_FIRST_LOOK_SECONDS)
 
     def _confirmed(self) -> set[tuple[str, str]]:
         with self._factory.unit_of_work(write=False) as uow:

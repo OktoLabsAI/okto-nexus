@@ -8,6 +8,8 @@ All notable changes to Okto Nexus are documented in this file.
 
 No database migration. Core is 0.0.20 and Connector is 0.0.19. Update the Connector on your other computers too.
 
+- Show the installed harnesses at once after a start. For up to 10 seconds, the form of a new agent said
+  that none was installed.
 - Simplify the queries of Home and of the waiting work. With the audience of the policies,
   0.6.0 came close to the limit of an older SQLite, such as 3.45 in Ubuntu 24.04.
 - Open the session of a one-shot agent as soon as a handoff or a held message reaches it. It could
