@@ -13,8 +13,9 @@ def drain_pending(deps):
         if not uow.connection.execute(
                 "SELECT 1 FROM runtime_pending_deliveries WHERE status='waiting' LIMIT 1").fetchone():
             return
-    from ..adapters.inbound.mcp.tools.messages import build_service
+    from ..adapters.inbound.mcp.tools.messages import build_service, wake_runtime
     service=build_service(deps)
+    admitted = False
     with deps.connection_factory.unit_of_work() as uow:
         conn=uow.connection
         automatic_recovery = defaults(conn)['automatic_recovery']
@@ -41,6 +42,7 @@ def drain_pending(deps):
                     result_source=json.loads(row['result_source_json']) if row['result_source_json'] else None)
                 if op:
                     conn.execute("UPDATE runtime_pending_deliveries SET status='submitted' WHERE delivery_id=?",(row['delivery_id'],))
+                    admitted = True
                 else:
                     from .runtime_policy import effective
                     if not effective(conn, row['recipient_agent_id'])['runtime_enabled']:
@@ -58,6 +60,9 @@ def drain_pending(deps):
                 conn.execute("UPDATE runtime_pending_deliveries SET status=?,attempts=attempts+1,reason=? WHERE delivery_id=?",
                     ('waiting' if transient else 'attention', getattr(error,'code','RECOVERY_ADMISSION_FAILED'),row['delivery_id']))
                 service.notify_chain_limit(uow, error, agent_id=row['from_agent_id'], now=deps.clock.now_iso())
+    if admitted:
+        # A one-shot call can wait for a session that only the owner opens.
+        wake_runtime(deps)
 
 
 def mark_recovery_attention(owner):

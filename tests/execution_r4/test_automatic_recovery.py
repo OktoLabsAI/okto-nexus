@@ -76,6 +76,9 @@ def test_waiting_message_admitted_once_or_left_to_mcp(connected_local,monkeypatc
     with deps.connection_factory.unit_of_work() as uow:
         uow.connection.execute("UPDATE execution_executors SET control_state='RECOVERING'")
     mid=sender(setup,monkeypatch)('operator')
+    from okto_nexus.adapters.inbound.mcp.tools import messages
+    woken=[]
+    monkeypatch.setattr(messages,'wake_runtime',woken.append)
     with deps.connection_factory.unit_of_work() as uow:
         assert uow.connection.execute('SELECT status FROM runtime_pending_deliveries').fetchone()[0]=='waiting'
         assert uow.connection.execute('SELECT COUNT(*) FROM delivery_outbox').fetchone()[0]==0
@@ -86,6 +89,12 @@ def test_waiting_message_admitted_once_or_left_to_mcp(connected_local,monkeypatc
     with deps.connection_factory.unit_of_work(write=False) as uow:
         assert uow.connection.execute('SELECT COUNT(*) FROM delivery_outbox').fetchone()[0]==(0 if claimed else 1)
         assert uow.connection.execute('SELECT status FROM runtime_pending_deliveries').fetchone()[0]==('resolved' if claimed else 'submitted')
+    # The owner must hear of it: a one-shot call can need a session that only the owner opens.
+    deadline = time.monotonic() + 5
+    while not claimed and not woken:
+        assert time.monotonic() < deadline
+        time.sleep(.02)
+    assert len(woken) == (0 if claimed else 1)
 
 
 def test_disabled_recovery_keeps_conflict(connected_local,monkeypatch):
