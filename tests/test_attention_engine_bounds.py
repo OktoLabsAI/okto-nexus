@@ -1,5 +1,7 @@
 """Whole-engine batch reads across distinct actors and cooperative time limits."""
+import importlib
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -111,3 +113,15 @@ def test_kind_filter_avoids_unrelated_authority_graph_and_preserves_exact_counts
     assert result['total'] == len(result['items']) == 4
     assert all(item['kind'] == 'delivery_parked' for item in result['items'])
     assert not any('FROM execution_session_capabilities' in statement for statement in statements)
+
+
+@pytest.mark.parametrize('family', query_module._FAMILIES)
+def test_sources_leave_room_for_the_queries_around_them(family):
+    """The parser of an older SQLite (3.45 in Ubuntu 24.04) accepts few levels, and
+    Home nests every source. Newer versions have no such limit and hide the problem."""
+    source = importlib.import_module('okto_nexus.adapters.outbound.sqlite.attention_' + family).SOURCE_SQL
+    level = deepest = 0
+    for part in re.sub(r"'[^']*'", '', source):
+        level += (part == '(') - (part == ')')
+        deepest = max(deepest, level)
+    assert level == 0 and deepest <= 8

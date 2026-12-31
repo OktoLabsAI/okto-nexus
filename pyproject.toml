@@ -4,13 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "okto-nexus"
-version = "0.6.0"
-description = "Okto Nexus - Local Agent Coordination Bus (MCP server + dashboard)"
+version = "0.6.1"
+description = "Run a team of AI agents on your own computer. Claude Code, Codex, Antigravity and Pi share the work, and you talk to all of them in one place."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Elastic License 2.0 + SaaS/Branding Addendum" }
 authors = [{ name = "Okto Labs" }]
 keywords = [
+    "ai-agents",
+    "coding-agents",
+    "claude-code",
+    "codex",
+    "antigravity",
+    "pi",
     "mcp",
     "model-context-protocol",
     "multi-agent",
@@ -31,7 +37,7 @@ classifiers = [
     "Topic :: System :: Distributed Computing",
 ]
 dependencies = [
-    "okto-nexus-connector-core==0.0.19",
+    "okto-nexus-connector-core==0.0.20",
     # Nexus uses the MCP Python SDK v1 FastMCP API.  Keep v2 as an explicit
     # migration instead of accepting a breaking major during installation.
     "mcp>=1.0,<2",
@@ -39,8 +45,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://nexus.oktolabs.ai"
-Documentation = "https://github.com/OktoLabsAI/okto-nexus#readme"
+Homepage = "https://oktolabs.ai/platform/nexus/"
+Documentation = "https://oktolabs.ai/platform/nexus/docs/"
+Changelog = "https://github.com/OktoLabsAI/okto-nexus/blob/main/CHANGELOG.md"
 Repository = "https://github.com/OktoLabsAI/okto-nexus"
 Issues = "https://github.com/OktoLabsAI/okto-nexus/issues"
 

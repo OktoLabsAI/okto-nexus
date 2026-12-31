@@ -153,6 +153,10 @@ class ServeFixture:
         attempt = 0
         while True:
             inventory = self.client.get('/v1/runtime/executors/' + executor + '/inventory')
+            if inventory.status_code == 404 and time.monotonic() < deadline:
+                # The server answers before it publishes its first inventory.
+                time.sleep(.02)
+                continue
             assert inventory.status_code == 200, inventory.text
             view = inventory.json()
             snapshot = view['snapshot']

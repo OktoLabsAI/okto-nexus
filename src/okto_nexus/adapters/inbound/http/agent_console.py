@@ -69,6 +69,8 @@ class SessionBody(BaseModel):
 
 class CreateBody(ProfileBody):
     name: str = Field(min_length=1, max_length=100)
+    #: A new agent takes part at once. A change of an agent says what it wants.
+    answers_messages: bool = True
     preset_id: str | None = None
     #: A session of the harness that becomes the first conversation. It brings its own folder.
     session: SessionBody | None = None
@@ -175,6 +177,7 @@ def build_router() -> APIRouter:
             service = request.app.state.agent_console
             service.look_up_versions()
             items = await service.describe()
+            await service.first_look()
             harnesses = await anyio.to_thread.run_sync(service.harnesses)
         except OktoNexusError as error:
             return _map_error(error)
@@ -184,7 +187,8 @@ def build_router() -> APIRouter:
                 item["project"] = PurePath(item["project"]).name
                 item["instructions"] = None
                 item["activity"]["tasks"] = [task | {"text": None} for task in item["activity"]["tasks"]]
-        return _ok({"allowed": allowed, "harnesses": harnesses, "items": items})
+        return _ok({"allowed": allowed, "harnesses": harnesses, "items": items,
+                    "message_choice": request.app.state.deps.config.console_message_choice})
 
     @router.get("/consoles/options")
     async def list_options(request: Request, harness: str | None = None, machine: str | None = None):

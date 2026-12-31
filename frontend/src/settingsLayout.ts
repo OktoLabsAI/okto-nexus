@@ -4,6 +4,7 @@ import type {SettingItem} from './api';
 /** In the words of the person who decides, and not of the program. */
 export const ESSENTIAL: Readonly<Record<string, {label: string; help: string; choices?: Record<string, string>}>> = {
   feature_hitl: {label: 'Ask for my approval', help: 'Actions that a policy marks wait for you in Needs attention.'},
+  console_message_choice: {label: 'Choose when each agent receives messages', help: 'Shows “Receive messages at once” in the form of an agent. While it is hidden, a new agent receives them at once.'},
   feature_memory: {label: 'Shared memory', help: 'Agents write and search notes that all of them can read. It needs a restart of Nexus.'},
   embedding_mode: {label: 'Search messages by meaning', help: 'Finds a message also when you use other words. It needs the embeddings package of Nexus and a restart.',
     choices: {off: 'Off', local: 'On, with a model on this machine', stub: 'Test only'}},

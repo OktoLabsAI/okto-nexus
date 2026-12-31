@@ -4,6 +4,33 @@ All notable changes to Okto Nexus are documented in this file.
 
 ## Unreleased
 
+### 0.6.1
+
+No database migration. Core is 0.0.20 and Connector is 0.0.19. Update the Connector on your other computers too.
+
+- A new agent receives messages at once, so that it takes part in the team from its first minute. The form
+  no longer asks for it. **Choose when each agent receives messages** in System settings shows the option
+  again. Your existing agents keep their choice.
+- Show the installed harnesses at once after a start. For up to 10 seconds, the form of a new agent said
+  that none was installed.
+- Simplify the queries of Home and of the waiting work. With the audience of the policies,
+  0.6.0 came close to the limit of an older SQLite, such as 3.45 in Ubuntu 24.04.
+- Open the session of a one-shot agent as soon as a handoff or a held message reaches it. It could
+  wait up to 10 seconds.
+- Keep the last conversation first when an agent of Antigravity starts another one in its terminal.
+  On a slow computer, the next message could continue the earlier conversation.
+- Show an answer as delivered when it had to wait for its recipient to recover. Its relay state stayed
+  at `NO_ENDPOINT`, although the recipient got it.
+- Keep working with many sessions at once. A macOS terminal gives a program only 256 open files, and
+  Nexus stopped answering there. Nexus and the Connector now ask for up to 8192.
+- Start a session on macOS also when Nexus has more than 1024 open files. The new session ended at once.
+- Open a session on macOS also when its harness changes its program at the start, as Codex and Pi from
+  npm do. Now and then it failed with "No such process", although the harness ran. On a slow Mac, a
+  short command such as `claude --version`, which runs before a session, could fail in the same way.
+- Give a Pi session the MCP servers that run with the Python of a virtual environment. They could not
+  find their packages on macOS and Linux.
+- Add a user guide in `docs/guide`, and move the technical part of the README to `docs/reference.md`.
+
 ### 0.6.0
 
 Migration 199 adds the Administrator, migration 200 examines waiting work again after a policy

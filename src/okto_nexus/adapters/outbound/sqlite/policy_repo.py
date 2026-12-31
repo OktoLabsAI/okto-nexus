@@ -33,7 +33,10 @@ _UNSET = "__unset__"
 
 def policy_audiences(agent: str) -> str:
     """SQL for the audience of each policy that the row ``agent`` has now, as a
-    JSON list. The same choice as ``domain.policy.resolve_effective_sources``."""
+    JSON list. The same choice as ``domain.policy.resolve_effective_sources``.
+
+    A large query must select this in a step of its own and join the step. The parser of an
+    older SQLite (3.45 in Ubuntu 24.04) accepts few levels, and Home nests these queries."""
     return f"""(SELECT json_group_array(json(source.audience)) FROM (
         SELECT CASE b.source WHEN 'inline' THEN b.audience ELSE (
             SELECT v.audience FROM policy_versions v WHERE v.policy_id = b.policy_id AND v.version =

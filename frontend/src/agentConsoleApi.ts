@@ -38,7 +38,7 @@ export interface HarnessSession {
 export interface Folder {name: string; path: string}
 /** ``parents`` goes from the disk to the open folder, which is the last one. */
 export interface FolderList {path: string; home: string; parents: Folder[]; folders: Folder[]; truncated: boolean}
-export interface ConsoleList {allowed: boolean; harnesses: ConsoleHarness[]; items: ConsoleAgent[]}
+export interface ConsoleList {allowed: boolean; harnesses: ConsoleHarness[]; items: ConsoleAgent[]; message_choice: boolean}
 export interface ConsoleDefinition {
   harness: string; project_root: string; model: string | null; instructions: string | null; permission_mode: string | null;
   thinking: string | null; answers_messages: boolean; accepts_calls: boolean; nexus_tools: boolean; creates_agents: boolean; creates_elsewhere: boolean; machine_id: string | null;

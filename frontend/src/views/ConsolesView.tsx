@@ -118,7 +118,7 @@ export function ConsolesView({projects, open, onOpened, onMessage}: {
       onSession={(machine, harness, session) => setPanel({kind: 'form', agent: null, from: {machine, harness, session}})} onClose={() => {setPanel(null); void load();}} onChanged={load}/>}
     {panel?.kind === 'computer' && <ConnectComputer onClose={() => {setPanel(null); void load();}} onChanged={() => void load()}
       onNewAgent={machine => void load().then(() => setPanel({kind: 'form', agent: null, machine}))}/>}
-    {panel?.kind === 'form' && data && <AgentDefinitionForm agent={panel.agent} from={panel.from} machine={panel.machine} machines={machines} others={everyone} harnesses={data.harnesses}
+    {panel?.kind === 'form' && data && <AgentDefinitionForm agent={panel.agent} from={panel.from} machine={panel.machine} machines={machines} others={everyone} harnesses={data.harnesses} messageChoice={data.message_choice}
       projects={projectsOn} onClose={() => setPanel(null)} onAccess={agentId => setPanel({kind: 'access', agentId})}
       onOtherSession={() => setPanel({kind: 'connect', startOn: panel.from?.machine, startWith: MCP_CLIENTS.find(item => item.harness === panel.from?.harness)?.id})}
       onSaved={agentId => {const created = !panel.agent; void load().then(() => setPanel(created ? {kind: 'console', agentId} : null));}}/>}

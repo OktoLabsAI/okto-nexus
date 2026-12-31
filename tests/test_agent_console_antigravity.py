@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import http.server
 import json
 import subprocess
@@ -19,6 +20,7 @@ from test_agent_console import create, item, posix_only, read_until, say, stream
 from test_agent_console_answers import world  # noqa: F401
 from test_harness_sessions import ask, listed
 
+from okto_nexus.application.agent_console import AgentConsoleService
 from okto_nexus.domain.agent_console import ConsoleProfile
 
 pytestmark = posix_only
@@ -200,9 +202,22 @@ def test_the_companion_waits_until_the_person_trusts_the_folder(agy, monkeypatch
         client.post(END)
 
 
-def test_a_conversation_started_inside_antigravity_continues(agy):
+@pytest.mark.parametrize("late", [False, True])
+def test_a_conversation_started_inside_antigravity_continues(agy, monkeypatch, late):
     client, project, _root = agy
     make(client, project)
+    learn, named, allowed, learned = AgentConsoleService._learn, *(threading.Event() for _ in range(3))
+
+    async def record(self, *names):
+        """A slow computer writes the name of the first conversation when the second one is already open."""
+        named.set()
+        await asyncio.to_thread(allowed.wait, 30)
+        await learn(self, *names)
+        learned.set()
+
+    monkeypatch.setattr(AgentConsoleService, "_learn", record)
+    if not late:
+        allowed.set()
     client.post(OPEN, json={})
     with stream(client) as ws:
         ready(client, ws)
@@ -210,11 +225,15 @@ def test_a_conversation_started_inside_antigravity_continues(agy):
         read_until(ws, "Answer 1 to: one")
         first = until(lambda: item(client)["open_conversation"])
         until(lambda: state(client) == "idle")
+        assert not late or named.wait(10)
         say(ws, "/clear")
         read_until(ws, "CLEARED")
         say(ws, "two")
         read_until(ws, "Answer 1 to: two")
         second = until(lambda: (now := item(client)["open_conversation"]) != first and now)
+        until(lambda: state(client) == "idle")
+        allowed.set()
+        assert learned.wait(10)
         client.post(END)
     assert ask(client, "three") == "Answer 2 to: three"
     assert item(client)["conversations"][0]["id"] == second

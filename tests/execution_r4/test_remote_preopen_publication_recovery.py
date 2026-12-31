@@ -12,6 +12,7 @@ from okto_nexus.bootstrap.capacity_admission import build_capacity_admission
 from okto_nexus.bootstrap.handoff_runtime_attempts import build_handoff_runtime_attempts
 from okto_nexus.bootstrap.handoff_runtime_scheduler import build_handoff_runtime_candidates
 from okto_nexus.domain.base import iso_plus
+from okto_nexus.errors import OktoNexusError
 from test_binding_operator import onboarding
 from test_handoff_executor_selection import bind, running_pair
 from test_one_shot_runtime import query
@@ -60,9 +61,6 @@ def test_remote_preopen_publication_cut_reconciles_without_reexecuting(onboardin
                      target={'strategy': 'broadcast'}, payload='Do not replay this admitted task after a lost commit reply'))
             assert made['ok'], made
             hid = made['data']['handoff_id']
-            page = build_handoff_runtime_candidates(deps).prepare_page(
-                HandoffScheduleLease(hid, binding['workspace_id'], 0, 'publication-recovery', 0, 0, ''), limit=4)
-            assert len(page.attempt_ids) == 1
             attempts = build_handoff_runtime_attempts(deps)
             async def reserve_fresh(attempt_id):
                 async with asyncio.timeout(30):
@@ -70,12 +68,32 @@ def test_remote_preopen_publication_cut_reconciles_without_reexecuting(onboardin
                         try:
                             return await attempts.reserve(attempt_id)
                         except CoreError as error:
-                            if error.code != 'STALE_OBSERVATION':
+                            # The observation can expire before or after the send. A new
+                            # call finds the first reservation by its identity.
+                            if error.code not in ('STALE_OBSERVATION', 'NEEDS_RECONCILIATION'):
                                 raise
                             await asyncio.sleep(.05)
-            held = await reserve_fresh(page.attempt_ids[0])
-            assert held.state == 'RESERVED'
-            committed = attempts.claim(page.attempt_ids[0])
+            async def claim_fresh(handoff_id, owner):
+                """Do what the scheduler does: a refused claim releases its reservation, and a new page starts again."""
+                lease = HandoffScheduleLease(handoff_id, binding['workspace_id'], 0, owner, 0, 0, '')
+                async with asyncio.timeout(30):
+                    while True:
+                        page = build_handoff_runtime_candidates(deps).prepare_page(lease, limit=4)
+                        if not page.attempt_ids:
+                            assert page.reason == 'STALE_OBSERVATION', page
+                            await asyncio.sleep(.05)
+                            continue
+                        [identity] = page.attempt_ids
+                        held = await reserve_fresh(identity)
+                        assert held.state == 'RESERVED'
+                        try:
+                            return held, attempts.claim(identity)
+                        except OktoNexusError as error:
+                            if error.details.get('blockers') != ['inventory_not_fresh']:
+                                raise
+                        while (await attempts.release(identity)).active:
+                            await asyncio.sleep(.05)
+            held, committed = await claim_fresh(hid, 'publication-recovery')
             await build_capacity_admission(deps).consume(committed.operation_id)
             state = before
             try:
@@ -105,20 +123,8 @@ def test_remote_preopen_publication_cut_reconciles_without_reexecuting(onboardin
                 dict(workspace_id=binding['workspace_id'], from_agent_id='other', visibility='eligible',
                      target={'strategy': 'broadcast'}, payload='New work after confirmed preopening recovery'))
             assert fresh['ok'], fresh
-            # The reconnect ACK and a fresh capacity notification are distinct
-            # messages. Drive the same stale-observation retry as the scheduler.
-            async with asyncio.timeout(15):
-                while True:
-                    fresh_page = build_handoff_runtime_candidates(deps).prepare_page(
-                        HandoffScheduleLease(fresh['data']['handoff_id'], binding['workspace_id'], 0,
-                                             'fresh-recovery', 0, 0, ''), limit=4)
-                    if fresh_page.attempt_ids:
-                        break
-                    assert fresh_page.reason == 'STALE_OBSERVATION', fresh_page
-                    await asyncio.sleep(.05)
-            assert len(fresh_page.attempt_ids) == 1
-            assert (await reserve_fresh(fresh_page.attempt_ids[0])).state == 'RESERVED'
-            fresh_claim = attempts.claim(fresh_page.attempt_ids[0])
+            # The reconnect ACK and a fresh capacity notification are distinct messages.
+            _, fresh_claim = await claim_fresh(fresh['data']['handoff_id'], 'fresh-recovery')
             fresh_admission = await build_capacity_admission(deps).consume(fresh_claim.operation_id)
             async with asyncio.timeout(20):
                 while True:

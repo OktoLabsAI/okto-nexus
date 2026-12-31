@@ -31,5 +31,5 @@ time.
 Okto Nexus is designed for local or controlled single-tenant use. Operators are
 responsible for access control, TLS termination for remote deployments, host
 and filesystem security, secret handling, and timely upgrades. Review the
-security and limitations section of the [README](README.md#security-and-limitations)
+security and limitations section of the [reference](docs/reference.md#security-and-limitations)
 before deployment.

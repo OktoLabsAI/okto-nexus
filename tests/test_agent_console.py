@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -371,6 +372,25 @@ def until(check):
     while not check():
         assert time.monotonic() < deadline
         time.sleep(0.05)
+
+
+@posix_only
+def test_the_first_list_after_a_start_knows_the_installed_harnesses(setup):
+    client, _, _ = setup
+    assert harness(client)["available"] is True  # No earlier question and no second try.
+
+
+@posix_only
+def test_a_harness_that_does_not_tell_its_version_does_not_block_the_page(setup, monkeypatch):
+    client, _, _ = setup
+
+    async def silent(_):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr("nexus_connector_core.console.host.ConsoleHost.harnesses", silent)
+    monkeypatch.setattr("okto_nexus.application.agent_console._FIRST_LOOK_SECONDS", 0.2)
+    started = time.monotonic()
+    assert harness(client)["available"] is False and time.monotonic() - started < 5
 
 
 @posix_only

@@ -29,14 +29,17 @@ from test_runtime_policy_defaults import save
 
 
 async def reserve_when_fresh(attempts, attempt_id, *, seconds=10):
-    """The scheduler tries again after a stale observation, and so does this direct caller."""
+    """The scheduler tries again after a stale observation, and so does this direct caller.
+
+    The observation can expire before or after the send. A new call finds the first
+    reservation by its identity."""
     loop = asyncio.get_running_loop()
     until = loop.time() + seconds
     while True:
         try:
             return await attempts.reserve(attempt_id)
         except CoreError as error:
-            if error.code != 'STALE_OBSERVATION' or loop.time() > until:
+            if error.code not in ('STALE_OBSERVATION', 'NEEDS_RECONCILIATION') or loop.time() > until:
                 raise
         await asyncio.sleep(.1)
 
@@ -117,7 +120,10 @@ async def running_pair(onboarding, records, tmp_path, *, managed_native=False):
         # A Windows venv executable can be a redirector with a different PID
         # from the Python worker. Use the real interpreter so a crash cut
         # terminates the process that owns the Core journal and control link.
-        child = await asyncio.create_subprocess_exec(getattr(sys, '_base_executable', sys.executable), '-I', '-u',
+        # Elsewhere keep the venv: the macOS guardian starts with this
+        # interpreter and imports Core from its site-packages.
+        python = getattr(sys, '_base_executable', sys.executable) if os.name == 'nt' else sys.executable
+        child = await asyncio.create_subprocess_exec(python, '-I', '-u',
             str(Path(__file__).with_name('capacity_connector_process.py')),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=log,
             creationflags=0x08000000 if os.name == 'nt' else 0)

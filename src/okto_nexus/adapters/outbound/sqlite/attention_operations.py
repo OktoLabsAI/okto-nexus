@@ -102,30 +102,33 @@ WITH operations AS (
             WHERE l.server_id=o.server_id AND l.executor_id=o.executor_id AND l.operation_id=o.operation_id)
     WHERE (:workspace_id IS NULL OR o.workspace_id=:workspace_id)
       AND (:agent_id IS NULL OR o.subject_agent_id=:agent_id)
+), agent_audiences AS MATERIALIZED (
+    SELECT a.agent_id, {policy_audiences("a")} audiences FROM agents a
 ), available_handoffs AS (
     SELECT h.*,
         (SELECT d.updated_at FROM handoff_dependencies edge JOIN handoffs d ON d.handoff_id=edge.depends_on_id
          WHERE edge.handoff_id=h.handoff_id ORDER BY julianday(d.updated_at) DESC LIMIT 1) last_dependency_at
     FROM handoffs h LEFT JOIN agents creator ON creator.agent_id=h.from_agent_id
+        LEFT JOIN agent_audiences sending ON sending.agent_id=creator.agent_id
     WHERE h.status='OPEN' AND h.claimed_by IS NULL
       AND (:workspace_id IS NULL OR h.workspace_id=:workspace_id)
       AND (:agent_id IS NULL OR h.from_agent_id=:agent_id OR
           (json_extract(h.target,'$.strategy') IN ('direct','direct_with_fallback') AND json_extract(h.target,'$.agent_id')=:agent_id))
       AND NOT EXISTS(SELECT 1 FROM handoff_dependencies edge LEFT JOIN handoffs d ON d.handoff_id=edge.depends_on_id
           WHERE edge.handoff_id=h.handoff_id AND d.status IS NOT 'COMPLETED')
-      AND EXISTS(SELECT 1 FROM agents candidate WHERE candidate.is_active=1
+      AND EXISTS(SELECT 1 FROM agents candidate JOIN agent_audiences receiving USING(agent_id) WHERE candidate.is_active=1
           AND nexus_attention_handoff_eligible_v1(json_object(
               'handoff',json_object('workspace_id',h.workspace_id,'target',json(h.target),
                   'visibility',h.visibility,'created_at',h.created_at),
               'creator',json_object('agent_id',h.from_agent_id,'tags',json(COALESCE(creator.tags,'null')),
                   'comm_scope',json(COALESCE(creator.comm_scope,'null')),
-                  'policy_audiences',json({policy_audiences("creator")})),
+                  'policy_audiences',json(COALESCE(sending.audiences,'[]'))),
               'candidate',json_object('agent_id',candidate.agent_id,'workspace_id',h.workspace_id,
                   'role',candidate.role,'is_active',candidate.is_active,
                   'capabilities',json(COALESCE(candidate.capabilities,'[]')),
                   'tags',json(COALESCE(candidate.tags,'null')),
                   'comm_scope',json(COALESCE(candidate.comm_scope,'null')),
-                  'policy_audiences',json({policy_audiences("candidate")}),
+                  'policy_audiences',json(receiving.audiences),
                   'permissions',json(COALESCE(candidate.permissions,'null')))),:now)=1)
 ), waiting_handoffs AS (
     SELECT h.*,CASE WHEN julianday(last_dependency_at)>julianday(COALESCE(updated_at,created_at))

@@ -15,8 +15,9 @@ def test_pypi_project_metadata_is_complete() -> None:
 
     assert project["requires-python"] == ">=3.11"
     assert project["urls"] == {
-        "Homepage": "https://nexus.oktolabs.ai",
-        "Documentation": "https://github.com/OktoLabsAI/okto-nexus#readme",
+        "Homepage": "https://oktolabs.ai/platform/nexus/",
+        "Documentation": "https://oktolabs.ai/platform/nexus/docs/",
+        "Changelog": "https://github.com/OktoLabsAI/okto-nexus/blob/main/CHANGELOG.md",
         "Repository": "https://github.com/OktoLabsAI/okto-nexus",
         "Issues": "https://github.com/OktoLabsAI/okto-nexus/issues",
     }
