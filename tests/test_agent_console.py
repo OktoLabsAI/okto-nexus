@@ -592,6 +592,8 @@ def test_another_machine_needs_the_switch_https_and_a_login(setup):
     created = client.post("/api/v1/operator-auth/account", json=account, headers={"x-nexus-ui": "1"})
     assert created.status_code == 200, created.text
     assert remote.get("/api/v1/consoles").status_code == 401
+    assert remote.post("/api/v1/operator-auth/login", json=account, headers=ui).status_code == 403
+    deps.config.dashboard_local_only = False
     login = remote.post("/api/v1/operator-auth/login", json=account, headers=ui)
     assert login.status_code == 200, login.text
     listing = remote.get("/api/v1/consoles").json()["data"]
@@ -601,6 +603,9 @@ def test_another_machine_needs_the_switch_https_and_a_login(setup):
     assert refused.status_code == 403, refused.text
     deps.config.console_remote_enabled = True
     assert remote.get("/api/v1/consoles").json()["data"]["allowed"] is True
+    deps.config.dashboard_local_only = True
+    assert remote.post("/api/v1/consoles/code-reviewer/open", json={}, headers=ui).status_code == 403
+    deps.config.dashboard_local_only = False
     plain = TestClient(client.app, base_url="http://nexus.example", client=("10.0.0.9", 50000),
                        cookies=dict(remote.cookies))
     assert plain.post("/api/v1/consoles/code-reviewer/open", json={},

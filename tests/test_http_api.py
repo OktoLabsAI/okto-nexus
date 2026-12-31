@@ -411,8 +411,11 @@ def test_destructive_surfaces_are_operator_only_off_loopback(serve_env):
 def test_public_paths_do_not_require_a_key(serve_env):
     _, client, _ = serve_env
     assert client.get("/healthz").status_code == 200
-    assert client.get("/").status_code == 200
     assert client.get("/api/v1/info").status_code == 200
+    # The page is not for another computer until somebody allows it.
+    assert client.get("/").status_code == 403
+    client.app.state.deps.config.dashboard_local_only = False
+    assert client.get("/").status_code == 200
 
 
 def test_missing_unknown_and_revoked_keys_are_uniform_401(serve_env):

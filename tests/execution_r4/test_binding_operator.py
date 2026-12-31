@@ -19,7 +19,7 @@ from okto_nexus.errors import OktoNexusError
 @pytest.fixture
 def onboarding(tmp_path, request):
     deps = bootstrap({}, ["--home", str(tmp_path / "home"),
-                          "--feature-harness-integrations", "true",
+                          "--feature-harness-integrations", "true", "--dashboard-local-only", "false",
                           "--runtime-handoff-auto-claim-enabled", "false"])
     app = build_app(deps)
     headers = {}

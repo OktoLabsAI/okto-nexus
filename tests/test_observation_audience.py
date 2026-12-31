@@ -29,7 +29,7 @@ def environment(tmp_path, monkeypatch):
     from okto_nexus.bootstrap import embedded_inventory
     monkeypatch.setattr(embedded_inventory, 'discover_local_candidates',
                         lambda **_: SimpleNamespace(candidates=()))
-    deps = bootstrap({}, ['--home', str(tmp_path), '--feature-harness-integrations', 'false',
+    deps = bootstrap({}, ['--home', str(tmp_path), '--feature-harness-integrations', 'false', '--dashboard-local-only', 'false',
                           '--embedding-mode', 'off'])
     auth = AgentKeyAuthService(deps.repos.agents, deps.clock)
     ensure_operator_key(deps, auth)

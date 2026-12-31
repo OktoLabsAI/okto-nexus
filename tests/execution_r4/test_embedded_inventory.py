@@ -18,7 +18,9 @@ def app_for(home):
     # Most fixtures drive claim/admission boundaries explicitly. Do not let a
     # background scheduler race those injected cuts. Lifecycle/default tests
     # opt in separately and exercise the real automatic acquisition service.
+    # Several of them also sign in from another computer.
     deps = bootstrap({}, ["--home", str(home), "--feature-harness-integrations", "true",
+                          "--dashboard-local-only", "false",
                           "--runtime-handoff-auto-claim-enabled", "false"])
     return deps, build_app(deps)
 

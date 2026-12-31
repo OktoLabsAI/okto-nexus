@@ -46,7 +46,7 @@ def attention_env(tmp_path, monkeypatch):
     monkeypatch.setattr(embedded_inventory, "discover_local_candidates",
                         lambda **_: SimpleNamespace(candidates=()))
     deps = dependencies.bootstrap({}, ["--home", str(tmp_path / "home"),
-        "--feature-harness-integrations", "false", "--embedding-mode", "off"])
+        "--dashboard-local-only", "false", "--feature-harness-integrations", "false", "--embedding-mode", "off"])
     with deps.connection_factory.unit_of_work() as uow:
         for workspace in ("attention-one", "attention-two"):
             deps.repos.workspaces.upsert(uow, workspace_id=workspace, display_name=workspace)

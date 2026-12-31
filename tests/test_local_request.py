@@ -13,7 +13,9 @@ ACCOUNT = {"username": "ana", "password": "a-long-password-1"}
 
 @pytest.fixture(scope="module")
 def app(tmp_path_factory):
-    deps = bootstrap({}, ["--home", str(tmp_path_factory.mktemp("home")), "--embedding-mode", "off"])
+    # Without the setting, so that only this rule decides. test_dashboard_access.py tests the setting.
+    deps = bootstrap({}, ["--home", str(tmp_path_factory.mktemp("home")), "--embedding-mode", "off",
+                          "--dashboard-local-only", "false"])
     return build_app(deps)
 
 

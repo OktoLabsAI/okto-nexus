@@ -14,7 +14,7 @@ ACCOUNT = {'username': 'human', 'password': 'test-password-123'}
 
 @pytest.fixture
 def app(tmp_path):
-    deps = bootstrap({}, ['--home', str(tmp_path), '--feature-harness-integrations', 'false', '--embedding-mode', 'off'])
+    deps = bootstrap({}, ['--home', str(tmp_path), '--dashboard-local-only', 'false', '--feature-harness-integrations', 'false', '--embedding-mode', 'off'])
     return build_app(deps)
 
 
