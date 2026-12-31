@@ -164,8 +164,9 @@ def test_stale_canonical_publication_is_unconfirmed_not_missing(cli, capsys):
     c = cli
     owner = c.t.app.state.embedded_inventory_owner
     assert owner.published_batch is not None
+    previous = owner.publication.publication_sequence
     publication = c.client.portal.call(__import__('asyncio').to_thread, owner._publish, owner.published_batch, 120001)
-    assert publication.publication_sequence > owner.publication.publication_sequence
+    assert publication.publication_sequence > previous
     me = c.t.call('GET', PREFIX + '/connections/me')
     current = c.t.call('GET', PREFIX + '/agents/' + me['agent_id'] + '/runtime-options?executor_id=' + owner.key.executor_id)
     assert current['adapter_freshness']['codex_app_server'] == 'STALE'

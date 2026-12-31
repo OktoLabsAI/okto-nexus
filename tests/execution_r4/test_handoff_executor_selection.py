@@ -44,6 +44,39 @@ async def reserve_when_fresh(attempts, attempt_id, *, seconds=10):
         await asyncio.sleep(.1)
 
 
+def inventory_accepted(deps, binding):
+    """The Server has a fresh observation of this harness from the current connection.
+
+    A new connection first publishes a harness that it did not observe yet as PENDING.
+    An accepted publication of an older connection does not say that this is over."""
+    key = (binding['server_id'], binding['executor_id'])
+    marker = deps.execution_fresh_publications.get(key)
+    with deps.connection_factory.unit_of_work(write=False) as uow:
+        current = uow.connection.execute(
+            'SELECT c.publication_sequence,c.inventory_revision,s.observation_age_ms,'
+            's.canonical_projection,s.producer_instance_id FROM execution_inventory_current c '
+            'JOIN execution_inventory_snapshots s ON s.server_id=c.server_id '
+            'AND s.executor_id=c.executor_id AND s.publication_sequence=c.publication_sequence '
+            'WHERE c.server_id=? AND c.executor_id=?', key).fetchone()
+        selected = uow.connection.execute(
+            'SELECT b.*,ep.adapter_id,e.control_state,e.owner_instance_id FROM execution_bindings b '
+            'JOIN agent_endpoints ep ON ep.endpoint_id=b.endpoint_id '
+            'JOIN execution_executors e ON e.server_id=b.server_id AND e.executor_id=b.executor_id '
+            'WHERE b.server_id=? AND b.binding_id=?',
+            (binding['server_id'], binding['binding_id'])).fetchone()
+        return (current is not None and selected is not None
+                and selected['control_state'] == 'CONTROL_READY'
+                and current['producer_instance_id'] == selected['owner_instance_id']
+                and inventory_is_fresh(current, marker, selected['adapter_id'])
+                and accepts_binding(uow.connection, selected, current['inventory_revision'], *key))
+
+
+async def wait_inventory_accepted(deps, binding, *, seconds=30):
+    async with asyncio.timeout(seconds):
+        while not inventory_accepted(deps, binding):
+            await asyncio.sleep(.05)
+
+
 def bind(client, headers, proposal, name):
     _, apply = prepare_operator(client, headers, proposal)
     apply['client_intent_id'] = name + '-apply'
@@ -185,31 +218,7 @@ async def running_pair(onboarding, records, tmp_path, *, managed_native=False):
             while True:
                 states = [await command(i, 'status') for i in range(len(records))]
                 hosts = [registry.current_host(row[0]['server_id'], row[0]['executor_id']) for row in records]
-                fresh = client.app.state.inventory_fresh_publications
-                with deps.connection_factory.unit_of_work(write=False) as uow:
-                    accepted = []
-                    for binding, *_ in records:
-                        current = uow.connection.execute(
-                            'SELECT c.publication_sequence,c.inventory_revision,s.observation_age_ms,'
-                            's.canonical_projection FROM execution_inventory_current c '
-                            'JOIN execution_inventory_snapshots s ON s.server_id=c.server_id '
-                            'AND s.executor_id=c.executor_id AND s.publication_sequence=c.publication_sequence '
-                            'WHERE c.server_id=? AND c.executor_id=?',
-                            (binding['server_id'], binding['executor_id'])).fetchone()
-                        marker = fresh.get((binding['server_id'], binding['executor_id']))
-                        selected = uow.connection.execute(
-                            'SELECT b.*,ep.adapter_id,e.control_state FROM execution_bindings b '
-                            'JOIN agent_endpoints ep ON ep.endpoint_id=b.endpoint_id '
-                            'JOIN execution_executors e ON e.server_id=b.server_id AND e.executor_id=b.executor_id '
-                            'WHERE b.server_id=? AND b.binding_id=?',
-                            (binding['server_id'], binding['binding_id'])).fetchone()
-                        accepted.append(current is not None and marker is not None
-                                        and selected is not None
-                                        and selected['control_state'] == 'CONTROL_READY'
-                                        and marker[0] == current['publication_sequence']
-                                        and inventory_is_fresh(current, marker, selected['adapter_id'])
-                                        and accepts_binding(uow.connection, selected, current['inventory_revision'],
-                                                            binding['server_id'], binding['executor_id']))
+                accepted = [inventory_accepted(deps, row[0]) for row in records]
                 if all(state['ready'] and state['pid'] == children[index].pid
                        and host and row[0]['binding_id'] in host.observations and accepted[index]
                        for index, (state, host, row) in enumerate(zip(states, hosts, records))):

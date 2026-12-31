@@ -56,9 +56,12 @@ def publish_executor_inventory(factory, *, principal: ExecutorKey,
                                publication_ticket_id: str | None = None,
                                embedded_owner: tuple[str, int, int] | None = None,
                                refresh_delivery_id: str | None = None,
+                               on_accepted=None,
                                on_successions=None) -> InventoryPublication:
     """Store one authenticated snapshot; same sequence/content is idempotent.
 
+    ``on_accepted`` receives a new publication with its commit and records its receipt.
+    The next writer waits for it, so no admission or lease sees the one without the other.
     ``on_successions`` receives the new installation succession rows after commit.
     """
     from nexus_connector_core import CoreError, __version__, verify_executor_inventory_snapshot
@@ -183,10 +186,13 @@ def publish_executor_inventory(factory, *, principal: ExecutorKey,
             (principal.server_id, principal.executor_id,
              principal.server_id, principal.executor_id),
         )
+        publication = InventoryPublication(principal.server_id, principal.executor_id,
+                                           sequence, revision, False)
+        if on_accepted is not None:
+            uow.after_commit(lambda: on_accepted(publication))
     if successions and on_successions is not None:
         on_successions(successions)
-    return InventoryPublication(principal.server_id, principal.executor_id,
-                                sequence, revision, False)
+    return publication
 
 
 def inventory_publication_authority(uow, *, principal, publication_ticket_id):
