@@ -237,8 +237,10 @@ def test_owned_pi_child_reaches_canonical_domain_and_retains_pending_shutdown(tm
                             else:
                                 assert await host.close_native_actions(ExecutionRuntimeKey(server_id, executor_id,
                                     "binding", scope["session_id"]), timeout_seconds=5)
-                            await shutdown()
-                            assert closes
+                            # Each call gives the child less than a second to stop. The owner repeats it.
+                            async with asyncio.timeout(20):
+                                while not closes:
+                                    await shutdown()
                         else:
                             async with asyncio.timeout(10):
                                 while not result_file.exists():
