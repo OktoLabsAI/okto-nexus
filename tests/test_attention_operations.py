@@ -438,10 +438,13 @@ def test_reset_preserves_only_anchors_whose_canonical_resources_survive(db, keep
     remaining = {(row["source_type"], row["source_id"]): dict(row)
                  for row in db.execute("SELECT * FROM attention_operation_epochs")}
     if not keep_agents:
-        assert remaining == {defaults: before[defaults]}
+        # Nexus itself is the embedded executor. It stays, or Nexus does not start again.
+        itself = {("execution_executor", '["s","e"]'), ("authority_execution_executors", '["s","e"]')}
+        assert remaining == {key: before[key] for key in {defaults, *itself}}
         assert remaining[defaults]["state"] == "present"
         for table in configuration_tables:
-            assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+            left = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            assert left == (table == "execution_executors"), table
         return
     retained_keys = {
         ("runtime_grant_revision", "g"), ("runtime_endpoint_revision", "ep"),

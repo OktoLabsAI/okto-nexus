@@ -34,24 +34,29 @@ def ensure_execution_installation(factory: ConnectionFactory) -> ExecutionInstal
 
     Reboot and concurrent bootstraps read the committed pair. Neither this
     function nor a copied database grants ownership of a Core process.
+
+    A full database reset before 0.6.2 deleted the executor and kept the installation,
+    and then Nexus did not start again. So a missing executor row comes back.
     """
     with factory.unit_of_work() as uow:
         conn = uow.connection
-        row = conn.execute("SELECT server_id,embedded_executor_id,schema_revision "
-                           "FROM execution_installation WHERE singleton=1").fetchone()
+        row = conn.execute("SELECT i.server_id,i.embedded_executor_id,i.schema_revision,"
+                           "x.executor_id IS NOT NULL AS has_executor FROM execution_installation i "
+                           "LEFT JOIN execution_executors x ON x.server_id=i.server_id "
+                           "AND x.executor_id=i.embedded_executor_id WHERE i.singleton=1").fetchone()
         if row is None:
-            server_id = "srv_" + secrets.token_hex(16)
-            executor_id = "exe_" + secrets.token_hex(16)
+            installation = ExecutionInstallation("srv_" + secrets.token_hex(16), "exe_" + secrets.token_hex(16), 1)
             conn.execute("INSERT INTO execution_installation(singleton,server_id,"
                          "embedded_executor_id,schema_revision,created_at) "
                          "VALUES (1,?,?,1,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
-                         (server_id, executor_id))
+                         (installation.server_id, installation.embedded_executor_id))
+        else:
+            installation = ExecutionInstallation(row["server_id"], row["embedded_executor_id"], row["schema_revision"])
+        if row is None or not row["has_executor"]:
             conn.execute("INSERT INTO execution_executors(server_id,executor_id,"
                          "kind,control_state,generation) VALUES (?,?,'embedded',"
-                         "'DISCONNECTED',1)", (server_id, executor_id))
-            return ExecutionInstallation(server_id, executor_id, 1)
-        return ExecutionInstallation(row["server_id"], row["embedded_executor_id"],
-                                     row["schema_revision"])
+                         "'DISCONNECTED',1)", (installation.server_id, installation.embedded_executor_id))
+        return installation
 
 
 def register_remote_executor(factory: ConnectionFactory, *,

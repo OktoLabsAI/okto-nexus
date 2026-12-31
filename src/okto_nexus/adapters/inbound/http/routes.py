@@ -3762,8 +3762,8 @@ def build_router() -> APIRouter:
         Deletes ALL messages/deliveries/handoffs/sessions/events/channels/
         tasks in one transaction after draining runtime owners.
         ``keep_agents=true`` preserves identities, keys, workspaces and
-        connection configuration; ``false`` removes agents too
-        (a fresh serve will then re-issue the operator key on cold start).
+        connection configuration; ``false`` removes agents too, and then
+        creates what a new installation has, such as the ``operator`` identity.
         VACUUM afterwards so the file actually shrinks on disk.
         """
         deps = request.app.state.deps
@@ -3778,10 +3778,13 @@ def build_router() -> APIRouter:
             # migration bookkeeping, runtime settings and - by default - the
             # connection configuration and installation invariants.
             from ....application.database_reset import clear_operational_history
+            from ....bootstrap.dependencies import seed_store
             counts: dict[str, int] = {}
             try:
                 with deps.connection_factory.unit_of_work() as uow:
                     counts = clear_operational_history(uow.connection, keep_agents=keep_agents)
+                    if not keep_agents:
+                        seed_store(uow, deps.repos)
             except sqlite3.Error as exc:
                 raise db_error_from_exception("wiping the store", exc) from exc
             # VACUUM is best-effort: it needs a moment without readers (the

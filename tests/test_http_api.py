@@ -846,8 +846,9 @@ def test_admin_reset_without_keeping_agents(serve_env):
     assert response.json()["data"]["kept_agents"] is False
 
     with deps.connection_factory.unit_of_work() as uow:
-        agents = uow.connection.execute("SELECT COUNT(*) FROM agents").fetchone()[0]
-        assert agents == 0
+        # Like a new installation: the identity of the person, without a key.
+        agents = uow.connection.execute("SELECT agent_id, api_key_hash FROM agents").fetchall()
+        assert [tuple(row) for row in agents] == [("operator", None)]
     # Every key died with the agents (cache invalidated synchronously).
     assert client.get("/api/v1/graph", headers=_h(operator_key)).status_code == 401
 
