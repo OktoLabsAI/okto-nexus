@@ -152,8 +152,9 @@ Important boundaries:
 MCP-over-HTTP connections always represent an agent. The dashboard/REST loopback trust path represents
 the local operator. Browser-origin checks protect mutating operator routes, and
 binding to `0.0.0.0` preserves direct loopback access. The trust needs a loopback
-peer, a loopback `Host`, and no sign of a proxy. The name of the computer and
-`0.0.0.0`, with the port of Nexus, also work, but not for terminals. Signs of a proxy: HTTP/1.0,
+peer, a loopback `Host`, and no sign of a proxy. The name that `hostname` shows, its
+first part, also with `.local`, and `0.0.0.0` work too, with the port of Nexus, but not
+for terminals. Signs of a proxy: HTTP/1.0,
 `Forwarded`, `Via`, `X-Forwarded-*`, `X-Original-*`, `X-Real-IP`, `X-Client-IP`,
 `X-Cluster-Client-IP`, `True-Client-IP`, `CDN-Loop`, `CF-*` or `Tailscale-*`.
 A proxy that shows none of these cannot be recognized, for example nginx 1.29.7 or
@@ -162,9 +163,11 @@ Agent REST/MCP credentials remain separate from UI sessions.
 
 By default, `dashboard_local_only` is on: another computer gets no dashboard page,
 and Nexus refuses its operator sign-in and operator sessions with
-`DASHBOARD_LOCAL_ONLY` (403, or close code 4403). Agent keys, MCP, `/v1`, EPTs and the
+`DASHBOARD_LOCAL_ONLY` (403). Agent keys, MCP, `/v1`, EPTs and the
 port for connected computers do not change. A window that calls the network address
 of Nexus on the same computer is local for this rule, and still needs the sign-in.
+While the option is on, only the computer of Nexus can change it, also with a key of
+`operator`.
 
 For remote UI access, open the dashboard locally at `http://127.0.0.1:8202`,
 clear **Open Nexus only on this computer** under **Advanced → System settings**,
@@ -1123,8 +1126,9 @@ data in a public issue.
   a public multi-tenant broker.
 - It does not terminate TLS. From another network, use an SSH tunnel to the
   loopback address. Do not put a reverse proxy in front of it.
-- The dashboard shell and public health/info/license assets remain public;
-  data/control REST requires authentication outside loopback.
+- Health, info and license are public. The dashboard shell is public only while
+  `dashboard_local_only` is off. Data/control REST requires authentication
+  outside loopback.
 - API keys are hash-only at rest and shown once. Regeneration invalidates the
   old key immediately.
 - Session secrets are stored in plaintext in the local SQLite database; anyone

@@ -149,15 +149,18 @@ Usage:
   okto-nexus serve [options]
 
 By default Nexus listens on all IPv4 interfaces (0.0.0.0:8202).
-Data lives in ~/.okto_nexus. Open http://127.0.0.1:8202 locally, or use
-this machine's network IP from another computer. Remote dashboard access
-requires an operator login configured locally in Settings > Operator access.
-MCP and Connector clients use agent API keys.
+Data lives in ~/.okto_nexus. Open http://127.0.0.1:8202 on this computer.
+Other computers cannot open the dashboard. To allow them, set a user name and
+a password in Advanced > System settings and clear "Open Nexus only on this
+computer" there. MCP and Connector clients use agent API keys.
 
 Options:
   --port N            Port to listen on (default 8202; env OKTO_NEXUS_PORT)
   --host ADDR         Bind address (default 0.0.0.0; env OKTO_NEXUS_HOST).
                       Use 127.0.0.1 for loopback-only access.
+  --dashboard-local-only true|false
+                      Open the dashboard only on this computer (default true).
+                      It replaces the choice in System settings.
   --project-root P    Workspace the dashboard opens scoped to (default: .)
   --home P            Data directory (default ~/.okto_nexus)
   --db-path P         SQLite file (default {home}/nexus.db)
@@ -611,11 +614,13 @@ def run_serve(args: list[str], env: Mapping[str, str] | None = None, *,
         # Remote humans use operator sessions; agent transports keep their keys.
         app.state.local_open = True
         if not local_open:
+            # After build_app, the configuration has the choice of the person.
             print(
-                f"[okto-nexus] host {host!r} is not loopback: the dashboard "
-                "requires operator sign-in for remote dashboard access. "
-                "Configure it locally in Settings > Operator access. "
-                "MCP and Connector continue to use agent API keys.",
+                "[okto-nexus] The dashboard opens only on this computer. Advanced > System settings can allow "
+                "other computers. Agents on other computers use their API keys."
+                if deps.config.dashboard_local_only else
+                "[okto-nexus] Other computers can open the dashboard with the user name and the password of "
+                "Advanced > System settings. Agents on other computers use their API keys.",
                 file=sys.stderr,
             )
 

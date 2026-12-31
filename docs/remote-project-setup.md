@@ -60,7 +60,9 @@ canonical identity or workspace.
 
 ## 2. Review on the operator client
 
-Sign in using a protected operator profile if one is not already available:
+Sign in using a protected operator profile if one is not already available. From
+another computer, the Server refuses this sign-in while **Open Nexus only on this
+computer** is on in its System settings:
 
 ```sh
 okto-nexus operator login --profile OP --server https://nexus.example --username human

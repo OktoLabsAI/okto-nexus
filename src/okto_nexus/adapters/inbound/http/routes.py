@@ -73,6 +73,7 @@ from ..mcp.tools.messages import build_service as _build_message_service
 from ..mcp.tools.poll_tokens import build_service as _build_poll_token_service
 from ..runtime_admin import (RuntimeProfileBody, RuntimeEndpointBody, RuntimeBootBody,
     RuntimeEndpointUpdateBody, RuntimeReconcileBody, RuntimeProfileUpdateBody)
+from .dashboard_access import LOCAL_ONLY, LOCAL_ONLY_REASON, dashboard_allowed
 from .identity_ctx import get_authenticated_agent
 
 
@@ -3738,6 +3739,9 @@ def build_router() -> APIRouter:
         service = request.app.state.settings_service
         try:
             _require_operator()
+            if "dashboard_local_only" in body and not dashboard_allowed(request):
+                # Without this, a key of the operator opens the dashboard from another computer.
+                return _err(403, LOCAL_ONLY, f"{LOCAL_ONLY_REASON} Change this option there.")
             applied = await _run(request, lambda uow: service.update(uow, body))
         except OktoNexusError as exc:
             if exc.code == ErrorCode.CONFIG_ERROR:

@@ -117,7 +117,7 @@ def transport(database, tmp_path, monkeypatch):
     auth.authority_reference(another_token)
     app = FastAPI()
     app.state.deps = SimpleNamespace(
-        config=SimpleNamespace(transport_security='http_https'),
+        config=SimpleNamespace(transport_security='http_https', dashboard_local_only=True),
         runtime_availability=SimpleNamespace(current_host=lambda *_: None),
     )
     app.state.operator_auth = auth

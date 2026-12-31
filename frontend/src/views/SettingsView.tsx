@@ -219,7 +219,10 @@ export function SettingsView({
       setError((exc as Error).message);
     }
   };
-  const change = (item: SettingItem) => (value: unknown) => setDrafts((current) => ({ ...current, [item.key]: value }));
+  const change = (item: SettingItem) => (value: unknown) => {
+    setReport(null); // The footer now says that something is not saved.
+    setDrafts((current) => ({ ...current, [item.key]: value }));
+  };
   const field = (item: SettingItem) => <SettingField key={item.key} item={item} draft={drafts[item.key]} onChange={change(item)} />;
   const listed = (group: typeof ESSENTIAL) => Object.keys(group).flatMap(key => items.filter(item => item.key === key));
   const localOnly = items.find(item => item.key === 'dashboard_local_only')?.value === true;

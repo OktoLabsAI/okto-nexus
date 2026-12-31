@@ -262,7 +262,7 @@ class NexusConfig:
     runtime_handoff_auto_claim_enabled: bool = True
     runtime_session_interaction_enabled: bool = False
     # A console has the same power as a shell. Other machines need this switch,
-    # HTTPS and a signed-in operator.
+    # HTTPS, a signed-in operator and no dashboard_local_only.
     console_remote_enabled: bool = False
     # A new agent receives messages at once. This shows the choice in its form.
     console_message_choice: bool = False

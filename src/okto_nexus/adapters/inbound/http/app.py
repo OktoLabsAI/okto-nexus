@@ -181,10 +181,11 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
     serve is bound to loopback (``app.state.local_open``) AND the request
     comes directly from this computer (``from_this_computer``, never through a
     proxy), the REST/dashboard surfaces open WITHOUT a key - whoever sits on
-    this machine already owns nexus.db on disk. The ``/mcp`` surface is exempt from this rule: an MCP connection IS an agent
-    identity (D5), so it requires a key on every transport, always. The
-    same-machine opening is still fenced off from BROWSERS by
-    ``_loopback_trust_ok`` - a cross-origin or DNS-rebound page cannot ride it.
+    this machine already owns nexus.db on disk. The ``/mcp`` surface is exempt
+    from this rule: an MCP connection IS an agent identity (D5), so it requires
+    a key on every transport, always. The same-machine opening is still fenced
+    off from BROWSERS by ``_loopback_trust_ok`` - a cross-origin or DNS-rebound
+    page cannot ride it.
     """
 
     @staticmethod
@@ -461,6 +462,9 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
         if agent is None:
             if is_v1:
                 return v1_err(401, "AUTH_FAILED", "Authentication failed: unknown or inactive bearer.")
+            if not api_key and request.client and is_loopback(request.client.host) and through_proxy(request):
+                return err(401, "AUTH_FAILED", "This call came through a proxy or with HTTP/1.0, so Nexus does not take "
+                                               "it for a call from its own computer. Use HTTP/1.1 or an api_key.")
             return err(401, "AUTH_FAILED", "Authentication failed: unknown or inactive api_key")
 
         if is_mcp:

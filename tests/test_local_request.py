@@ -97,6 +97,24 @@ def test_two_addresses_in_one_request_are_not_local(app):
     assert client.get("/api/v1/agents").status_code == 403
 
 
+@pytest.mark.parametrize("full", ["desk", "desk.lan", "Desk.local"])
+def test_the_own_network_knows_the_computer_as_local(app, monkeypatch, full):
+    monkeypatch.setattr(socket, "gethostname", lambda: full)
+    for name in ("desk", "desk.local", "desk.local."):
+        assert access(caller(app, host=f"{name}:8202")) == {
+            "agents": True, "terminals": False, "local": True, "service": True}, name
+    for host in ("other.local:8202", "desk.local", "desk.local:9000", "desk.local.example:8202", "desk.local:x"):
+        assert caller(app, host=host).get("/api/v1/agents").status_code == 403, host
+
+
+def test_a_program_learns_why_nexus_wants_a_key(app):
+    for call in ({"http_version": "1.0"}, {"via": "1.1 proxy"}):
+        refused = caller(app, **call).get("/api/v1/agents")
+        assert refused.status_code == 401 and "HTTP/1.0" in refused.json()["error"]["message"], call
+    wrong = caller(app, via="1.1 proxy", x_api_key="nxs_wrong").get("/api/v1/agents")
+    assert "unknown or inactive api_key" in wrong.json()["error"]["message"]
+
+
 def test_the_refusal_says_which_address_to_use(app):
     refused = caller(app, host="nexus.example").get("/api/v1/agents")
     assert refused.status_code == 403

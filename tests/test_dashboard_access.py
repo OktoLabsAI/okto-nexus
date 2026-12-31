@@ -89,6 +89,38 @@ def test_the_setting_opens_and_closes_it_without_a_restart(app, here):
     assert there.get("/api/v1/agents").status_code == 200
 
 
+def test_it_also_closes_terminals_that_https_would_allow(app, here):
+    """Only this option can refuse here: remote terminals are on, over HTTPS, with a sign-in."""
+    app.state.deps.config.console_remote_enabled = True
+    allow(here, others=True)
+    base = NEXUS.replace("http", "https")
+    there = other(app, base=base)
+    assert there.post("/api/v1/operator-auth/login", json=ACCOUNT, headers=UI | {"Origin": base}).status_code == 200
+    headers = {"Origin": base, "Cookie": f"{COOKIE}={there.cookies[COOKIE]}"}
+
+    def close_code():
+        with pytest.raises(WebSocketDisconnect) as closed:
+            with there.websocket_connect(base.replace("https", "wss") + "/api/v1/consoles/a/stream", headers=headers) as ws:
+                ws.receive_text()
+        return closed.value.code
+
+    assert close_code() != 4403  # It has no agent with this name.
+    allow(here, others=False)
+    assert close_code() == 4403
+
+
+def test_the_key_of_the_operator_cannot_open_it_from_another_computer(app, here):
+    answer = here.post("/api/v1/agents/operator/regenerate-key", headers=UI)
+    assert answer.status_code == 200, answer.text
+    key, there = {"x-api-key": answer.json()["data"]["api_key"]}, other(app)
+    refused = there.patch(SETTING, json={"dashboard_local_only": False}, headers=key)
+    assert refused.status_code == 403 and refused.json()["error"]["code"] == "DASHBOARD_LOCAL_ONLY"
+    assert there.get("/").status_code == 403
+    assert there.patch(SETTING, json={"console_message_choice": True}, headers=key).status_code == 200
+    assert here.patch(SETTING, json={"dashboard_local_only": False}, headers=key).status_code == 200
+    assert there.get("/").status_code == 200
+
+
 def test_the_network_address_works_on_the_same_computer(app, here, monkeypatch):
     """The person sits here and uses the address of the network. The sign-in stays."""
     monkeypatch.setattr(socket, "gethostname", lambda: "Desk.local")

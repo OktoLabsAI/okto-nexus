@@ -167,6 +167,14 @@ def test_remote_human_renews_and_answers_native_permission_without_agent_key(rem
     assert all(not any(key.lower() in ('authorization', 'x-api-key') for key, value in request.header_items()) for request in r.bridge.calls)
 
 
+def test_a_server_that_opens_only_on_its_computer_says_so(remote):
+    remote.t.app.state.deps.config.dashboard_local_only = True
+    with pytest.raises(ConnectionError) as refused:
+        remote.profile.login(ORIGIN, **ACCOUNT)
+    assert refused.value.code == 'DASHBOARD_LOCAL_ONLY'
+    assert 'only on its own computer' in str(refused.value)
+
+
 def test_failed_vault_write_revokes_new_login_and_preserves_previous_session(remote, monkeypatch):
     r = remote
     before = dict(r.vault.values), r.profile.path.read_bytes()

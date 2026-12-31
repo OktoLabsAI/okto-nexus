@@ -266,9 +266,14 @@ def test_opening_nexus_only_on_its_computer_clears_the_open_stream_of_another_on
         with other.stream("GET", PATH) as response:
             iterator = opened(response)
             control(next_event(iterator), "attention-reset", "snapshot_required")
-            assert local.patch("/api/v1/settings", json={"dashboard_local_only": True}, headers=here).status_code == 200
-            control(next_event(iterator), "attention-reset", "authorization_lost", clear=True)
-            ended(iterator)
+            with other.stream("GET", "/api/v1/stream") as every_event:
+                assert every_event.status_code == 200
+                assert local.patch("/api/v1/settings", json={"dashboard_local_only": True}, headers=here).status_code == 200
+                control(next_event(iterator), "attention-reset", "authorization_lost", clear=True)
+                ended(iterator)
+                deadline = time.monotonic() + 5
+                for _ in every_event.iter_lines():
+                    assert time.monotonic() < deadline, "the event stream of the other computer did not close"
 
 
 def test_disabling_attention_clears_stream_and_refuses_new_stream(stream_env):

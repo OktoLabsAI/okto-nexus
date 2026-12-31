@@ -60,12 +60,18 @@ def _names_this_computer(connection: HTTPConnection, by_name: bool, address: str
     name = host_name(hosts[0])
     if is_loopback(name) or address is not None and name == address:
         return True
-    if not by_name:
+    if not by_name or not name:
         return False
     # These names come with the port of Nexus. The address of a proxy has another one.
+    try:
+        port = urlsplit(f"//{hosts[0]}").port or 80
+    except ValueError:
+        return False
     here = socket.gethostname().lower()
-    server = connection.scope.get("server") or (None, None)
-    return name in {"0.0.0.0", "::", here, here.partition(".")[0]} and hosts[0].endswith(f":{server[1]}")
+    first = here.partition(".")[0]
+    # The own network of a computer knows it as first.local, also when its full name is another one.
+    return (name.removesuffix(".") in {"0.0.0.0", "::", here, first, f"{first}.local"}
+            and port == (connection.scope.get("server") or (None, None))[1])
 
 
 def from_this_computer(connection: HTTPConnection, *, by_name: bool = False) -> bool:

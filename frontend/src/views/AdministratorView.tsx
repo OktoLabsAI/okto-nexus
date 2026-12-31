@@ -35,7 +35,8 @@ export function AdministratorView() {
   };
   if (!chat) return <p role={error ? 'alert' : undefined} className="p-6 text-sm text-surface-500">{error ?? 'Loading…'}</p>;
   if (!chat.allowed) return <div className="p-6" data-testid="administrator-view"><p className="panel mx-auto mt-10 max-w-md p-6 text-sm">
-    The Administrator can change everything in Nexus, so its chat opens only on the machine where Nexus runs.</p></div>;
+    The Administrator can change everything in Nexus, so its chat opens only on the computer of Nexus. If you are there,
+    open <code>http://127.0.0.1:{location.port || '80'}</code>. From another computer, use an SSH tunnel.</p></div>;
   const chosen = chat.administrator;
   if (!chosen || choosing) return <Choice chat={chat} busy={busy} error={error} onClose={chosen ? () => {setChoosing(false); setError(null);} : null}
     onChoose={(harness, model) => void act(administratorApi.choose(harness, model)).then(saved => {if (saved) setChoosing(false);})}/>;

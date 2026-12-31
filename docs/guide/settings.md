@@ -11,8 +11,8 @@ okto-nexus serve --home ~/nexus-work  # another data folder
 
 `okto-nexus serve --help` shows the main ones, and the
 [technical reference](https://github.com/OktoLabsAI/okto-nexus/blob/main/docs/reference.md#configuration)
-has all of them. By default, Nexus listens on all network interfaces, and other computers need a
-sign-in or a key.
+has all of them. By default, Nexus listens on all network interfaces. Agents on other computers need a
+key, and the dashboard opens only on this computer.
 
 While you [connect another computer](computers.md) or have one connected, Nexus also opens port 8210 on
 the network, even with `--host 127.0.0.1`. That port accepts only the computers that you allowed.
@@ -27,11 +27,15 @@ okto-nexus service stop
 
 ## Update
 
+Stop Nexus first: the new version cannot stop an older one that runs in the background.
+
 ```bash
+okto-nexus service stop       # or Ctrl+C, if it runs in a terminal
 uv tool upgrade okto-nexus
+okto-nexus service start      # or okto-nexus serve
 ```
 
-Then stop Nexus and start it again. It updates its database by itself. If you connected other
+Nexus updates its database by itself. If you connected other
 computers, [update the Connector](computers.md#update) there too. The
 [changelog](https://github.com/OktoLabsAI/okto-nexus/blob/main/CHANGELOG.md) says what is new.
 
@@ -55,7 +59,11 @@ The dashboard opens only on the computer that runs Nexus. Your agents on
 3. In **Operator access**, set a user name and a password. Then save.
 4. On the other computer, open `http://<address of the Nexus computer>:8202` and sign in.
 
-If you select the option again, the windows on other computers stop at once.
+If you select the option again, the windows on other computers stop at once. Then only the computer that
+runs Nexus can clear it.
+
+If Nexus runs in a container or a virtual machine, your browser is another computer for it. When you cannot
+open the settings there, start Nexus with `--dashboard-local-only false` in place of step 2.
 
 This is for a network that you trust, because Nexus does not make HTTPS. Terminals and the Administrator
 do not open there: a terminal has the power of a shell.

@@ -81,7 +81,7 @@ use the same [Core](https://github.com/OktoLabsAI/okto-nexus-connector-core) to 
 | `uv tool install "okto-nexus[serve-lite]"` | Everything else. Smaller and faster to install |
 | `pipx install "okto-nexus[serve]"` | The same as the first one, with pipx |
 
-Update with `uv tool upgrade okto-nexus`, then stop Nexus and start it again.
+To update, stop Nexus first, then run `uv tool upgrade okto-nexus` and start Nexus again.
 
 ## Security
 

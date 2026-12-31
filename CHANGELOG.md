@@ -8,6 +8,9 @@ No database migration. Core is 0.0.20 and Connector is 0.0.19.
 
 **Security:** if a reverse proxy or a tunnel runs on the computer of Nexus, update now and remove it.
 
+**Update:** stop Nexus first (`okto-nexus service stop`), then run `uv tool upgrade okto-nexus` and start it
+again. The new version cannot stop an older one that runs in the background.
+
 - Never take the visitor of a proxy for the person at the computer. Nexus opens without a sign-in on its own
   computer, and a proxy there connects from the same address. Nexus recognized only some proxies: with the
   others, a visitor could use the dashboard without a sign-in and, with some of them, the terminals and the
@@ -20,8 +23,13 @@ No database migration. Core is 0.0.20 and Connector is 0.0.19.
 - Correct the guide. It recommended a proxy with HTTPS for access from another network. It now shows an SSH
   tunnel, which also opens the terminals and the Administrator.
 - On the computer of Nexus, browsers, the command line, scripts and harnesses work as before with
-  `127.0.0.1`, `localhost` or the name of the computer. A name from the `hosts` file and a program that uses
-  HTTP/1.0 are now refused, because a proxy looks the same.
+  `127.0.0.1`, `localhost` or the name that `hostname` shows. Another name, for example from the `hosts` file
+  or for a container, and a program that uses HTTP/1.0 are now refused, because a proxy looks the same. A
+  program can use a key instead.
+- Start again after **Reset the database** without **Keep the agents**. Nexus deleted its own record too, and
+  the next start stopped with "The embedded executor is unavailable". An installation in that state starts
+  again with this version.
+- Say in System settings that a change is not saved, also when you saved another one before.
 - Correct Help: a new agent receives messages at once, and a setting shows the option for each agent.
 - Complete the options in `docs/reference.md`, and correct names of pages that changed.
 

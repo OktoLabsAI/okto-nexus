@@ -13,13 +13,15 @@ from .operator_auth import COOKIE
 
 _PAGES = ("/assets/", "/logos/")
 _SIGN_IN = "/api/v1/operator-auth/"
-_REASON = "This Nexus opens only on its own computer."
+LOCAL_ONLY = "DASHBOARD_LOCAL_ONLY"
+LOCAL_ONLY_REASON = "This Nexus opens only on its own computer."
 _PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Okto Nexus</title>
 <style>:root{color-scheme:light dark}body{margin:0;min-height:100vh;display:grid;place-items:center;
 font:16px/1.5 system-ui,sans-serif}main{max-width:34rem;padding:1.5rem}h1{font-size:1.25rem}
 code{overflow-wrap:anywhere}</style></head><body><main><h1>This Nexus opens only on its own computer</h1>
-<p>Are you at that computer? Open <code>http://127.0.0.1:%s</code>.</p>
+<p>Are you at that computer? Open <code>http://127.0.0.1:%s</code>. If Nexus runs in a container or a virtual
+machine there, start it with <code>--dashboard-local-only false</code>.</p>
 <p>To open it from here, clear <strong>Open Nexus only on this computer</strong> there, in
 <strong>Advanced &rarr; System settings</strong>. You can also use an SSH tunnel.</p></main></body></html>"""
 
@@ -52,12 +54,12 @@ class DashboardAccessMiddleware:
             connection = HTTPConnection(scope)
             if _for_a_person(connection) and not dashboard_allowed(connection):
                 if scope["type"] == "websocket":
-                    await send({"type": "websocket.close", "code": 4403, "reason": _REASON})
+                    await send({"type": "websocket.close", "code": 4403, "reason": LOCAL_ONLY_REASON})
                     return
                 if scope["path"] == "/":
                     response = HTMLResponse(_PAGE % (scope.get("server") or (None, 8202))[1], status_code=403)
                 else:
-                    response = JSONResponse({"ok": False, "error": {"code": "DASHBOARD_LOCAL_ONLY", "message": _REASON}},
+                    response = JSONResponse({"ok": False, "error": {"code": LOCAL_ONLY, "message": LOCAL_ONLY_REASON}},
                                             status_code=403)
                 response.headers["Cache-Control"] = "no-store"
                 await response(scope, receive, send)

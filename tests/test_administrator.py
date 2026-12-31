@@ -360,14 +360,15 @@ def test_guardrails_tags_styles_and_settings(world):
     assert seen["capabilities"] == ["review"] and seen["communication"]["content"] == {"tone": "short"}
     listed = world.go("GET", "/guardrails/assignments")["items"][0]
     more = world.ask(("guardrail_assignment_update", {"assignment_id": listed["assignment_id"], "mode": "audit"}),
-                     ("settings_list", {}), ("settings_set", {"values": {"max_relay_depth": 3}}),
+                     ("settings_list", {}), ("settings_set", {"values": {"max_relay_depth": 3, "dashboard_local_only": False}}),
                      ("agent_access_set", {"agent_id": "shop", "tags": {"team": ["core"]}}), ("tag_delete", {"key": "team", "value": "ops"}),
                      ("settings_set", {"values": {"nothing": 1}}))
     assert [item["state"] for item in more["actions"]] == ["waiting"] * 4
     assert "do not exist" in world.harness.results[-1]["error"]["message"]
     assert {"name": "max_relay_depth", "value": "4 → 3"} in more["actions"][1]["details"]
     world.decide(more["actions"])
-    assert {item["key"]: item["value"] for item in world.go("GET", "/settings")["items"]}["max_relay_depth"] == 3
+    settings = {item["key"]: item["value"] for item in world.go("GET", "/settings")["items"]}
+    assert settings["max_relay_depth"] == 3 and settings["dashboard_local_only"] is False
     assert world.go("GET", "/agents/shop")["tags"] == {"team": ["core"]}
 
 

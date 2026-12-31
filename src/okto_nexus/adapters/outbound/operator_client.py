@@ -97,7 +97,8 @@ class OperatorProfile:
                     client('POST', '/api/v1/operator-auth/logout')
                 except Exception:
                     pass  # Canonical session expiry still bounds this failed login.
-            if isinstance(error, ConnectionError) and error.code in ('PROFILE_CONFLICT', 'SERVER_ID_MISMATCH', 'OPERATOR_VAULT_UNAVAILABLE', 'SERVER_UPGRADE_REQUIRED'):
+            if isinstance(error, ConnectionError) and error.code in ('PROFILE_CONFLICT', 'SERVER_ID_MISMATCH', 'OPERATOR_VAULT_UNAVAILABLE',
+                                                                   'SERVER_UPGRADE_REQUIRED', 'DASHBOARD_LOCAL_ONLY'):
                 raise
             raise ConnectionError('OPERATOR_LOGIN_FAILED', 'Operator sign-in could not be completed. Check the Server, account and OS vault.') from None
         return dict(state='authenticated', profile=self.name, **metadata)
