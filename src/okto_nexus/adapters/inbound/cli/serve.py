@@ -615,9 +615,12 @@ def run_serve(args: list[str], env: Mapping[str, str] | None = None, *,
         app.state.local_open = True
         if not local_open:
             # After build_app, the configuration has the choice of the person.
+            pinned = "dashboard_local_only" in getattr(deps.config, "_explicit_fields", ())
             print(
-                "[okto-nexus] The dashboard opens only on this computer. Advanced > System settings can allow "
-                "other computers. Agents on other computers use their API keys."
+                "[okto-nexus] The dashboard opens only on this computer. "
+                + ("--dashboard-local-only or OKTO_NEXUS_DASHBOARD_LOCAL_ONLY demands it. " if pinned else
+                   "Advanced > System settings can allow other computers. ")
+                + "Agents on other computers use their API keys."
                 if deps.config.dashboard_local_only else
                 "[okto-nexus] Other computers can open the dashboard with the user name and the password of "
                 "Advanced > System settings. Agents on other computers use their API keys.",

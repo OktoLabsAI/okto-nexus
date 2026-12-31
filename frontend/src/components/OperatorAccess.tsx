@@ -2,18 +2,20 @@ import { useSettingsDraft } from './SettingsDrafts';
 import { useEffect, useState } from "react";
 import { api, type OperatorStatus } from "../api";
 
-export function OperatorAccess({localOnly}: {localOnly: boolean}) {
+export function OperatorAccess({localOnly, fixed}: {localOnly: boolean; fixed: boolean}) {
   const [status, setStatus] = useState<OperatorStatus | null>(null);
   const [username, setUsername] = useState("");
+  // On this computer, the status does not tell the name of the account.
+  const [saved, setSaved] = useState("operator");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [current, setCurrent] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   useEffect(() => { api.operatorStatus().then(value => {
-    setStatus(value); setUsername(value.username || "operator");
+    setStatus(value); setUsername(value.username || "operator"); setSaved(value.username || "operator");
   }).catch(exc => setMessage((exc as Error).message)); }, []);
-  const dirty = !!status && (username !== (status.username || 'operator') || !!password || !!confirm || !!current);
+  const dirty = !!status && (username !== saved || !!password || !!confirm || !!current);
   const valid = !!status && !busy && !!username.trim() && password.length >= 12 && password.length <= 1024 && password === confirm && (status.local || !!current);
   const save = async () => {
       if (password !== confirm) { setMessage("Passwords do not match."); return false; }
@@ -21,6 +23,7 @@ export function OperatorAccess({localOnly}: {localOnly: boolean}) {
       try {
         await api.operatorAccount(username.trim(), password, current);
         setPassword(""); setConfirm(""); setCurrent("");
+        setUsername(username.trim()); setSaved(username.trim());
         setMessage("Operator access saved. Existing remote sessions have been signed out.");
         setStatus(await api.operatorStatus());
         window.dispatchEvent(new Event("nexus-auth-expired"));
@@ -34,7 +37,7 @@ export function OperatorAccess({localOnly}: {localOnly: boolean}) {
   const mismatch = !!confirm && password !== confirm;
   return <section className="panel p-5 space-y-3">
     <h2 className="font-display font-semibold text-sm">Operator access</h2>
-    <p className="text-xs text-surface-500">Local access needs no login. Configure a separate account for the remote dashboard.{localOnly && ' Other computers can use it after you clear “Open Nexus only on this computer”.'}</p>
+    <p className="text-xs text-surface-500">Local access needs no login. Configure a separate account for the remote dashboard.{localOnly && (fixed ? ' Now Nexus opens only on this computer, because it was started this way.' : ' Other computers can use it after you clear “Open Nexus only on this computer”.')}</p>
     <div><span className="inline-flex rounded-full bg-surface-100 dark:bg-surface-800 px-2.5 py-1 text-xs text-surface-600 dark:text-surface-300">{!status ? 'Loading account…' : status.configured ? "Remote sign-in configured" : "Remote sign-in not configured"}</span></div>
     <form className="space-y-4 pt-2" onSubmit={event => {event.preventDefault(); if (!managed) void save();}}>
       <fieldset disabled={busy || !status} className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-4 md:grid-cols-2">

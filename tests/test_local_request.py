@@ -51,7 +51,7 @@ BROWSER = {"origin": "http://127.0.0.1:8202", "sec_fetch_site": "same-origin"}
     {"host": "127.0.0.1:9000", "origin": "http://127.0.0.1:9000", "sec_fetch_site": "same-origin"},
     # The development server of the dashboard.
     {"host": "localhost:5202", "origin": "http://localhost:5202", "sec_fetch_site": "same-origin"},
-    {"host": "localhost.:8202"}, {"host": "nexus.localhost:8202"}, {"user_agent": "curl/8", "x_request_id": "1"},
+    {"host": "localhost.:8202"}, {"user_agent": "curl/8", "x_request_id": "1"},
 ])
 def test_a_person_or_a_program_on_this_computer_has_everything(app, call):
     assert access(caller(app, **call)) == dict.fromkeys(("agents", "terminals", "local", "service"), True)
@@ -77,6 +77,7 @@ def test_a_script_can_use_another_name_of_this_computer_but_no_terminal(app, nam
     # A proxy that keeps the address of the visitor's browser.
     {"host": "nexus.example"}, {"host": "nexus.example:8202"}, {"host": f"{socket.gethostname()}"},
     {"host": "127.0.0.1.nexus.example:8202"}, {"host": "[::1"}, {"host": ""},
+    {"host": "nexus.localhost:8202"}, {"host": "nexus.localhost:8202", "origin": "http://nexus.localhost:8202"},
     {"host": "nexus.example", "sec_fetch_site": "same-origin"},
     # A page of another site, and another computer.
     {"origin": "https://evil.example"}, {"peer": "192.168.0.9"}, {"peer": "192.168.0.9", "host": "127.0.0.1:8202"},
@@ -104,6 +105,14 @@ def test_the_own_network_knows_the_computer_as_local(app, monkeypatch, full):
         assert access(caller(app, host=f"{name}:8202")) == {
             "agents": True, "terminals": False, "local": True, "service": True}, name
     for host in ("other.local:8202", "desk.local", "desk.local:9000", "desk.local.example:8202", "desk.local:x"):
+        assert caller(app, host=host).get("/api/v1/agents").status_code == 403, host
+
+
+@pytest.mark.parametrize("full", ["", "localhost", "localhost.localdomain"])
+def test_a_computer_without_an_own_name_has_no_other_name(app, monkeypatch, full):
+    monkeypatch.setattr(socket, "gethostname", lambda: full)
+    assert caller(app).get("/api/v1/agents").status_code == 200
+    for host in (".:8202", ".local:8202", "localhost.local:8202", "localhost.localdomain:8202"):
         assert caller(app, host=host).get("/api/v1/agents").status_code == 403, host
 
 

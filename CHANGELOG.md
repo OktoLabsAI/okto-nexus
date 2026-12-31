@@ -9,7 +9,8 @@ No database migration. Core is 0.0.20 and Connector is 0.0.19.
 **Security:** if a reverse proxy or a tunnel runs on the computer of Nexus, update now and remove it.
 
 **Update:** stop Nexus first (`okto-nexus service stop`), then run `uv tool upgrade okto-nexus` and start it
-again. The new version cannot stop an older one that runs in the background.
+again. The new version cannot stop an older one that runs in the background. If the older one does not stop,
+restart the computer, or run `kill -9 <pid>` with the `pid` that `okto-nexus service status --json` shows.
 
 - Never take the visitor of a proxy for the person at the computer. Nexus opens without a sign-in on its own
   computer, and a proxy there connects from the same address. Nexus recognized only some proxies: with the
@@ -28,8 +29,13 @@ again. The new version cannot stop an older one that runs in the background.
   program can use a key instead.
 - Start again after **Reset the database** without **Keep the agents**. Nexus deleted its own record too, and
   the next start stopped with "The embedded executor is unavailable". An installation in that state starts
-  again with this version.
-- Say in System settings that a change is not saved, also when you saved another one before.
+  again with this version. If it still runs, it does not stop by itself: see **Update** above.
+- End the open terminals and the running answers on this computer when you reset the database. They went on
+  without a window, and a new question could then stay without an answer.
+- Start a new conversation when a new agent gets the name of a deleted one. On the computer of Nexus, it
+  continued the conversation of the earlier agent.
+- Say in System settings that a change is not saved, also when you saved another one before. After a new user
+  name for the operator, **Save changes** stayed disabled until you opened the page again.
 - Correct Help: a new agent receives messages at once, and a setting shows the option for each agent.
 - Complete the options in `docs/reference.md`, and correct names of pages that changed.
 

@@ -33,7 +33,8 @@ def host_name(value: str) -> str:
 
 def is_loopback(name: str) -> bool:
     name = name.removesuffix(".")
-    if name == "localhost" or name.endswith(".localhost"):
+    # A name such as app.localhost can come from the network, so it does not count.
+    if name == "localhost":
         return True
     try:
         address = ip_address(name)
@@ -69,9 +70,11 @@ def _names_this_computer(connection: HTTPConnection, by_name: bool, address: str
         return False
     here = socket.gethostname().lower()
     first = here.partition(".")[0]
-    # The own network of a computer knows it as first.local, also when its full name is another one.
-    return (name.removesuffix(".") in {"0.0.0.0", "::", here, first, f"{first}.local"}
-            and port == (connection.scope.get("server") or (None, None))[1])
+    names = {"0.0.0.0", "::"}
+    if first and first != "localhost":
+        # The own network of a computer knows it as first.local, also when its full name is another one.
+        names |= {here, first, f"{first}.local"}
+    return name.removesuffix(".") in names and port == (connection.scope.get("server") or (None, None))[1]
 
 
 def from_this_computer(connection: HTTPConnection, *, by_name: bool = False) -> bool:
