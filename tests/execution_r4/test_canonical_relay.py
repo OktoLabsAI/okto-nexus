@@ -119,6 +119,38 @@ def test_relay_stops_at_persistent_budget_without_losing_output(relay_pair, monk
     assert sum(len(peer.sent) for peer in peers) == expected
 
 
+@pytest.mark.parametrize('expired', [False, True])
+def test_a_relay_that_waited_for_its_recipient_records_its_outcome(relay_pair, monkeypatch, expired):
+    from okto_nexus.application.runtime_delivery import RuntimeDeliveryPlanner
+    from okto_nexus.errors import ErrorCode, OktoNexusError
+    from test_agent_recovery_isolation import eventually
+    setup, _, _, _, _ = relay_pair
+    setup[0].config.max_relay_depth = 1
+    recovering, candidates = [True], RuntimeDeliveryPlanner.candidates
+    def select(self, uow, *, agent_id, **kwargs):
+        if recovering[0] and agent_id == 'caller':
+            raise OktoNexusError(ErrorCode.CONFLICT, 'Delivery session requires reconciliation.', {})
+        return candidates(self, uow, agent_id=agent_id, **kwargs)
+    monkeypatch.setattr(RuntimeDeliveryPlanner, 'candidates', select)
+
+    def relay():
+        with setup[0].connection_factory.unit_of_work(write=False) as uow:
+            return [tuple(r) for r in uow.connection.execute(
+                'SELECT r.relay_state,r.relay_reason,d.state,d.operation_id IS NOT NULL,o.operation_id IS NOT NULL '
+                'FROM runtime_relay_decisions d JOIN runtime_results r USING(result_id) '
+                "LEFT JOIN delivery_outbox o ON o.source_result_id=d.result_id AND o.operation_id=d.operation_id "
+                'ORDER BY d.created_at LIMIT 1')]
+    assert send(setup, monkeypatch)['ok']
+    eventually(lambda: relay() == [('NO_ENDPOINT', 'No eligible conversation endpoint', 'NO_ENDPOINT', 0, 0)])
+    if expired:
+        with setup[0].connection_factory.unit_of_work() as uow:
+            uow.connection.execute("UPDATE runtime_causal_roots SET deadline='2020-01-01T00:00:00Z'")
+    recovering[0] = False
+    setup[0].runtime_dispatcher.wake()
+    outcome = ('BLOCKED', 'QUOTA_EXCEEDED', 'BLOCKED', 0, 0) if expired else ('ENQUEUED', None, 'ENQUEUED', 1, 1)
+    eventually(lambda: relay() == [outcome], 25)
+
+
 @pytest.mark.parametrize('outcome', ['failed', 'interrupted', None])
 def test_unsuccessful_result_cannot_admit_a_relay(relay_pair, monkeypatch, outcome):
     setup, _, _, peers, factory = relay_pair
@@ -507,7 +539,7 @@ def test_verifier_reply_is_relayed_despite_automatic_completion_notice(relay_pai
                 'SELECT o.recipient_agent_id, r.relay_state, o.source_result_id IS NOT NULL '
                 'FROM runtime_results r JOIN delivery_outbox o USING(operation_id)'))
     eventually(lambda: decisions() == [
-        ('caller', 'BLOCKED', True), ('caller', 'SKIPPED_SYSTEM_NOTICE', False), ('subject', 'ENQUEUED', False)])
+        ('caller', 'BLOCKED', True), ('caller', 'SKIPPED_SYSTEM_NOTICE', False), ('subject', 'ENQUEUED', False)], 25)
 
 
 @pytest.mark.parametrize('body', ['answer', '{"answer": "ok"}', 'See message.read_receipt'])

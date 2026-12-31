@@ -255,11 +255,23 @@ class RuntimeResultService:
             # A recipient without a runtime reads the result in its inbox.
             if chain_limit is not None and has_runtime(uow, delivery.recipient_agent_id, message.workspace_id):
                 chain_limit(uow, blocked, agent_id=message.from_agent_id, now=now)
+        self._summarize_relay(uow, result_id, state, reason)
+        return operation
+
+    @staticmethod
+    def _summarize_relay(uow, result_id, state, reason):
         states = {r[0] for r in uow.connection.execute("SELECT state FROM runtime_relay_decisions WHERE result_id=?", (result_id,))}
         aggregate = "PARTIAL" if "ENQUEUED" in states and len(states) > 1 else "BLOCKED" if "BLOCKED" in states else state
         uow.connection.execute("UPDATE runtime_results SET relay_state=?,relay_reason=? WHERE result_id=?",
             (aggregate, "Some recipient relays were not admitted" if aggregate == "PARTIAL" else reason, result_id))
-        return operation
+
+    def settle_held_relay(self, uow, *, result_id, delivery_id, operation_id=None, reason=None):
+        """Record what became of a relay that waited for its recipient to recover."""
+        state = "ENQUEUED" if operation_id else "BLOCKED"
+        if uow.connection.execute("UPDATE runtime_relay_decisions SET state=?,operation_id=?,reason=? "
+                "WHERE result_id=? AND delivery_id=? AND state='NO_ENDPOINT'",
+                (state, operation_id, reason, result_id, delivery_id)).rowcount:
+            self._summarize_relay(uow, result_id, state, reason)
 
     def authorize(self, uow, *, result_id, supplied, approved=False):
         owner = self.owner_provider() if self.owner_provider else None
