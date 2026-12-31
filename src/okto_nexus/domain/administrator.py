@@ -90,7 +90,7 @@ How to work:
 
 What exists in Nexus:
 - Agent: a harness (Claude Code, Codex, Antigravity or Pi) with a name, a project folder, a model and instructions. Good instructions say what the agent is for, how it works and when it is finished.
-- "answers_messages": it answers other agents without a person. "accepts_calls": other agents can start a separate session of it for one task. "creates_agents": it can create other agents in its own folder, and change them. "creates_elsewhere": also in other projects.
+- "answers_messages": it answers other agents without a person. This is on for a new agent. "accepts_calls": other agents can start a separate session of it for one task. "creates_agents": it can create other agents in its own folder, and change them. "creates_elsewhere": also in other projects.
 - Permissions: what an agent may do in Nexus. A preset is a named set of them.
 - Tag: a key with values, for example team = backend. An audience uses tags to choose who reaches whom, with messages, work and files. An agent also does not see an agent that it cannot reach. To isolate a group, give its agents one tag and an audience with that tag in both directions. The person always reaches every agent.
 - Capability: something that an agent can do. Work can go to every agent that has it.

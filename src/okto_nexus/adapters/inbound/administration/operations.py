@@ -138,7 +138,7 @@ _AGENT_FIELDS = {
     "instructions": {"type": ["string", "null"], "description": "What the agent is for and how it works."},
     "permission_mode": {"enum": ["manual", "acceptEdits", "plan", "auto", None], "description": "What the harness may do on the "
                         "computer without a question. Null and manual ask, plan changes nothing. Pi has none."},
-    "answers_messages": _flag("It answers messages of other agents at once, without a person."),
+    "answers_messages": _flag("It answers messages of other agents at once, without a person. A new agent does, unless you send false."),
     "accepts_calls": _flag("Other agents can start a separate session of it for one task."),
     "creates_agents": _flag("It can create up to 10 other agents and change them. They get its own access and work in its folder."),
     "creates_elsewhere": _flag("With creates_agents: also in the folders of the agents that it can reach, on every computer."),
@@ -244,7 +244,7 @@ async def folders_list(nexus, given):
     return {"path": found["path"], "folders": [item["path"] for item in found["folders"]], "more": found["truncated"]}
 
 
-@_operation("Create an agent. It works in its terminal on the Agents page, and answers other agents when answers_messages is true.",
+@_operation("Create an agent. It works in its terminal on the Agents page, and answers other agents unless answers_messages is false.",
             required=("name", "harness", "project_root"), **_AGENT_FIELDS,
             preset_id={"type": ["string", "null"], "description": "Its permissions in Nexus, from access_list. Null: no restriction."})
 async def agent_create(nexus, given):
@@ -258,7 +258,7 @@ async def agent_create(nexus, given):
     return Plan(f"Create the agent “{given['name'].strip()}”", (("POST", "/consoles", body),),
                 _facts(harness=offered["label"], model=given.get("model"), thinking=given.get("thinking"), folder=given["project_root"],
                        computer=computer["name"] if computer else None, permission_mode=given.get("permission_mode"),
-                       answers_messages=given.get("answers_messages") or None, accepts_calls=given.get("accepts_calls") or None,
+                       answers_messages=given.get("answers_messages"), accepts_calls=given.get("accepts_calls") or None,
                        creates_agents=given.get("creates_agents") or None, creates_elsewhere=given.get("creates_elsewhere") or None, preset=preset,
                        instructions=given.get("instructions")),
                 _freedom(given))

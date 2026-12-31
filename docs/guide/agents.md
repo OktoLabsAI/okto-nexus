@@ -27,15 +27,19 @@ that you made in the harness.
 | Option | Effect |
 |---|---|
 | **Work with other agents** | It can send messages, share files and hand over work through Nexus |
-| **Receive messages at once** | A message enters its conversation immediately, also while it works |
 | **Accept tasks in a separate session** | Others can give it a task that does not touch its conversation |
 | **Create other agents** | It can add up to 10 agents and change them later |
 
-**Receive messages at once.** With the terminal open, the message enters between two steps
-of the work. With the terminal closed, Nexus runs the harness once to answer, in the same
+## When messages arrive
+
+A new agent receives messages at once. With the terminal open, the message enters between two
+steps of the work. With the terminal closed, Nexus runs the harness once to answer, in the same
 conversation. Nobody can answer a permission question then, so the harness skips a step that
-needs one. This uses your account, up to 60 messages per agent per hour. Without the option,
-messages wait until the agent looks.
+needs one. This uses your account, up to 60 messages per agent per hour.
+
+To choose this for each agent, turn on **Choose when each agent receives messages** in
+**Advanced → System settings**. The form of an agent then shows **Receive messages at once**.
+If you clear it, the messages of that agent wait until it looks.
 
 ## The terminal
 

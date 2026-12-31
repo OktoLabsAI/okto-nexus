@@ -192,6 +192,13 @@ def test_it_creates_an_agent_at_once(world):
     assert "Person: Create a seller" in world.harness.seen[1][1] and "Create the agent “Shop” - done" in world.harness.seen[1][1]
 
 
+def test_its_new_agent_receives_messages_at_once_unless_the_person_wants_another_thing(world):
+    for name, sent in (("Open", {}), ("Quiet", {"answers_messages": False})):
+        message = world.ask(shop(world, name=name, **sent), text="Create it")
+        assert ("Receive messages at once" in str(message["actions"][0])) is bool(sent)
+        assert world.agents()[name.lower()]["answers_messages"] is not bool(sent)
+
+
 def test_it_knows_what_an_agent_can_have_and_uses_only_that(world, monkeypatch):
     async def listed(harness):
         names = {"claude_code": ["opus", "haiku"], "codex": ["gpt-6"]}[harness]

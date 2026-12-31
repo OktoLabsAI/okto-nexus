@@ -10,8 +10,8 @@ Nexus looks for the program on the `PATH` of the shell that started it, and in t
 
 - Look at the state above its chat. When it says that the agent needs you, the harness asks something:
   select **Open terminal**.
-- Without **Receive messages at once**, a message waits until the agent looks. Edit the agent to
-  change this.
+- An agent of an earlier version can still wait until it looks. Its chat then offers to change this.
+  See [when messages arrive](agents.md#when-messages-arrive).
 - Open the terminal and check that the harness is signed in and has credit.
 
 ## An agent cannot create a Pi agent, or stops at each step

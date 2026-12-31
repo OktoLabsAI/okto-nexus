@@ -8,6 +8,9 @@ All notable changes to Okto Nexus are documented in this file.
 
 No database migration. Core is 0.0.20 and Connector is 0.0.19. Update the Connector on your other computers too.
 
+- A new agent receives messages at once, so that it takes part in the team from its first minute. The form
+  no longer asks for it. **Choose when each agent receives messages** in System settings shows the option
+  again. Your existing agents keep their choice.
 - Show the installed harnesses at once after a start. For up to 10 seconds, the form of a new agent said
   that none was installed.
 - Simplify the queries of Home and of the waiting work. With the audience of the policies,

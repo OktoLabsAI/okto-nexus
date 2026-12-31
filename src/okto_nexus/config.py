@@ -262,6 +262,8 @@ class NexusConfig:
     # A console has the same power as a shell. Other machines need this switch,
     # HTTPS and a signed-in operator.
     console_remote_enabled: bool = False
+    # A new agent receives messages at once. This shows the choice in its form.
+    console_message_choice: bool = False
     # Where other computers connect to lend their harnesses. The port opens only
     # after the person connects one, and it serves nothing else.
     machine_host: str = "0.0.0.0"
@@ -525,6 +527,9 @@ _BOOL_FIELDS: dict[str, tuple[str, str, bool]] = {
     ),
     "console_remote_enabled": (
         "OKTO_NEXUS_CONSOLE_REMOTE_ENABLED", "--console-remote-enabled", False,
+    ),
+    "console_message_choice": (
+        "OKTO_NEXUS_CONSOLE_MESSAGE_CHOICE", "--console-message-choice", False,
     ),
     "auto_prune_on_start": (
         "OKTO_NEXUS_AUTO_PRUNE_ON_START",

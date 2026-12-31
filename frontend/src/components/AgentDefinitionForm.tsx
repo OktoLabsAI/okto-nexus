@@ -17,8 +17,10 @@ export interface ChosenSession {machine: string | null; harness: string; session
 const FIELD = 'mt-1 w-full rounded-lg border border-surface-300 bg-white px-3 py-2 text-sm dark:border-surface-600 dark:bg-surface-800';
 
 /** One form for everything that defines an agent. ``from`` is a session that becomes its first conversation. */
-export function AgentDefinitionForm({agent, from, machine: startOn = null, machines, others, harnesses: here, projects, onClose, onSaved, onAccess, onOtherSession}: {
+export function AgentDefinitionForm({agent, from, machine: startOn = null, machines, others, harnesses: here, messageChoice, projects, onClose, onSaved, onAccess, onOtherSession}: {
   agent: ConsoleAgent | null; from?: ChosenSession; machine?: string | null; machines: ConsoleMachine[]; others: Parameters<typeof freshLook>[0]; harnesses: ConsoleHarness[];
+  /** System settings can show when messages reach the agent. A new one receives them at once. */
+  messageChoice: boolean;
   projects: (machine: string | null) => string[];
   onClose: () => void; onSaved: (agentId: string) => void; onAccess: (agentId: string) => void; onOtherSession?: () => void;
 }) {
@@ -35,7 +37,7 @@ export function AgentDefinitionForm({agent, from, machine: startOn = null, machi
   const [thinking, setThinking] = useState(agent?.thinking ?? session?.thinking ?? '');
   const [instructions, setInstructions] = useState(agent?.instructions ?? '');
   const [mode, setMode] = useState(agent?.permission_mode ?? session?.permission_mode ?? '');
-  const [answers, setAnswers] = useState(agent?.answers_messages ?? false);
+  const [answers, setAnswers] = useState(agent?.answers_messages ?? true);
   const [calls, setCalls] = useState(agent?.accepts_calls ?? true);
   const [tools, setTools] = useState(agent?.nexus_tools ?? true);
   const [creates, setCreates] = useState(agent?.creates_agents ?? false);
@@ -100,9 +102,9 @@ export function AgentDefinitionForm({agent, from, machine: startOn = null, machi
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={tools} onChange={event => setTools(event.target.checked)}/>
         <span><span className="font-medium">Work with other agents</span>
           <span className="block text-xs text-surface-500">It can send messages, share files and hand over work through Nexus, without asking you each time.</span></span></label>
-      <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={answers} onChange={event => setAnswers(event.target.checked)}/>
+      {messageChoice && <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={answers} onChange={event => setAnswers(event.target.checked)}/>
         <span><span className="font-medium">Receive messages at once</span>
-          <span className="block text-xs text-surface-500">A message from you or from another agent enters its conversation, even while it works. With the terminal closed, the agent runs to answer. This uses your account, up to 60 messages per hour. Otherwise messages wait in its inbox until it looks.</span></span></label>
+          <span className="block text-xs text-surface-500">A message from you or from another agent enters its conversation, even while it works. With the terminal closed, the agent runs to answer. This uses your account, up to 60 messages per hour. Otherwise messages wait in its inbox until it looks.</span></span></label>}
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={calls} onChange={event => setCalls(event.target.checked)}/>
         <span><span className="font-medium">Accept tasks in a separate session</span>
           <span className="block text-xs text-surface-500">Every agent can already send messages to this one, unless a rule prevents it. With this option they can also give it a task in a new session, which starts without its conversation, answers and ends. An answer to a message that this agent sent still goes to its conversation. This uses your account and the same hourly limit.</span></span></label>

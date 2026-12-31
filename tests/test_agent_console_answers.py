@@ -171,6 +171,24 @@ def test_a_final_message_reaches_the_agent_and_nothing_goes_back(world):
         assert len(world.answers("operator")) == 1
 
 
+def test_a_new_agent_answers_messages_and_a_change_says_what_it_wants(world):
+    definition = {"harness": "claude_code", "project_root": str(world.project)}
+    with world.client() as client:
+        def answers():
+            return {agent["agent_id"]: agent["answers_messages"] for agent in client.get("/api/v1/consoles").json()["data"]["items"]}
+
+        for name, sent in (("Reviewer", {}), ("Quiet", {"answers_messages": False})):
+            assert client.post("/api/v1/consoles", json=definition | {"name": name} | sent).status_code == 200
+        assert answers() == {"reviewer": True, "quiet": False}
+        assert client.put("/api/v1/consoles/quiet/profile", json=definition).status_code == 200
+        assert answers()["quiet"] is False
+        # The form shows the choice only when System settings says so.
+        shown = lambda: client.get("/api/v1/consoles").json()["data"]["message_choice"]  # noqa: E731
+        assert shown() is False
+        assert client.patch("/api/v1/settings", json={"console_message_choice": True}).status_code == 200
+        assert shown() is True
+
+
 def test_only_an_agent_that_answers_messages_receives_a_turn(world):
     with world.client() as client:
         agent = world.agent(client, "Reviewer", answers_messages=False)

@@ -373,6 +373,12 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         "redacts the path (defense-in-depth); turn on to reveal it.",
     ),
     SettingSpec(
+        "console_message_choice", "bool",
+        "Show 'Receive messages at once' in the form of an agent. Off (default) hides it: a new agent "
+        "receives messages at once, and the other agents keep their choice.",
+        group="interface",
+    ),
+    SettingSpec(
         "feature_attention", "bool",
         "Show the operator attention projection of existing Nexus facts. Disabling it "
         "preserves Approvals, Handoffs and their original actions.",
