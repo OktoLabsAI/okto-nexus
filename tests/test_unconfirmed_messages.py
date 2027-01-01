@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 
 import pytest
 from test_agent_console_answers import opened as opened_console
@@ -20,6 +21,7 @@ from okto_nexus.domain.replay import message_fanout
 
 WORKER = "attention-worker"
 BOTH = ["inspect_delivery", "send_again", "dismiss_delivery"]
+posix_only = pytest.mark.skipif(os.name != "posix", reason="Consoles use POSIX processes.")
 
 
 def answer(env, notice, action, *, client=None, **options):
@@ -271,6 +273,7 @@ def send_again(client):
                      json={"action": "send_again", "source_revision": notice["source_revision"]}), notice, "send_again")
 
 
+@posix_only
 @pytest.mark.parametrize("had_a_turn", [True, False])
 def test_the_harness_of_an_agent_gets_it_again(world, had_a_turn):  # noqa: F811
     with world.client() as client:
@@ -297,6 +300,7 @@ def turn_number(world):  # noqa: F811
         return uow.connection.execute("SELECT turn_id FROM agent_console_turns").fetchone()[0]
 
 
+@posix_only
 def test_an_open_terminal_gets_it_again(world):  # noqa: F811
     """It ignores a turn that it already had."""
     with world.client() as client:
@@ -313,6 +317,7 @@ def test_an_open_terminal_gets_it_again(world):  # noqa: F811
         client.post(f"/api/v1/consoles/{agent}/end")
 
 
+@posix_only
 def test_a_final_message_still_brings_no_answer_to_its_sender(world):  # noqa: F811
     with world.client() as client:
         agent = world.agent(client, "Reviewer", nexus_tools=False, answers_messages=False)
