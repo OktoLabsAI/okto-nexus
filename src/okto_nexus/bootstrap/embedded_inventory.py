@@ -285,10 +285,18 @@ class EmbeddedInventoryOwner:
             producer_instance_id=self.dispatcher.owner_id,
             publication_sequence=previous[0] + 1 if previous else 1,
             observation_age_ms=age_ms, observations=batch.coverage())
+
+        def accepted(publication):
+            # Only an accepted publication changes selection evidence. The receipt
+            # comes last: a view that says FRESH must be usable at once.
+            self.candidates, self.raw_candidates = batch.candidates, batch.raw_candidates
+            self.published_batch, self.publication = batch, publication
+            self.fresh[(self.key.server_id, self.key.executor_id)] = (
+                publication.publication_sequence, batch.assembled_at_monotonic, 0)
         return publish_executor_inventory(self.deps.connection_factory,
             principal=self.key, producer_instance_id=self.dispatcher.owner_id,
             snapshot=snapshot, embedded_owner=(self.dispatcher.owner_id, self.dispatcher.epoch, self.generation),
-            refresh_delivery_id=delivery_id,
+            refresh_delivery_id=delivery_id, on_accepted=accepted,
             on_successions=lambda rows: send_installation_notices(self.deps, rows))
 
     async def _run(self):
@@ -313,15 +321,9 @@ class EmbeddedInventoryOwner:
                         or batch.revision != self.published_batch.revision or delivery is not None
                         or time.monotonic() - last_publication >= self.refresh_seconds):
                     age_ms = max(0, int((time.monotonic() - batch.assembled_at_monotonic) * 1000))
-                    publication = await asyncio.to_thread(self._publish, batch, age_ms, delivery)
-                    # Only an accepted publication changes selection evidence.
-                    self.published_batch = batch
-                    self.candidates, self.raw_candidates = batch.candidates, batch.raw_candidates
-                    self.publication = publication
+                    await asyncio.to_thread(self._publish, batch, age_ms, delivery)
                     self.failure = None
                     last_publication = time.monotonic()
-                    self.fresh[(self.key.server_id, self.key.executor_id)] = (
-                        publication.publication_sequence, batch.assembled_at_monotonic, 0)
                     if delivery is not None:
                         self._delivery = self._delivery_frontier = None
                     self._observation_changed.set()

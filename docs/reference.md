@@ -142,19 +142,36 @@ Important boundaries:
 
 | Surface | Direct loopback client | Remote client |
 |---|---|---|
-| SPA shell/assets, `/healthz`, info, license | Public | Public |
-| Dashboard REST data/control plane | Keyless operator trust | Human operator session |
+| SPA shell/assets | Public | Refused while `dashboard_local_only` is on (default) |
+| `/healthz`, info, license | Public | Public |
+| Dashboard REST data/control plane | Keyless operator trust | Human operator session, while `dashboard_local_only` is off |
 | MCP `/mcp` | Active `nxs_` key required | Active `nxs_` key required |
 | MCP `/administration/mcp` | Key of the present request of the Administrator | Refused |
 | EPT monitor endpoints | Scoped `nxsept_` accepted | Scoped `nxsept_` accepted |
 
 MCP-over-HTTP connections always represent an agent. The dashboard/REST loopback trust path represents
 the local operator. Browser-origin checks protect mutating operator routes, and
-binding to `0.0.0.0` preserves direct loopback access. Forwarded requests never
-inherit loopback trust. Agent REST/MCP credentials remain separate from UI sessions.
+binding to `0.0.0.0` preserves direct loopback access. The trust needs a loopback
+peer, a loopback `Host`, and no sign of a proxy. The name that `hostname` shows, its
+first part, also with `.local`, and `0.0.0.0` work too, with the port of Nexus, but not
+for terminals. Signs of a proxy: HTTP/1.0,
+`Forwarded`, `Via`, `X-Forwarded-*`, `X-Original-*`, `X-Real-IP`, `X-Client-IP`,
+`X-Cluster-Client-IP`, `True-Client-IP`, `CDN-Loop`, `CF-*` or `Tailscale-*`.
+A proxy that shows none of these cannot be recognized, for example nginx 1.29.7 or
+later and HAProxy with their defaults, or a plain TCP forward. Never point one at Nexus.
+Agent REST/MCP credentials remain separate from UI sessions.
+
+By default, `dashboard_local_only` is on: another computer gets no dashboard page,
+and Nexus refuses its operator sign-in and operator sessions with
+`DASHBOARD_LOCAL_ONLY` (403). Agent keys, MCP, `/v1`, EPTs and the
+port for connected computers do not change. A window that calls the network address
+of Nexus on the same computer is local for this rule, and still needs the sign-in.
+While the option is on, only the computer of Nexus can change it, also with a key of
+`operator`.
 
 For remote UI access, open the dashboard locally at `http://127.0.0.1:8202`,
-then set a username and password under **Settings → Operator access**. Remote
+clear **Open Nexus only on this computer** under **Advanced → System settings**,
+then set a username and password under **Operator access**. Remote
 browsers use **Operator sign-in**, not an agent API key. Passwords require at
 least 12 characters and are salted and hashed. Sessions expire after eight
 hours and use HttpOnly, SameSite cookies (Secure over HTTPS). Sign out revokes
@@ -162,8 +179,9 @@ the session; changing the password revokes all sessions. Local access can reset
 a forgotten password; remote changes require the current password.
 The separate `operator-auth.db` in the Nexus home stores credential hashes,
 session hashes, and bounded human-action audit records, without agent keys.
-Startup no longer issues an agent key for dashboard login. HTTPS protects
-credentials and session traffic when using the dashboard across a network.
+Startup no longer issues an agent key for dashboard login. `okto-nexus serve` has
+no HTTPS, so use an [SSH tunnel](guide/settings.md#use-everything-also-from-another-network)
+across a network that you do not trust.
 
 Permanent agent keys can authenticate REST and MCP, but helper monitors should
 receive only a short-lived ephemeral poll token (`nxsept_...`). EPTs are bound
@@ -345,9 +363,10 @@ claims wait for the lease. A claim made with an agent key has no session and als
 waits for the lease.
 
 With `feature_verification=true`, creation may include
-`acceptance_criteria` and `verify_by`. The executor cannot verify its own
-result. A failed verdict persists feedback, returns the handoff to `CLAIMED`,
-and renews the lease.
+`acceptance_criteria` and `verify_by`. The verifier may read the handoff, also
+when it is private. In the dashboard, the operator can decide in place of the
+verifier. The executor cannot verify its own result. A failed verdict persists
+feedback, returns the handoff to `CLAIMED`, and renews the lease.
 
 With `feature_dag=true`, creation may include `depends_on`. The persisted
 status remains `OPEN`, but blockedness is derived. Blocked items are excluded
@@ -588,6 +607,7 @@ an explicit value such as `--feature-trace true`.
 | `OKTO_NEXUS_CONNECTION_KEY_TTL_SECONDS` | `--connection-key-ttl-seconds` | 86400 | Life of a new connection key; 0 to 315360000, 0 is unlimited |
 | `OKTO_NEXUS_REMOTE_MACHINE_POLICY` | `--remote-machine-policy` | `manual` | Another computer asks for the same agent: `manual`, `deny` or `auto_replace` |
 | `OKTO_NEXUS_RUNTIME_UPDATE_POLICY` | `--runtime-update-policy` | `review` | A runtime has a newer build: `review` holds it, `follow` adopts it |
+| `OKTO_NEXUS_DASHBOARD_LOCAL_ONLY` | `--dashboard-local-only` | `true` | Open the dashboard only on the computer that runs Nexus |
 | `OKTO_NEXUS_CONSOLE_MESSAGE_CHOICE` | `--console-message-choice` | `false` | Show **Receive messages at once** in the form of an agent |
 
 The limits of one message chain are in [Chain limits](#chain-limits).
@@ -685,7 +705,7 @@ The dashboard does not change these. Restart Nexus to apply them.
 | `OKTO_NEXUS_HOST` | `--host` | `0.0.0.0` | `serve` |
 | `OKTO_NEXUS_MACHINE_PORT` | `--machine-port` | 8210 | Port for [other computers](guide/computers.md) |
 | `OKTO_NEXUS_MACHINE_HOST` | `--machine-host` | `0.0.0.0` | Address of that port |
-| `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED` | `--console-remote-enabled` | `false` | Open terminals and the Administrator from another computer; needs HTTPS |
+| `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED` | `--console-remote-enabled` | `false` | Open terminals and the Administrator from another computer over HTTPS. It also needs `OKTO_NEXUS_DASHBOARD_LOCAL_ONLY=false`. `okto-nexus serve` has no HTTPS, so use an SSH tunnel |
 | `OKTO_NEXUS_RUNTIME_RECOVERY_INTERVAL_SECONDS` | `--runtime-recovery-interval-seconds` | 30 | Time between attempts to recover runtimes; 1 to 86400 |
 | `OKTO_NEXUS_RUNTIME_HANDOFF_AUTO_CLAIM_ENABLED` | `--runtime-handoff-auto-claim-enabled` | `true` | Agents that allow it can claim handoffs by themselves |
 | `OKTO_NEXUS_RUNTIME_SESSION_INTERACTION_ENABLED` | `--runtime-session-interaction-enabled` | `false` | Send input to one exact session |
@@ -702,6 +722,7 @@ The dashboard does not change these. Restart Nexus to apply them.
 | Command | Purpose |
 |---|---|
 | `okto-nexus` | Show CLI help |
+| `okto-nexus --version` | Show the installed version |
 | `okto-nexus serve` | Start MCP HTTP, REST, SSE, and dashboard |
 | `okto-nexus service <action>` | [Manage the local Server: status, logs, start, stop, install and upgrade](service-lifecycle.md) |
 | `okto-nexus connect` | [Review a local project connection with a new or existing identity](terminal-connect.md) |
@@ -894,7 +915,7 @@ The domain/MCP contract has a closed catalog of 29 canonical codes:
 | Compatibility/internal | `MIGRATED`, `INTERNAL_ERROR` |
 
 REST adapters also use transport-specific codes such as `AUTH_FAILED`,
-`CROSS_ORIGIN_BLOCKED`, `INVALID_PARAM`, `INVALID_WINDOW`,
+`CROSS_ORIGIN_BLOCKED`, `DASHBOARD_LOCAL_ONLY`, `INVALID_PARAM`, `INVALID_WINDOW`,
 `INVALID_SETTING`, `EMBEDDINGS_UNAVAILABLE`, and `INTERNAL`.
 
 ## Managed connections
@@ -1105,10 +1126,11 @@ data in a public issue.
 
 - Nexus is designed for local or controlled single-tenant coordination, not as
   a public multi-tenant broker.
-- It does not terminate TLS. Put an authenticated TLS reverse proxy in front
-  of a remote bind.
-- The dashboard shell and public health/info/license assets remain public;
-  data/control REST requires authentication outside loopback.
+- It does not terminate TLS. From another network, use an SSH tunnel to the
+  loopback address. Do not put a reverse proxy in front of it.
+- Health, info and license are public. The dashboard shell is public only while
+  `dashboard_local_only` is off. Data/control REST requires authentication
+  outside loopback.
 - API keys are hash-only at rest and shown once. Regeneration invalidates the
   old key immediately.
 - Session secrets are stored in plaintext in the local SQLite database; anyone

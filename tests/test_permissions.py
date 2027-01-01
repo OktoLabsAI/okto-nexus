@@ -55,7 +55,7 @@ from okto_nexus.errors import ErrorCode, OktoNexusError  # noqa: E402
 def loopback_client(tmp_path):
     deps = bootstrap({}, ["--home", str(tmp_path / "home")])
     app = build_app(deps)
-    with TestClient(app, client=("127.0.0.1", 50100)) as client:
+    with TestClient(app, client=("127.0.0.1", 50100), base_url="http://127.0.0.1") as client:
         yield deps, client
 
 

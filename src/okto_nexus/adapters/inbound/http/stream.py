@@ -89,9 +89,8 @@ def build_router() -> APIRouter:
                 if server is not None and server.should_exit:
                     break
                 if getattr(request.state, 'operator_session', False):
-                    from .operator_auth import COOKIE
-                    if not await anyio.to_thread.run_sync(
-                            request.app.state.operator_auth.resolve, request.cookies.get(COOKIE)):
+                    from .dashboard_access import signed_in_operator
+                    if not await anyio.to_thread.run_sync(signed_in_operator, request):
                         break
                 rows = await anyio.to_thread.run_sync(_fetch, cursor)
                 if rows:

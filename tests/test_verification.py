@@ -419,8 +419,7 @@ def _create(tools, root, *, from_agent="alpha", target=None, **kwargs) -> dict:
         project_root=root,
         from_agent_id=from_agent,
         target=target if target is not None else _direct("beta"),
-        visibility="public",
-        **kwargs,
+        **{"visibility": "public"} | kwargs,
     )
 
 
@@ -1074,6 +1073,22 @@ def test_ts7_verify_authorization_is_fail_closed(tmp_path):
     assert _count(deps, "events") == events_before
 
 
+@pytest.mark.parametrize("visibility", ["private", "eligible"])
+@pytest.mark.parametrize("verify_by", [{"kind": "agent", "agent_id": "gamma"}, {"kind": "capability", "capability": "review"}])
+def test_ts7_the_verifier_reads_and_decides_work_that_only_its_target_sees(tmp_path, visibility, verify_by):
+    """The creator chose the verifier. Without this, nobody could end VERIFYING."""
+    deps, tools, root = make_env(tmp_path)
+    _ok(tools["agent_register"](agent_id="delta", role="worker"))
+    hid = _park(tools, root, visibility=visibility, acceptance_criteria=["ok"], verify_by=verify_by)
+    ids = dict(project_root=root, handoff_id=hid)
+    read = _ok(tools["handoff_get"](**ids, agent_id="gamma"))
+    assert read["result"] == "delivered" and "payload" not in read
+    _err(tools["handoff_get"](**ids, agent_id="delta"), "NOT_OWNER")
+    err = _err(tools["handoff_verify"](**ids, agent_id="delta", verdict="pass"), "PERMISSION_DENIED")
+    assert "may not read" in err["message"]
+    assert _ok(tools["handoff_verify"](**ids, agent_id="gamma", verdict="pass"))["verified_by"] == "gamma"
+
+
 # --------------------------------------------------------------------------- #
 # TS8 - VERIFYING is protected: cancel/reject blocked, opportunistic expiry
 # immune (structurally: the sweep only scans CLAIMED rows);
@@ -1154,7 +1169,7 @@ def test_ts9_rest_verify_is_verifier_only_across_both_identities(tmp_path):
     # loopback client rides local_open and acts as the operator with no key.
     # No context manager: REST routes never need the MCP sub-app lifespan.
     client = TestClient(app)
-    loopback = TestClient(app, client=("127.0.0.1", 51515))
+    loopback = TestClient(app, client=("127.0.0.1", 51515), base_url="http://127.0.0.1")
 
     def verify_url(hid: str) -> str:
         return f"/api/v1/workspaces/{ws}/handoffs/{hid}/verify"
@@ -1235,6 +1250,35 @@ def test_ts9_rest_verify_is_verifier_only_across_both_identities(tmp_path):
     assert listed[by_operator]["verification_feedback"] == "needs a summary"
 
 
+def test_ts9_the_person_decides_on_every_handoff_except_an_own_delivery(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from okto_nexus.adapters.inbound.http.app import build_app
+
+    deps, tools, root = make_env(tmp_path)
+    ws = _ok(tools["workspace_resolve"](project_root=root))["workspace_id"]
+    here = TestClient(build_app(deps), client=("127.0.0.1", 51515), base_url="http://127.0.0.1")
+
+    def decide(hid, **body):
+        return here.post(f"/api/v1/workspaces/{ws}/handoffs/{hid}/verify", json=body)
+
+    for verify_by in ({"kind": "agent", "agent_id": "operator"}, {"kind": "creator"},
+                      {"kind": "agent", "agent_id": "gamma"}, {"kind": "capability", "capability": "review"}):
+        hid = _park(tools, root, visibility="private", acceptance_criteria=["ok"], verify_by=verify_by)
+        sent_back = decide(hid, verdict="fail", feedback="Add a title")
+        assert sent_back.status_code == 200, (verify_by, sent_back.text)
+        assert sent_back.json()["data"]["status"] == "CLAIMED"
+        assert _row(deps, hid)["verification_feedback"] == "Add a title"
+    event = _events(deps, EVENT_VERIFICATION_FAILED)[-1]
+    assert event["verified_by"] == "operator" and event["feedback"] == "Add a title"
+
+    own = _ok(_create(tools, root, target=_direct("operator"), acceptance_criteria=["ok"]))["handoff_id"]
+    _ok(tools["handoff_claim"](project_root=root, handoff_id=own, agent_id="operator"))
+    _ok(tools["handoff_complete"](project_root=root, handoff_id=own, agent_id="operator", result="done"))
+    refused = decide(own, verdict="pass")
+    assert refused.status_code == 403 and "their own" in refused.json()["error"]["message"]
+
+
 # --------------------------------------------------------------------------- #
 # TS10 - governance (I2): VERIFYING holds the max_open_handoffs slot;
 # TS11 - HITL (I3) re-executes a verifiable create + surface/trace echoes
@@ -1295,7 +1339,7 @@ def test_ts11_hitl_intercepts_and_reexecutes_a_verifiable_create(tmp_path):
     assert kwargs["verify_by"] == {"kind": "agent", "agent_id": "gamma"}
     assert "session_id" not in kwargs and "session_secret" not in kwargs
     # The operator approves over REST (loopback rides local_open).
-    loopback = TestClient(build_app(deps), client=("127.0.0.1", 51516))
+    loopback = TestClient(build_app(deps), client=("127.0.0.1", 51516), base_url="http://127.0.0.1")
     r = loopback.post(
         f"/api/v1/approvals/{approval_id}/decision", json={"decision": "approve"}
     )
@@ -1381,6 +1425,6 @@ def test_ts11_verification_events_ride_the_trace_filter(tmp_path):
     assert waited["timed_out"] is False
     assert both <= {e["type"] for e in waited["events"]}
     # REST timeline: /events?trace= surfaces the same trajectory.
-    loopback = TestClient(build_app(deps), client=("127.0.0.1", 51517))
+    loopback = TestClient(build_app(deps), client=("127.0.0.1", 51517), base_url="http://127.0.0.1")
     data = loopback.get("/api/v1/events?trace=trc_i4").json()["data"]
     assert both <= {e["type"] for e in data["items"]}

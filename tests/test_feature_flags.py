@@ -124,7 +124,7 @@ from okto_nexus.application.settings import SETTING_SPECS  # noqa: E402
 def loopback_client(tmp_path):
     deps = bootstrap({}, ["--home", str(tmp_path / "home")])
     app = build_app(deps)
-    with TestClient(app, client=("127.0.0.1", 50100)) as client:
+    with TestClient(app, client=("127.0.0.1", 50100), base_url="http://127.0.0.1") as client:
         yield deps, client
 
 
@@ -161,7 +161,7 @@ def test_patch_feature_flag_persists_and_applies_live(tmp_path, field, value):
     """TS2 (REST half): PATCH -> 200, live config mutated, stored survives
     a fresh bootstrap over the same home."""
     deps = bootstrap({}, ["--home", str(tmp_path / "home")])
-    with TestClient(build_app(deps), client=("127.0.0.1", 50100)) as client:
+    with TestClient(build_app(deps), client=("127.0.0.1", 50100), base_url="http://127.0.0.1") as client:
         response = client.patch("/api/v1/settings", json={field: value})
         assert response.status_code == 200
         assert getattr(deps.config, field) is value  # applied without restart
@@ -172,7 +172,7 @@ def test_patch_feature_flag_persists_and_applies_live(tmp_path, field, value):
     # Persisted: a fresh bootstrap over the same home picks it up.
     deps2 = bootstrap({}, ["--home", str(deps.config.home_dir)])
     app2 = build_app(deps2)
-    with TestClient(app2, client=("127.0.0.1", 50101)):
+    with TestClient(app2, client=("127.0.0.1", 50101), base_url="http://127.0.0.1"):
         assert getattr(deps2.config, field) is value
 
 
@@ -182,7 +182,7 @@ def test_env_pinned_feature_flag_is_read_only(tmp_path):
         {"OKTO_NEXUS_FEATURE_DAG": "true"}, ["--home", str(tmp_path / "home")]
     )
     app = build_app(deps)
-    with TestClient(app, client=("127.0.0.1", 50102)) as client:
+    with TestClient(app, client=("127.0.0.1", 50102), base_url="http://127.0.0.1") as client:
         items = client.get("/api/v1/settings").json()["data"]["items"]
         pinned = next(i for i in items if i["key"] == "feature_dag")
         assert pinned["value"] is True

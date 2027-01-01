@@ -28,8 +28,6 @@ def operator_policy(facts: dict | None, *, operator_id: str = "operator", requir
     return {
         "operator_id": operator_id,
         "operator_capabilities": facts.get("capabilities") or [],
-        "operator_role": facts.get("role"),
-        "operator_tags": facts.get("tags"),
         "operator_can_verify": bool(
             ((not require_active or facts.get("is_active")) if facts else operator_id == "operator")
             and PermissionSet(facts.get("permissions")).allows("handoffs", "work")
@@ -68,11 +66,6 @@ def _base(facts: dict, *, kind: str, source_type: str | None = None) -> dict:
 def _verifier(facts: dict, now: str, policy: dict) -> bool:
     operator = policy.get("operator_id", "operator")
     if not policy.get("operator_can_verify") or operator == facts.get("claimed_by"):
-        return False
-    viewer = dict(agent_id=operator, workspace_id=facts["workspace_id"],
-                  capabilities=policy.get("operator_capabilities", []),
-                  role=policy.get("operator_role"), tags=policy.get("operator_tags"))
-    if operator != facts.get("from_agent_id") and not can_agent_see_event(viewer, facts, now):
         return False
     return is_eligible_verifier(operator, creator=facts.get("from_agent_id"),
         verify_by=facts.get("verify_by") or {},

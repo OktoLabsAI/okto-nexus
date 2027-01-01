@@ -193,6 +193,7 @@ class EmbeddedToolsOwner:
             entry_name="nexus_"+hashlib.sha256(cap["capability_ref"].encode()).hexdigest()[:16] if process_http else "nexus"
             template=harness_http_template(adapter,cap["mcp_url"],cap["capability_ref"],entry_name=entry_name,
                 approved_origins={self.origin},harness_is_local=loopback,loopback_reachable=loopback,format_qualified=True,
+                allow_remote_http=not loopback,  # With --host ADDRESS this computer uses that address too.
                 always_allow_tools=always_allow)
             if not provider_home_http:
                 home=await asyncio.to_thread(session_mcp_home,self.owner.deps.config.home_dir/"session-mcp",

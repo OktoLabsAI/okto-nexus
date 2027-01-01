@@ -20,7 +20,7 @@ export function NavigationSidebar({view, onNavigate, unread, team = false}: {
             <Icon size={16} aria-hidden="true"/><span className="truncate">{entry.label}</span>
             {entry.id === 'Chat' && Number.isSafeInteger(unread) && unread > 0 &&
               <span data-testid="unread-badge" title="Unread messages addressed to the operator"
-                className="ml-auto min-w-[18px] px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-semibold text-center leading-none">{unread}</span>}
+                className="ml-auto min-w-[18px] px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-semibold text-center leading-none">{unread}</span>}
           </button></li>;
         })}
       </ul>)}

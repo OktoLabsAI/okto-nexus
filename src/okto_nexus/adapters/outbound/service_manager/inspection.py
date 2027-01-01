@@ -1,10 +1,12 @@
 """Bounded local inspection, without starting processes or creating state files."""
 from __future__ import annotations
 
+import errno
 from importlib.metadata import version
 import json
 from pathlib import Path
 import re
+import time
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 
@@ -18,6 +20,23 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def _no_free_port(error: Exception) -> bool:
+    """This computer had no port for the connection, so nothing was sent."""
+    return getattr(getattr(error, 'reason', None), 'errno', None) in {errno.EADDRNOTAVAIL, errno.EADDRINUSE}
+
+
+def open_when_port_is_free(opener, request, *, timeout: float):
+    """Programs that open many connections can use all ports of a computer for some seconds."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            return opener.open(request, timeout=max(.01, deadline - time.monotonic()))
+        except URLError as error:
+            if not _no_free_port(error) or time.monotonic() + .1 >= deadline:
+                raise
+        time.sleep(.1)
+
+
 def _observation_failure(error: Exception) -> tuple[str, bool]:
     # HTTPError is also a URLError. An HTTP refusal, malformed document or
     # unknown OS failure is not evidence of a transient transport interruption.
@@ -26,7 +45,7 @@ def _observation_failure(error: Exception) -> tuple[str, bool]:
     if isinstance(error, (ValueError, AttributeError)):
         return 'invalid_response', False
     cause = error.reason if isinstance(error, URLError) else error
-    if isinstance(cause, (TimeoutError, ConnectionError)):
+    if isinstance(cause, (TimeoutError, ConnectionError)) or _no_free_port(error):
         return 'transient_transport', True
     return 'unclassified_transport', False
 
@@ -87,7 +106,7 @@ def inspect_local_server(*, home: Path, database: Path, host: str, port: int,
     endpoint = f'http://{address}:{port}/api/v1/service'
     try:
         opener = build_opener(ProxyHandler({}), NoRedirect())
-        with opener.open(endpoint, timeout=timeout) as response:
+        with open_when_port_is_free(opener, endpoint, timeout=timeout) as response:
             # No unbounded or secret-bearing body is surfaced in a diagnostic.
             payload = response.read(32769)
             if len(payload) > 32768:
@@ -129,12 +148,15 @@ def inspect_local_server(*, home: Path, database: Path, host: str, port: int,
             or data.get('component') != 'server'):
         return {**result, 'state': 'failed', 'reason': 'INSTANCE_MISMATCH',
                 'next_action': 'The endpoint does not prove ownership of this configured instance.'}
-    if (data.get('protocol_revision') != SERVICE_PROTOCOL_REVISION
+    same_protocol = data.get('protocol_revision') == SERVICE_PROTOCOL_REVISION
+    if (not same_protocol
             or data.get('active_version') != result['installed_version']):
         return {**result, 'state': 'degraded', 'active_version': data.get('active_version'),
                 'generation': data.get('generation'), 'pid': data.get('pid'),
-                'reason': 'VERSION_INCOMPATIBLE',
-                'next_action': 'Review active and installed versions; do not interrupt or upgrade implicitly.'}
+                'protocol_revision': data.get('protocol_revision'), 'reason': 'VERSION_INCOMPATIBLE',
+                'next_action': 'Another version of Nexus still runs. ' + (
+                    'Stop it with service stop, then start this version.' if same_protocol else
+                    'This version cannot stop it: use the service stop of that version.')}
     allowed = {'component', 'instance_id', 'generation', 'active_version', 'pid', 'supervisor',
                'state', 'ready_for_queries', 'storage_initialized', 'admission',
                'reason', 'next_action', 'protocol_revision', 'shutdown'}

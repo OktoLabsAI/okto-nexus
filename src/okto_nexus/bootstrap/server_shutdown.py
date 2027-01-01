@@ -1,5 +1,6 @@
 """Serve-owned shutdown coordination with a retained administrative lifetime."""
 import asyncio
+import contextlib
 import math
 import json
 import threading
@@ -35,6 +36,7 @@ class ServerShutdownCoordinator:
         self._decision = asyncio.Event()
         self._drain_resources = []
         self._latch_service = True
+        self._stop_persisted = False
         self._drain_observer = None
 
     def status(self):
@@ -80,7 +82,12 @@ class ServerShutdownCoordinator:
                 "error_codes": sorted(set(self._errors.values()) |
                     ({"SHUTDOWN_RECOVERY_REQUIRED"} if error else set()))}
 
-    async def request(self, *, timeout_seconds=50.0, force=False):
+    @property
+    def ends_service(self):
+        """False when only a database reset asked for this drain."""
+        return self._task is not None and self._latch_service
+
+    async def request(self, *, timeout_seconds=50.0, force=False, latch_service=True):
         if (isinstance(timeout_seconds, bool) or
                 not isinstance(timeout_seconds, (int, float)) or
                 not math.isfinite(timeout_seconds) or not 0 <= timeout_seconds <= 300):
@@ -92,10 +99,10 @@ class ServerShutdownCoordinator:
                 raise OktoNexusError(ErrorCode.CONFLICT,
                     "Observe the existing drain after its deadline before deciding to force shutdown.",
                     {"reason": "DRAIN_DECISION_NOT_AVAILABLE"})
-            if self._task.done():
-                return self.status()
-            self._force_requested = True
-            self._decision.set()
+            if not self._task.done():
+                self._force_requested = True
+                self._decision.set()
+        self._latch_service = latch_service
         if self._task is None:
             self.deadline = asyncio.get_running_loop().time() + timeout_seconds
             self.deps.runtime_admission_fence.close()
@@ -115,7 +122,17 @@ class ServerShutdownCoordinator:
             # A timer can end one clock step early (15 ms on Windows). The answer
             # must not deny a force that the deadline allows.
             if self._task.done() or loop.time() >= self.deadline:
-                return self.status()
+                return await self._end()
+
+    async def _end(self):
+        report = self.status()
+        if report["state"] == "DRAINED" and self.on_drained is not None:
+            # A failed reset can leave a drained Server that still runs.
+            if self.persist_stop is not None and not self._stop_persisted:
+                with contextlib.suppress(Exception):  # No runtime is left that could wait for it.
+                    await self.persist_stop()
+            self.on_drained()
+        return report
 
     async def request_safety_shutdown(self, *, timeout_seconds=50.0, latch_service=True):
         """Internal termination/reset keeps the owned containment contract.
@@ -125,10 +142,9 @@ class ServerShutdownCoordinator:
         """
         if type(latch_service) is not bool or (not latch_service and self._task is not None and self._latch_service):
             raise ValueError('An existing service stop cannot be changed into a reset.')
-        self._latch_service = latch_service
         self._safety_shutdown = True
         self._decision.set()
-        return await self.request(timeout_seconds=timeout_seconds)
+        return await self.request(timeout_seconds=timeout_seconds, latch_service=latch_service)
 
     def _canonical_pending(self, quiescent_scopes):
         factory = getattr(self.deps, 'connection_factory', None)
@@ -210,7 +226,7 @@ class ServerShutdownCoordinator:
             try:
                 if not latched:
                     await self.persist_stop()
-                    latched = True
+                    latched = self._stop_persisted = True
                 if self._safety_shutdown or self._force_requested:
                     break
                 if self._drain_observer is None:

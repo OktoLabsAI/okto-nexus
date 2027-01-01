@@ -108,11 +108,11 @@ def test_read_is_metadata_only_and_changes_no_table(db):
 @pytest.mark.parametrize("creator,claimant,target,verifier,can_act", [
     ("operator", "worker", {"strategy": "direct", "agent_id": "worker"}, {"kind": "creator"}, True),
     ("operator", "operator", {"strategy": "broadcast"}, {"kind": "creator"}, False),
-    ("creator", "worker", {"strategy": "direct", "agent_id": "worker"}, {"kind": "agent", "agent_id": "operator"}, False),
+    ("creator", "worker", {"strategy": "direct", "agent_id": "worker"}, {"kind": "agent", "agent_id": "operator"}, True),
     ("creator", "worker", {"strategy": "broadcast"}, {"kind": "agent", "agent_id": "operator"}, True),
     ("creator", "worker", {"strategy": "broadcast"}, {"kind": "capability", "capability": "review"}, False),
 ])
-def test_verification_uses_actual_verifier_visibility_and_anti_self(db, creator, claimant, target, verifier, can_act):
+def test_verification_uses_the_contracted_verifier_and_anti_self(db, creator, claimant, target, verifier, can_act):
     handoff(db, creator=creator, claimant=claimant, target=target, verifier=verifier)
     item = only(db, "verification_pending")[0]
     assert ("verify_handoff" in item["allowed_actions"]) is can_act
@@ -438,10 +438,13 @@ def test_reset_preserves_only_anchors_whose_canonical_resources_survive(db, keep
     remaining = {(row["source_type"], row["source_id"]): dict(row)
                  for row in db.execute("SELECT * FROM attention_operation_epochs")}
     if not keep_agents:
-        assert remaining == {defaults: before[defaults]}
+        # Nexus itself is the embedded executor. It stays, or Nexus does not start again.
+        itself = {("execution_executor", '["s","e"]'), ("authority_execution_executors", '["s","e"]')}
+        assert remaining == {key: before[key] for key in {defaults, *itself}}
         assert remaining[defaults]["state"] == "present"
         for table in configuration_tables:
-            assert db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+            left = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            assert left == (table == "execution_executors"), table
         return
     retained_keys = {
         ("runtime_grant_revision", "g"), ("runtime_endpoint_revision", "ep"),

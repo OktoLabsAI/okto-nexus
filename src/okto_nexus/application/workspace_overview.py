@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..config import NexusConfig
+from ..domain.ids import project_label
 from .observability import ObservabilityService
 from .ports import Clock, ConnectionFactory, ObservabilityQueries, WorkspaceRepo
 from .workspace_analytics import _epoch_to_iso
@@ -170,7 +171,7 @@ class WorkspaceListService:
         exposed = expose_path and has_path
         return {
             "workspace_id": wid,
-            "display_name": ws.display_name,
+            "display_name": project_label(ws.display_name, ws.root_realpath),
             "root_realpath": ws.root_realpath if exposed else None,
             "path_redacted": has_path and not expose_path,
             "created_at": ws.created_at,

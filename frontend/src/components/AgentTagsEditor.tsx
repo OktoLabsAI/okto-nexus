@@ -11,7 +11,7 @@ import { AgentModalFooter, ModalCancelButton, useAgentModalGuard } from './Agent
 // audience conditions on either leg -> comm_scope null (unrestricted).
 
 import { useEffect, useMemo, useState } from "react";
-import { Eye, Info, X } from "lucide-react";
+import { Eye, X } from "lucide-react";
 import {
   api,
   type AgentGlobalBinding,
@@ -338,17 +338,7 @@ export function AgentTagsEditor({
             </div>
           )
         }
-      >
-        {/* allowed_peers is gone (informational only) */}
-        <div className="mt-3 flex items-start gap-2 rounded-lg border border-surface-200 dark:border-surface-700 bg-surface-50/60 dark:bg-surface-900/40 px-3 py-2.5">
-          <Info size={14} className="text-surface-400 dark:text-surface-500 mt-0.5 shrink-0" />
-          <p className="text-xs text-surface-500 dark:text-surface-400">
-            The legacy <code className="font-mono">allowed_peers</code>{" "}
-            allowlist was removed in this release; stored values are ignored.
-            Recreate that policy as an audience selector above.
-          </p>
-        </div>
-      </AudienceLegEditor>
+      />
 
       {/* Audience (inbound) — who can reach THIS agent */}
       <AudienceLegEditor

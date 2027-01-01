@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.background import BackgroundTask
 
 from nexus_connector_core.protocol import strict_json
 
@@ -512,6 +513,7 @@ def build_router(*, management=False) -> APIRouter:
                           "The inventory body must be an object.",
                           stage="validation")
         factory = request.app.state.deps.connection_factory
+        successions = []
 
         def _publish():
             installation = ensure_execution_installation(factory)
@@ -526,8 +528,11 @@ def build_router(*, management=False) -> APIRouter:
                 snapshot=snapshot,
                 publication_ticket_id=verified.ticket_id,
                 refresh_delivery_id=refresh_delivery_id,
-                on_successions=lambda rows: send_installation_notices(
-                    request.app.state.deps, rows),
+                on_accepted=lambda accepted: request.app.state.inventory_fresh_publications.update({
+                    (accepted.server_id, accepted.executor_id): (
+                        accepted.publication_sequence, time.monotonic(),
+                        snapshot["observation_age_ms"])}),
+                on_successions=successions.extend,
             )
 
         try:
@@ -536,17 +541,16 @@ def build_router(*, management=False) -> APIRouter:
             status = {ErrorCode.CONFLICT: 409, ErrorCode.PERMISSION_DENIED: 403,
                       ErrorCode.VALIDATION_ERROR: 422}.get(error.code, 500)
             return v1_err(status, error.code, error.message, stage="inventory.publish")
-        freshness_key = (publication.server_id, publication.executor_id)
-        if not publication.reused:
-            request.app.state.inventory_fresh_publications[freshness_key] = (
-                publication.publication_sequence, time.monotonic(),
-                snapshot["observation_age_ms"],
-            )
-        receipt = request.app.state.inventory_fresh_publications.get(freshness_key)
+        receipt = request.app.state.inventory_fresh_publications.get(
+            (publication.server_id, publication.executor_id))
         remaining = (max(0, 120_000 - receipt[2] -
                          int((time.monotonic() - receipt[1]) * 1000))
                      if receipt is not None and
                      receipt[0] == publication.publication_sequence else 0)
+        # The Server admits work since the commit, but the Connector can open it only
+        # after this reply. The notices must not hold the reply back.
+        notices = BackgroundTask(send_installation_notices, request.app.state.deps,
+                                 successions) if successions else None
         return JSONResponse({
             "server_id": publication.server_id,
             "executor_id": publication.executor_id,
@@ -554,7 +558,7 @@ def build_router(*, management=False) -> APIRouter:
             "inventory_revision": publication.inventory_revision,
             "fresh_for_ms": remaining,
             "accepted": True,
-        }, headers={"Cache-Control": "no-store"})
+        }, headers={"Cache-Control": "no-store"}, background=notices)
 
     @router.get("/runtime/executors/{executor_id}/inventory")
     async def inventory_view(executor_id: str,

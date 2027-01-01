@@ -13,9 +13,11 @@ Connector then completes the canonical Finish. `configured` does not mean a
 running session, provider login or completed project task.
 
 Both clients and the Server must support remote setup. Unsupported versions
-refuse the flow. Use a reachable HTTPS Server origin, such as
-`https://nexus.example`; HTTP is accepted only for loopback in this setup flow.
-On different computers, `localhost` identifies a different machine on each one.
+refuse the flow. HTTP is accepted only for loopback in this setup flow, and
+`okto-nexus serve` has no HTTPS. So open an
+[SSH tunnel](guide/settings.md#use-everything-also-from-another-network) on each
+computer that is not the one of Nexus, and use `http://127.0.0.1:8202` there in
+place of `https://nexus.example`. Do not put a proxy in front of Nexus.
 The host needs an installed harness and its local project directory. Provider
 login stays on that host and is not performed by this flow.
 
@@ -60,7 +62,9 @@ canonical identity or workspace.
 
 ## 2. Review on the operator client
 
-Sign in using a protected operator profile if one is not already available:
+Sign in using a protected operator profile if one is not already available. From
+another computer, the Server refuses this sign-in while **Open Nexus only on this
+computer** is on in its System settings:
 
 ```sh
 okto-nexus operator login --profile OP --server https://nexus.example --username human

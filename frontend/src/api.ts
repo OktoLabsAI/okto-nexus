@@ -905,6 +905,8 @@ export interface WorkspaceListItem {
 
 export interface OperatorStatus {
   configured: boolean; local: boolean; authenticated: boolean; username: string | null;
+  /** Where the person at the computer of Nexus opens it. Null: Nexus listens only on a network address. */
+  local_address: string | null;
 }
 
 export interface RuntimeUpdatePolicy {
@@ -955,6 +957,10 @@ export async function call<T>(
       code: "HTTP_" + response.status,
       message: response.statusText,
     };
+    // Somebody closed the dashboard for this computer while it was open here.
+    if (error.code === "DASHBOARD_LOCAL_ONLY" && !path.startsWith("/api/v1/operator-auth/")) {
+      window.dispatchEvent(new Event("nexus-auth-expired"));
+    }
     throw new ApiError(response.status, error.code, error.message, error.details);
   }
   return body.data as T;

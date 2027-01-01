@@ -25,7 +25,7 @@ import {
   type NexusEvent,
 } from "../api";
 import type { SSEStatus } from "../useSSE";
-import { formatTime, isoTitle } from "../timeFormat";
+import { formatTime, isoTitle, rangeEnd } from "../timeFormat";
 import { AgentSelect } from "../components/AgentSelect";
 import { TypeSelect } from "../components/TypeSelect";
 import { LiveChip } from "../components/LiveChip";
@@ -361,7 +361,7 @@ export function EventsView({
   const [since, setSince] = useState(() =>
     localDateTime(new Date(Date.now() - 24 * 60 * 60 * 1000)),
   );
-  const [until, setUntil] = useState(() => localDateTime(new Date()));
+  const [until, setUntil] = useState("");
   const [intervalValue, setIntervalValue] = useState("1");
   const [intervalUnit, setIntervalUnit] = useState<"minutes" | "hours" | "days">("hours");
   const [grouped, setGrouped] = useState(true);
@@ -426,7 +426,7 @@ export function EventsView({
     if (recipient) params.recipient = recipient;
     if (trace) params.trace = trace;
     const sinceIso = isoDate(since);
-    const untilIso = isoDate(until);
+    const untilIso = rangeEnd(until);
     if (sinceIso && untilIso && sinceIso > untilIso) {
       setItems([]);
       setError("The end of the range must be after its start.");
@@ -454,8 +454,8 @@ export function EventsView({
   useEffect(() => {
     if (viewMode !== "timeline") return;
     const sinceIso = isoDate(since);
-    const untilIso = isoDate(until);
-    if (!sinceIso || !untilIso || sinceIso > untilIso) {
+    const untilIso = rangeEnd(until) ?? new Date().toISOString();
+    if (!sinceIso || sinceIso > untilIso) {
       setTimeline(null);
       setError("The end of the range must be after its start.");
       return;
@@ -513,7 +513,7 @@ export function EventsView({
             (!agent || e.actor_agent_id === agent) &&
             hasRecipient(e, recipient) &&
             (!isoDate(since) || new Date(e.created_at).getTime() >= new Date(since).getTime()) &&
-            (!isoDate(until) || new Date(e.created_at).getTime() <= new Date(until).getTime()) &&
+            (!rangeEnd(until) || new Date(e.created_at).toISOString() <= rangeEnd(until)!) &&
             (!trace || e.trace_id === trace),
         )
         .slice()
@@ -711,7 +711,7 @@ export function EventsView({
               />
             </label>
             <label className="text-[10px] uppercase tracking-wide text-surface-400 dark:text-surface-500">
-              To
+              To (empty: now)
               <input
                 type="datetime-local"
                 value={until}
@@ -750,7 +750,7 @@ export function EventsView({
               className="btn btn-secondary"
               onClick={() => {
                 setSince(localDateTime(new Date(Date.now() - 24 * 60 * 60 * 1000)));
-                setUntil(localDateTime(new Date()));
+                setUntil("");
                 setRecipient("");
                 setAgent("");
                 setType("");

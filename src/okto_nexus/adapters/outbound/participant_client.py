@@ -13,7 +13,7 @@ from ...application.terminal_connection import ConnectionError
 from ...domain.keys import is_well_formed_api_key
 from .operator_client import server_origin
 from .provider_vault import open_backend
-from .service_manager.inspection import NoRedirect
+from .service_manager.inspection import NoRedirect, open_when_port_is_free
 
 
 def participant_key(value):
@@ -35,7 +35,7 @@ class ParticipantHTTP:
         failed = False
         try:
             try:
-                response = self.opener.open(request, timeout=self.timeout)
+                response = open_when_port_is_free(self.opener, request, timeout=self.timeout)
             except HTTPError as error:
                 response, failed = error, True
             with response:

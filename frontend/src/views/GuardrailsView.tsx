@@ -879,7 +879,7 @@ function GuardrailsPanel({
                 {guardrail.name}
               </span>
               <span className="block text-surface-500 dark:text-surface-400">
-                {guardrail.latest_version} version{guardrail.latest_version === 1 ? "" : "s"} · active v{guardrail.latest_active_version ?? "none"}
+                {guardrail.latest_version} version{guardrail.latest_version === 1 ? "" : "s"} · {guardrail.latest_active_version ? `active v${guardrail.latest_active_version}` : "none active"}
               </span>
             </button>
           ))}

@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import re
+import socket
 import sys
 import time
 import uuid
@@ -572,7 +573,9 @@ def test_a_local_harness_reaches_the_bound_address(host, port, url):
 @pytest.mark.parametrize("headers", [
     {}, {"origin": "https://evil.example"}, {"origin": "http://127.0.0.1:9999"},
     {"origin": "http://evil.example:8202", "host": "evil.example:8202"},
-    ORIGIN | {"x-forwarded-for": "10.0.0.9"},
+    ORIGIN | {"x-forwarded-for": "10.0.0.9"}, ORIGIN | {"x-forwarded-proto": "https"}, ORIGIN | {"cf-ray": "1"},
+    # Another page can sometimes make the name of this computer lead here.
+    {"host": f"{socket.gethostname()}:8202", "origin": f"http://{socket.gethostname()}:8202"},
 ])
 def test_stream_refuses_other_pages_rebound_names_and_proxies(setup, headers):
     client, _, project = setup
@@ -592,6 +595,8 @@ def test_another_machine_needs_the_switch_https_and_a_login(setup):
     created = client.post("/api/v1/operator-auth/account", json=account, headers={"x-nexus-ui": "1"})
     assert created.status_code == 200, created.text
     assert remote.get("/api/v1/consoles").status_code == 401
+    assert remote.post("/api/v1/operator-auth/login", json=account, headers=ui).status_code == 403
+    deps.config.dashboard_local_only = False
     login = remote.post("/api/v1/operator-auth/login", json=account, headers=ui)
     assert login.status_code == 200, login.text
     listing = remote.get("/api/v1/consoles").json()["data"]
@@ -601,10 +606,42 @@ def test_another_machine_needs_the_switch_https_and_a_login(setup):
     assert refused.status_code == 403, refused.text
     deps.config.console_remote_enabled = True
     assert remote.get("/api/v1/consoles").json()["data"]["allowed"] is True
+    deps.config.dashboard_local_only = True
+    assert remote.post("/api/v1/consoles/code-reviewer/open", json={}, headers=ui).status_code == 403
+    deps.config.dashboard_local_only = False
     plain = TestClient(client.app, base_url="http://nexus.example", client=("10.0.0.9", 50000),
                        cookies=dict(remote.cookies))
     assert plain.post("/api/v1/consoles/code-reviewer/open", json={},
                       headers=ui | {"origin": "http://nexus.example"}).status_code == 403
+
+
+@posix_only
+@pytest.mark.parametrize("end", ["logout", "local_only", "remote_off"])
+def test_a_terminal_of_another_computer_closes_soon_after_its_access_ended(setup, end):
+    client, deps, project = setup
+    create(client, project)
+    client.post("/api/v1/consoles/code-reviewer/open", json={})
+    account = {"username": "ana", "password": "a-long-password-1"}
+    client.post("/api/v1/operator-auth/account", json=account, headers={"x-nexus-ui": "1"})
+    deps.config.dashboard_local_only, deps.config.console_remote_enabled = False, True
+    remote = TestClient(client.app, base_url="https://nexus.example", client=("10.0.0.9", 50000))
+    remote.portal = client.portal  # One Nexus, so one event loop.
+    ui = {"x-nexus-ui": "1", "origin": "https://nexus.example"}
+    assert remote.post("/api/v1/operator-auth/login", json=account, headers=ui).status_code == 200
+    headers = {"origin": "https://nexus.example", "cookie": "; ".join(f"{k}={v}" for k, v in remote.cookies.items())}
+    with remote.websocket_connect("wss://nexus.example/api/v1/consoles/code-reviewer/stream", headers=headers) as ws:
+        read_until(ws, "READY")
+        if end == "logout":
+            assert remote.post("/api/v1/operator-auth/logout", headers=ui).status_code == 200
+        elif end == "local_only":
+            deps.config.dashboard_local_only = True
+        else:
+            deps.config.console_remote_enabled = False
+        started = time.monotonic()
+        while (message := ws.receive())["type"] != "websocket.close":
+            pass
+    assert message["code"] == 4403 and time.monotonic() - started < 5
+    assert item(client)["open_conversation"]  # Only the window ends. The harness goes on.
 
 
 def test_an_agent_key_cannot_open_a_console(setup):

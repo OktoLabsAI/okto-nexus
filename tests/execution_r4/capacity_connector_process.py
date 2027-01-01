@@ -88,11 +88,28 @@ async def run(config):
     async def discover(*, adapter_ids, cancel_requested):
         # Match the production per-harness discovery port. Do not report the
         # synthetic Codex installation as evidence for sibling adapters.
-        return [candidate] if candidate.adapter_id in adapter_ids else []
+        if candidate.adapter_id not in adapter_ids:
+            return []
+        await asyncio.sleep(slow.get('discover', 0))
+        return [] if faults['harness_removed'] else [candidate]
+
+    # Seconds that the reply to one kind of request travels. The Server is
+    # already done with the request at that time.
+    slow = config.get('slow', {})
+    def delay_reply(name, seconds):
+        original = getattr(NexusHTTPClient, name)
+        async def delayed(self, *args, **kwargs):
+            reply = await original(self, *args, **kwargs)
+            await asyncio.sleep(seconds)
+            return reply
+        setattr(NexusHTTPClient, name, delayed)
+    for name, seconds in slow.items():
+        if name != 'discover':
+            delay_reply(name, seconds)
     peers, opening = {}, set()
     stop_allowed = asyncio.Event()
     stop_allowed.set()
-    faults = {'lose_next_send': False, 'stop_allowed': stop_allowed,
+    faults = {'lose_next_send': False, 'stop_allowed': stop_allowed, 'harness_removed': False,
               'publication_cut': None, 'publication_cuts': 0,
               'cut_next_receipt': False, 'receipt_cuts': 0,
               'fail_next_prepare': False, 'preparation_failures': 0,
@@ -249,6 +266,8 @@ async def run(config):
                 return
             elif command == 'lose_next_send':
                 faults['lose_next_send'] = True
+            elif command == 'remove_harness':
+                faults['harness_removed'] = True
             elif command == 'lose_next_open':
                 faults['lose_next_open'] = True
             elif command == 'fail_next_prepare':

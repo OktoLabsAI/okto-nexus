@@ -766,8 +766,28 @@ def build_router() -> APIRouter:
                     continue
                 if frame["type"] == "binding.attach":
                     try:
-                        expires_in = await anyio.to_thread.run_sync(
-                            _admit_attach, frame)
+                        # The commit makes waiting work ready to send. The lock
+                        # keeps that work behind the reply on the wire.
+                        async with send_lock:
+                            expires_in = await anyio.to_thread.run_sync(
+                                _admit_attach, frame)
+                            await _send_operation({
+                                "protocol_major": 1,
+                                "contract_revision": R4_PREVIEW_REVISION,
+                                "type": "binding.attached",
+                                "attach_request_id": frame["attach_request_id"],
+                                "server_id": server_id, "executor_id": executor_id,
+                                "connection_id": connection_id,
+                                "connection_generation": generation,
+                                "binding_id": frame["binding_id"],
+                                "agent_id": frame["agent_id"],
+                                "credential_epoch": frame["credential_epoch"],
+                                "authorization_revision":
+                                frame["authorization_revision"],
+                                "configuration_revision":
+                                frame["configuration_revision"],
+                                "expires_in": expires_in,
+                            })
                     except (OktoNexusError, ValueError) as error:
                         logging.getLogger(__name__).warning(
                             'Binding attach rejected: executor=%s binding=%s generation=%s code=%s reason=%s',
@@ -787,24 +807,6 @@ def build_router() -> APIRouter:
                             "code": "ATTACH_DENIED", "stage": "binding.attach",
                             "possible_effect": False, "retry_safe": False,
                         }).decode("utf-8"))
-                        continue
-                    await _send_text(encode_r4_frame({
-                        "protocol_major": 1,
-                        "contract_revision": R4_PREVIEW_REVISION,
-                        "type": "binding.attached",
-                        "attach_request_id": frame["attach_request_id"],
-                        "server_id": server_id, "executor_id": executor_id,
-                        "connection_id": connection_id,
-                        "connection_generation": generation,
-                        "binding_id": frame["binding_id"],
-                        "agent_id": frame["agent_id"],
-                        "credential_epoch": frame["credential_epoch"],
-                        "authorization_revision":
-                        frame["authorization_revision"],
-                        "configuration_revision":
-                        frame["configuration_revision"],
-                        "expires_in": expires_in,
-                    }).decode("utf-8"))
                     continue
                 if (frame["type"] != "heartbeat" or
                         frame["server_id"] != server_id or

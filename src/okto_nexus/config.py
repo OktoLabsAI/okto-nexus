@@ -197,6 +197,8 @@ class NexusConfig:
     metrics_publish_interval_seconds: int = DEFAULT_METRICS_PUBLISH_INTERVAL_SECONDS
     trust_mode: str = TRUST_MODE_OPEN
     transport_security: str = "http_https"
+    # Other computers cannot open the dashboard, also with the operator account.
+    dashboard_local_only: bool = True
     remote_machine_policy: str = "manual"
     runtime_update_policy: str = "review"
     delivery_coalesce: str = "off"
@@ -260,7 +262,7 @@ class NexusConfig:
     runtime_handoff_auto_claim_enabled: bool = True
     runtime_session_interaction_enabled: bool = False
     # A console has the same power as a shell. Other machines need this switch,
-    # HTTPS and a signed-in operator.
+    # HTTPS, a signed-in operator and no dashboard_local_only.
     console_remote_enabled: bool = False
     # A new agent receives messages at once. This shows the choice in its form.
     console_message_choice: bool = False
@@ -530,6 +532,9 @@ _BOOL_FIELDS: dict[str, tuple[str, str, bool]] = {
     ),
     "console_message_choice": (
         "OKTO_NEXUS_CONSOLE_MESSAGE_CHOICE", "--console-message-choice", False,
+    ),
+    "dashboard_local_only": (
+        "OKTO_NEXUS_DASHBOARD_LOCAL_ONLY", "--dashboard-local-only", True,
     ),
     "auto_prune_on_start": (
         "OKTO_NEXUS_AUTO_PRUNE_ON_START",

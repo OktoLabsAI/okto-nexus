@@ -11,6 +11,7 @@ from ..domain.base import iso_plus, iso_to_epoch, new_id
 from ..domain.chain_limits import CHAIN_LIMIT_REACHED, limit_of
 from ..errors import OktoNexusError
 from ..domain.runtime_commands import RuntimeCommandNotSent, RuntimeLaneBusyBeforeWrite
+from .runtime_recovery import short_interruption
 
 
 class RuntimeDispatcher:
@@ -267,6 +268,7 @@ class RuntimeDispatcher:
                 if operation["endpoint_id"] in selected_endpoints:
                     continue
                 attempt = new_id("attempt")
+                uow.connection.execute('SAVEPOINT dispatch_claim')
                 if self.repo.claim(uow, operation_id=operation["operation_id"], epoch=self.epoch,
                                    attempt_id=attempt, lease_expires_at=iso_plus(now, 40), now=now):
                     claimed = self.repo.get(uow, operation["operation_id"])
@@ -275,17 +277,21 @@ class RuntimeDispatcher:
                         uow.connection.execute('SAVEPOINT canonical_fallback')
                         try:
                             canonical = self.admit_canonical(uow, claimed)
-                        except OktoNexusError:
-                            uow.connection.execute('ROLLBACK TO canonical_fallback')
-                            self.repo.observe(uow, operation_id=claimed['operation_id'], epoch=self.epoch,
-                                attempt_id=attempt, expected='CLAIMED', status='REJECTED', now=now,
-                                reason='canonical_fallback_refused')
+                        except OktoNexusError as error:
                             canonical = True
-                        finally:
-                            uow.connection.execute('RELEASE canonical_fallback')
+                            if short_interruption(error):
+                                # The computer is back in a moment. This was not an attempt.
+                                uow.connection.execute('ROLLBACK TO dispatch_claim')
+                                self.repo.postpone(uow, operation_id=claimed['operation_id'], until=iso_plus(now, 2))
+                            else:
+                                uow.connection.execute('ROLLBACK TO canonical_fallback')
+                                self.repo.observe(uow, operation_id=claimed['operation_id'], epoch=self.epoch,
+                                    attempt_id=attempt, expected='CLAIMED', status='REJECTED', now=now,
+                                    reason='canonical_fallback_refused')
                     if not canonical:
                         accepted.append((claimed, attempt))
                     selected_endpoints.add(operation["endpoint_id"])
+                uow.connection.execute('RELEASE dispatch_claim')
         for operation, attempt in accepted:
             with self._lock:
                 self._inflight[operation["operation_id"]] = (attempt, None)

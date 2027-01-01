@@ -19,7 +19,7 @@ from okto_nexus.errors import OktoNexusError
 @pytest.fixture
 def onboarding(tmp_path, request):
     deps = bootstrap({}, ["--home", str(tmp_path / "home"),
-                          "--feature-harness-integrations", "true",
+                          "--feature-harness-integrations", "true", "--dashboard-local-only", "false",
                           "--runtime-handoff-auto-claim-enabled", "false"])
     app = build_app(deps)
     headers = {}
@@ -32,7 +32,7 @@ def onboarding(tmp_path, request):
             headers[agent] = {"Authorization": "Bearer " + key}
             uow.connection.execute('INSERT INTO agent_execution_policies VALUES(?,?,?,?)',
                                    (agent, 'remote', None, 1))
-    with TestClient(app, raise_server_exceptions=False,
+    with TestClient(app, raise_server_exceptions=False, base_url='http://127.0.0.1',
                     client=('127.0.0.1' if getattr(request, 'param', None) == 'human-operator' else 'testclient', 50000)) as client:
         response = client.post("/v1/connections/executors:register", json={
             "client_intent_id": "register", "connector_id": "connector",

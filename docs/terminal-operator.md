@@ -6,10 +6,13 @@ Connector or harness host. The Connector keeps its existing agent connection,
 approval, runtime setup and vault workflow.
 
 Configure the human account through the Server's existing operator account flow.
-Then sign in without putting a password in arguments:
+By default, a Server refuses an operator from another computer with
+`DASHBOARD_LOCAL_ONLY`, and `okto-nexus serve` has no HTTPS. Open an
+[SSH tunnel](guide/settings.md#use-everything-also-from-another-network) and use
+its address. Then sign in without putting a password in arguments:
 
 ```sh
-okto-nexus operator login --profile team-server --server https://nexus.example --username human
+okto-nexus operator login --profile team-server --server http://127.0.0.1:8202 --username human
 okto-nexus operator status --profile team-server
 ```
 

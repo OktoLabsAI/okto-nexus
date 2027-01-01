@@ -24,7 +24,7 @@ from okto_nexus.bootstrap.handoff_runtime_scheduler import build_handoff_runtime
 from okto_nexus.adapters.outbound.sqlite.execution_tickets import issue_execution_ticket
 from test_ns09 import setup_authority, negotiate, admit
 from test_binding_operator import onboarding
-from test_handoff_executor_selection import bind, running_pair
+from test_handoff_executor_selection import bind, running_pair, wait_inventory_accepted
 from test_one_shot_runtime import query
 from test_runtime_policy_defaults import save
 
@@ -220,6 +220,8 @@ def test_remote_failed_preparation_releases_capacity_and_keeps_next_work_availab
                     else 'cut_publication_' + cut)
             attempts = build_handoff_runtime_attempts(deps)
             for ordinal in (0, 1):
+                # A cut makes a new connection, which must observe the harness again.
+                await wait_inventory_accepted(deps, binding)
                 made = tool(client, headers['other']['Authorization'].removeprefix('Bearer '),
                     'handoff_create', dict(workspace_id=binding['workspace_id'], from_agent_id='other',
                         visibility='eligible', target={'strategy': 'broadcast'},
@@ -399,6 +401,8 @@ def test_process_death_after_startup_binding_commit_replays_without_manual_repai
         tmp_path/'remote-only'/'codex.exe', tmp_path/'remote-workspace', 'connector', 'register')]
 
     async def dispatch(payload):
+        # A new Connector process must observe the harness again.
+        await wait_inventory_accepted(deps, binding)
         made = tool(client, headers['other']['Authorization'].removeprefix('Bearer '),
             'handoff_create', dict(workspace_id=binding['workspace_id'], from_agent_id='other',
                 visibility='eligible', target={'strategy': 'broadcast'}, payload=payload))

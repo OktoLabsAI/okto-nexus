@@ -35,6 +35,7 @@ import { ResizablePanel } from "../components/ResizablePanel";
 import { VideoPreview } from "../components/VideoPreview";
 import { useWorkspaceName } from "../components/WorkspaceNames";
 import { isVideo } from "../videoFiles";
+import { useEscape } from "../hooks/useEscape";
 
 const inputCls =
   "rounded-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-accent-500/40";
@@ -779,13 +780,7 @@ function ExpandedArtifactModal({
     richCapable ? "rich" : "raw",
   );
 
-  useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [onClose]);
+  useEscape(onClose);
 
   return (
     <div

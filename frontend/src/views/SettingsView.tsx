@@ -11,7 +11,7 @@ import { useTheme } from "../hooks/useTheme";
 import { OperatorAccess } from "../components/OperatorAccess";
 import { RuntimePolicy } from "../components/RuntimePolicy";
 import { TabbedPage } from "../components/TabbedPage";
-import { cleanupSummary, ESSENTIAL, EXPERT_TABS, expertItems, type ExpertTab } from "../settingsLayout";
+import { ACCESS, cleanupSummary, ESSENTIAL, EXPERT_TABS, expertItems, type ExpertTab } from "../settingsLayout";
 
 function labelOf(key: string): string {
   return key
@@ -50,7 +50,7 @@ function SettingField({
       (item.min !== null && Number(value) < item.min) ||
       (item.max !== null && Number(value) > item.max));
   const dirty = draft !== undefined && draft !== item.value;
-  const essential = ESSENTIAL[item.key];
+  const essential = ESSENTIAL[item.key] ?? ACCESS[item.key];
 
   return (
     <div data-testid={`setting-${item.key}`}>
@@ -219,9 +219,12 @@ export function SettingsView({
       setError((exc as Error).message);
     }
   };
-  const change = (item: SettingItem) => (value: unknown) => setDrafts((current) => ({ ...current, [item.key]: value }));
+  const change = (item: SettingItem) => (value: unknown) => {
+    setDrafts((current) => ({ ...current, [item.key]: value }));
+  };
   const field = (item: SettingItem) => <SettingField key={item.key} item={item} draft={drafts[item.key]} onChange={change(item)} />;
-  const essentials = Object.keys(ESSENTIAL).flatMap(key => items.filter(item => item.key === key));
+  const listed = (group: typeof ESSENTIAL) => Object.keys(group).flatMap(key => items.filter(item => item.key === key));
+  const localOnly = items.find(item => item.key === 'dashboard_local_only');
   const shown = expertItems(items, tab, drafts);
 
   return (
@@ -243,7 +246,7 @@ export function SettingsView({
         </section>
         <OperatorNotifications />
         <section className="panel p-5 space-y-5" data-testid="essential-settings"><h2 className="text-sm font-semibold">Agents and data</h2>
-          {essentials.map(field)}
+          {listed(ESSENTIAL).map(field)}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 pt-4 text-sm dark:border-surface-700">
             <div><p className="font-medium">Clean up now</p><p className="text-xs text-surface-500">Deletes old messages, events and ended sessions.</p></div>
             <div className="flex gap-2"><button className="btn btn-secondary" onClick={() => runPrune(true)}>Check</button>
@@ -251,7 +254,10 @@ export function SettingsView({
                 onConfirm: () => runPrune(false)})}>Clean up</button></div>
           </div>
         </section>
-        <OperatorAccess />
+        <section className="panel p-5 space-y-5" data-testid="access-settings"><h2 className="text-sm font-semibold">Security</h2>
+          {listed(ACCESS).map(field)}
+        </section>
+        <OperatorAccess localOnly={localOnly?.value === true} fixed={localOnly?.editable === false} />
         <section className="panel p-5 flex flex-wrap items-start justify-between gap-4 text-sm">
           <div className="min-w-0"><h2 className="font-semibold text-red-700 dark:text-red-400">Reset the database</h2>
             <p className="mt-1 text-xs text-surface-500">Deletes all messages, handoffs, sessions and events, and stops the work that runs. You cannot undo it.</p>
@@ -313,7 +319,7 @@ export function SettingsView({
           </section></div></div></TabbedPage>
       </fieldset>
       <footer className="shrink-0 border-t border-surface-200 dark:border-surface-800 bg-white dark:bg-surface-950 px-6 py-4 flex items-center justify-between gap-4">
-        <div className="min-w-0 text-xs" aria-live="polite">{error ? <p role="alert" className="text-red-500">{error}</p> : report ? <p className="break-words">{report}</p>
+        <div className="min-w-0 text-xs" aria-live="polite">{error ? <p role="alert" className="text-red-500">{error}</p> : report && !dirty ? <p className="break-words">{report}</p>
           : restartTouched ? <p className="text-amber-700 dark:text-amber-300">Some of these changes start after you restart Nexus.</p>
           : <p className="text-surface-500">{dirty ? 'You have changes that are not saved.' : 'Everything is saved.'}</p>}</div>
         <button className="btn btn-primary shrink-0" disabled={!dirty || blocked || saving} onClick={() => void save()} data-testid="save-settings"><Save size={14}/>{saving ? 'Saving…' : 'Save changes'}</button>

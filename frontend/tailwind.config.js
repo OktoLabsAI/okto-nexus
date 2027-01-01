@@ -1,6 +1,10 @@
 /** @type {import('tailwindcss').Config} */
 // Pulse-aligned design tokens (mirrors okto_labs_pulse_community/frontend
 // tailwind.config.cjs) with the Nexus brand gradient kept for the mark.
+
+// Text shades with one value for each theme, in src/styles.css. Small text needs 4.5 to 1.
+const text = (...names) => `rgb(var(--text-${names.join("-")}) / <alpha-value>)`;
+
 export default {
   darkMode: "class",
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
@@ -14,7 +18,7 @@ export default {
           300: "#7dd3fc",
           400: "#38bdf8",
           500: "#0ea5e9",
-          600: "#0284c7",
+          600: "#0277b3",
           700: "#0369a1",
           800: "#075985",
           900: "#0c4a6e",
@@ -52,6 +56,12 @@ export default {
           mid: "#5b32f4",
           violet: "#9b2cf0",
         },
+      },
+      textColor: {
+        surface: { 400: text("surface", 400), 500: text("surface", 500), 600: text("surface", 600) },
+        red: { 500: text("red", 500) },
+        amber: { 600: text("amber", 600) },
+        emerald: { 600: text("emerald", 600) },
       },
       fontFamily: {
         display: ["Satoshi", "system-ui", "sans-serif"],

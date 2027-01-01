@@ -24,7 +24,6 @@ import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 import anyio.to_thread
 from fastapi import FastAPI, Request, Response
@@ -65,6 +64,7 @@ from ..mcp.registration import (
 )
 from . import routes, stream
 from .identity_ctx import console_credential, current_agent
+from .local_request import from_this_computer, host_name, is_loopback, own_address, through_proxy
 from .lock import HEARTBEAT_INTERVAL_SECONDS, ServeLock
 from .mcp_contacts import McpContacts, client_name, local_mcp_url
 
@@ -134,21 +134,6 @@ def extract_bearer(request: Request) -> str | None:
     return None
 
 
-#: Hosts considered "same machine" for the operator convenience rule.
-_LOOPBACK_CLIENTS = frozenset({"127.0.0.1", "::1", "localhost"})
-
-
-def _url_host(value: str) -> str:
-    """Host of an Origin URL or a Host authority, lowercased, port stripped.
-
-    Accepts ``http://127.0.0.1:8202`` (an ``Origin``) and ``127.0.0.1:8202`` /
-    ``[::1]:8202`` (a ``Host``) alike; returns ``""`` for an opaque/``null``
-    origin, which is intentionally NOT a loopback name.
-    """
-    parsed = urlsplit(value if "//" in value else f"//{value}")
-    return (parsed.hostname or "").lower()
-
-
 def _loopback_trust_ok(request: Request) -> bool:
     """CSRF / DNS-rebinding guard for the keyless same-machine trust path.
 
@@ -156,7 +141,7 @@ def _loopback_trust_ok(request: Request) -> bool:
     a cross-site page (``fetch`` to 127.0.0.1) or a DNS-rebound domain would
     otherwise inherit keyless-operator authority. Non-browser callers (curl,
     agents, the test client) send neither ``Origin`` nor ``Sec-Fetch-Site`` and
-    pass untouched - they ARE the same-machine operators this path exists for.
+    pass this guard. ``from_this_computer`` has already refused a proxy.
 
     * ``Origin``, when present, must be a loopback origin - browsers tag every
       state-changing request with it, so this alone blocks cross-site CSRF and
@@ -175,10 +160,10 @@ def _loopback_trust_ok(request: Request) -> bool:
     read-only gap, not a privilege boundary.
     """
     origin = request.headers.get("origin")
-    if origin and _url_host(origin) not in _LOOPBACK_CLIENTS:
+    if origin and not is_loopback(host_name(origin)):
         return False
     if request.headers.get("sec-fetch-site") is not None:
-        if _url_host(request.headers.get("host", "")) not in _LOOPBACK_CLIENTS:
+        if not is_loopback(host_name(request.headers.get("host", ""))):
             return False
     return True
 
@@ -194,12 +179,13 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
 
     Operator convenience (same-machine trust, the stdio rationale): when the
     serve is bound to loopback (``app.state.local_open``) AND the request
-    comes from a loopback client, the REST/dashboard surfaces open WITHOUT a
-    key - whoever sits on this machine already owns nexus.db on disk. The
-    ``/mcp`` surface is exempt from this rule: an MCP connection IS an agent
-    identity (D5), so it requires a key on every transport, always. The
-    same-machine opening is still fenced off from BROWSERS by
-    ``_loopback_trust_ok`` - a cross-origin or DNS-rebound page cannot ride it.
+    comes directly from this computer (``from_this_computer``, never through a
+    proxy), the REST/dashboard surfaces open WITHOUT a key - whoever sits on
+    this machine already owns nexus.db on disk. The ``/mcp`` surface is exempt
+    from this rule: an MCP connection IS an agent identity (D5), so it requires
+    a key on every transport, always. The same-machine opening is still fenced
+    off from BROWSERS by ``_loopback_trust_ok`` - a cross-origin or DNS-rebound
+    page cannot ride it.
     """
 
     @staticmethod
@@ -314,8 +300,9 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
             # machine. No agent key, no operator and no same-machine trust opens it.
             keys = getattr(request.app.state, "administrator_keys", None)
             # A program here that calls the address of this machine has that same address.
-            here = {*_LOOPBACK_CLIENTS, (request.scope.get("server") or (None,))[0]}
-            if (keys is None or request.client is None or request.client.host not in here or
+            here = (request.scope.get("server") or (None,))[0]
+            if (keys is None or request.client is None or
+                    not (is_loopback(request.client.host) or request.client.host == here) or
                     request.query_params or request.headers.get("authorization") or
                     len(request.headers.getlist("x-api-key")) != 1 or not keys.valid(request.headers["x-api-key"])):
                 return err(401, "AUTH_FAILED", "Only the Administrator of Nexus can use this address.")
@@ -398,17 +385,19 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
             and not extract_api_key(request)
             and (human or (getattr(request.app.state, "local_open", False)
             and request.client is not None
-            and request.client.host in _LOOPBACK_CLIENTS
-            and not any(h in request.headers for h in ('forwarded', 'x-forwarded-for', 'x-forwarded-host'))))
+            and is_loopback(request.client.host)
+            and not through_proxy(request)))
         ):
-            # Same-machine trust, but never for a cross-origin / DNS-rebound
-            # BROWSER request that merely rides the loopback socket (CSRF).
-            if not human and not _loopback_trust_ok(request):
+            # Same-machine trust, but never for a request that names another host,
+            # nor for a cross-origin / DNS-rebound BROWSER request that merely
+            # rides the loopback socket (CSRF).
+            if not human and not (from_this_computer(request, by_name=True) and _loopback_trust_ok(request)):
                 return err(
                     403,
                     "CROSS_ORIGIN_BLOCKED",
-                    "Refused a cross-origin or rebound-host request on the "
-                    "loopback trust path; authenticate with an api_key.",
+                    "Refused a request from another page or for another host name. On this computer, use "
+                    f"{own_address(request)}. A program can also "
+                    "authenticate with an api_key.",
                 )
             from .identity_ctx import administrator_call, trusted_local_operator, current_operator
             local_token = trusted_local_operator.set(True)
@@ -473,6 +462,9 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
         if agent is None:
             if is_v1:
                 return v1_err(401, "AUTH_FAILED", "Authentication failed: unknown or inactive bearer.")
+            if not api_key and request.client and is_loopback(request.client.host) and through_proxy(request):
+                return err(401, "AUTH_FAILED", "This call came through a proxy or with HTTP/1.0, so Nexus does not take "
+                                               "it for a call from its own computer. Use HTTP/1.1 or an api_key.")
             return err(401, "AUTH_FAILED", "Authentication failed: unknown or inactive api_key")
 
         if is_mcp:
@@ -973,6 +965,7 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     from ...outbound.sqlite.console_machines import SqliteConsoleMachineRepository
     from ..machines.listener import MachineListener
     from ..machines.tool_calls import McpToolCalls
+    app.state.bind_host = bind_host
     app.state.console_keys = ConsoleKeys(local_mcp_url(bind_host, bind_port))
     app.state.console_machines = ConsoleMachineService(factory=deps.connection_factory,
         repository=SqliteConsoleMachineRepository(), workspaces=deps.repos.workspaces, local=LocalMachine(deps.config.home_dir, tools=app.state.console_keys),
@@ -1030,6 +1023,8 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     app.add_middleware(TelemetryMiddleware)
     app.add_middleware(ApiKeyAuthMiddleware)
     app.add_middleware(V1RevisionMiddleware)
+    from .dashboard_access import DashboardAccessMiddleware
+    app.add_middleware(DashboardAccessMiddleware)
     from .transport_security import TransportSecurityMiddleware
     app.add_middleware(TransportSecurityMiddleware, config=deps.config)
 
@@ -1056,7 +1051,8 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
 
         @app.get("/")
         async def index() -> FileResponse:
-            return FileResponse(index_html)
+            # Ask each time: an update or ``dashboard_local_only`` can change the answer.
+            return FileResponse(index_html, headers={"Cache-Control": "no-cache"})
 
     else:
 

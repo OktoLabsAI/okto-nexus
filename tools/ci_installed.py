@@ -149,7 +149,7 @@ from okto_nexus.bootstrap.dependencies import bootstrap
 from okto_nexus.adapters.inbound.http.app import build_app
 from fastapi.testclient import TestClient
 deps = bootstrap({}, ["--home", sys.argv[1]])
-with TestClient(build_app(deps)) as client:
+with TestClient(build_app(deps), client=("127.0.0.1", 50000), base_url="http://127.0.0.1:8202") as client:
     protocol = client.get("/v1/connections/protocol")
     assert protocol.status_code == 200, protocol.text
     assert client.get("/").status_code == 200

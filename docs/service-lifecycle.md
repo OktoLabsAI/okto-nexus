@@ -66,9 +66,11 @@ The child validates its launch token and takes Server ownership before entering
 the existing foreground implementation. Windows uses detached process/new group
 with job breakaway; POSIX uses a new session. Streams are disconnected from the
 launching terminal. A ready compatible owner is reused. A stopping, incompatible
-or unidentified owner is never replaced. A timeout leaves the launch intact;
-use status to observe it. An interrupted pre-spawn receipt with no confirmed
-child remains unresolved instead of silently creating another launch.
+or unidentified owner is never replaced. When the saved context belongs to
+another installation with another version, start and restart change nothing and
+name it. A timeout leaves the launch intact; use status to observe it. An
+interrupted pre-spawn receipt with no confirmed child remains unresolved instead
+of silently creating another launch.
 
 Stop names the observed instance/generation and calls the existing shutdown
 coordinator through the local operator HTTP adapter. It affects every project
@@ -342,8 +344,8 @@ okto-nexus service start --home C:\absolute\nexus-home --json
 
 Review the source and target executable/prefix, package/Core versions, preserved
 configuration and native task references in the plan before applying it. Keep
-the source environment available through canonical stop. If CLI and daemon
-versions differ, use the source version's CLI to drain the reviewed generation.
+the source environment available through canonical stop. `service stop` also drains
+a daemon of another version when both use the same service protocol.
 A previous stopped run needs a matching retained run marker and DRAINED report.
 For a legacy source without that marker, prepare the plan while it is running,
 then drain it. Unknown ownership, an unresolved launch, a newer run or uncertain

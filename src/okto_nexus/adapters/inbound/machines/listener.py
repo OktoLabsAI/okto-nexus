@@ -104,7 +104,9 @@ class MachineListener:
             except OktoNexusError as error:
                 _LOG.warning("%s", error.message)
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._service.changed.wait(), _LOOK_SECONDS)
+                # On Python 3.11, wait_for can lose the cancellation of shutdown().
+                async with asyncio.timeout(_LOOK_SECONDS):
+                    await self._service.changed.wait()
 
     async def open(self) -> None:
         async with self._opening:

@@ -244,8 +244,19 @@ async def test_authorized_reset_waits_for_unknown_resource_without_service_stop_
         assert not host._runtime_tasks
     monkeypatch.setattr(database_reset, '_close_remote_sessions', no_remote)
     monkeypatch.setattr(server_runtime, 'start_runtime_services', restart_runtime)
-    app = SimpleNamespace(state=SimpleNamespace(deps=deps, runtime_shutdown=owner, auth=Mock()))
-    erase = Mock(return_value=({'synthetic': 1}, False))
+    order = []
+    def step(name):
+        async def done(**_kwargs):
+            order.append(name)
+        return done
+    deps.console_answers = SimpleNamespace(shutdown=step('answers end'), start=step('answers start'))
+    app = SimpleNamespace(state=SimpleNamespace(
+        deps=deps, runtime_shutdown=owner, auth=Mock(), administrator=SimpleNamespace(shutdown=step('administrator ends')),
+        agent_console=SimpleNamespace(end_all=step('terminals end'))))
+    def erased(*_args, **_kwargs):
+        order.append('erase')
+        return {'synthetic': 1}, False
+    erase = Mock(side_effect=erased)
     task = asyncio.create_task(database_reset._run(app, keep_agents=False, reset=erase, context=None))
     await asyncio.wait_for(entered.wait(), 1)
     assert deps.runtime_admission_fence.closed
@@ -255,6 +266,7 @@ async def test_authorized_reset_waits_for_unknown_resource_without_service_stop_
     result = await asyncio.wait_for(task, 2)
     assert result['pending'] is False
     erase.assert_called_once()
+    assert order == ['administrator ends', 'terminals end', 'answers end', 'erase', 'answers start']
     assert not deps.runtime_admission_fence.closed
 
 

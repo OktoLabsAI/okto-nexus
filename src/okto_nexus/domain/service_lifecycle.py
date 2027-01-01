@@ -17,6 +17,13 @@ def instance_id(*, component: str, home: str, database: str, principal: str) -> 
     return 'svc_' + hashlib.sha256(data).hexdigest()
 
 
+def can_be_stopped(status: dict) -> bool:
+    """A service of another version cannot be used here, but with the same protocol it can stop."""
+    return status['state'] in {'ready', 'stopping'} or (
+        status.get('reason') == 'VERSION_INCOMPATIBLE'
+        and status.get('protocol_revision') == SERVICE_PROTOCOL_REVISION)
+
+
 @dataclass(frozen=True)
 class ServiceReadiness:
     component: str

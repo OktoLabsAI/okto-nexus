@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Ban, CheckCircle2, CircleAlert, ShieldCheck, UserCheck, X } from "lucide-react";
 import { api, ApiError, type AgentRow, type GraphHandoff } from "../api";
-import { readAttentionReference } from '../attentionNavigation';
+import { handoffChanged, readAttentionReference } from '../attentionNavigation';
 import { afterConfirmedModalChange } from '../modalChanges';
 import { useAgentModalChanges } from '../components/AgentActionModal';
 import { useConfirm } from "../components/Confirm";
@@ -29,7 +29,8 @@ import {
 import { useWorkspaceName } from "../components/WorkspaceNames";
 import { AgentSelect } from "../components/AgentSelect";
 import { handoffLabel } from "../handoffLabel";
-import { formatRemaining, formatTime, isoTitle, msUntil } from "../timeFormat";
+import { formatRemaining, formatTime, isoTitle, msUntil, rangeEnd } from "../timeFormat";
+import { useEscape } from "../hooks/useEscape";
 import { HandoffRuntimeProgress } from '../components/HandoffRuntimeProgress';
 
 const CARDS_PER_PAGE = 3;
@@ -114,6 +115,7 @@ function HandoffDetailModal({
   onClose: () => void; inline?: boolean; children?: ReactNode;
 }) {
   const workspaceName = useWorkspaceName(handoff.workspace_id);
+  useEscape(inline ? null : onClose);
   return (
     <div className={inline ? "min-w-0" : "modal-overlay"}>
       <div
@@ -328,13 +330,13 @@ function LeaseRemaining({ value, now }: { value: string | null | undefined; now:
 }
 
 
-export function canVerifyHandoff(h: GraphHandoff, capabilities: Set<string>): boolean {
-  const verifier = h.verify_by;
-  if (!verifier || h.claimed_by === 'operator') return false;
-  if (verifier.kind === 'agent') return verifier.agent_id === 'operator';
-  if (verifier.kind === 'capability') return capabilities.has(verifier.capability ?? '');
-  return h.from_agent_id === 'operator';
+// The person here owns every handoff and can decide in place of its verifier.
+// Only an own delivery needs somebody else. The backend applies the same rule.
+export function canVerifyHandoff(h: GraphHandoff): boolean {
+  return h.claimed_by !== 'operator';
 }
+
+const OWN_DELIVERY = 'You delivered this work, so somebody else must verify it.';
 
 function HandoffVerification({handoff: h, canVerify, onChanged}: {
   handoff: GraphHandoff; canVerify: boolean; onChanged: () => void | Promise<void>;
@@ -400,11 +402,7 @@ function HandoffVerification({handoff: h, canVerify, onChanged}: {
                               <button
                                 className="btn btn-secondary !py-1 !text-xs text-emerald-600"
                                 disabled={!canVerify || busy}
-                                title={
-                                  canVerify
-                                    ? "Approve the delivery: handoff completes"
-                                    : `Only the contracted verifier may decide (verify: ${verifierLabel(h)})`
-                                }
+                                title={canVerify ? "Approve the delivery: handoff completes" : OWN_DELIVERY}
                                 onClick={() =>
                                   confirm({
                                     title: "Pass verification?",
@@ -412,6 +410,7 @@ function HandoffVerification({handoff: h, canVerify, onChanged}: {
                                       <span>
                                         Handoff <code>{handoffLabel(h)}</code> will be
                                         marked COMPLETED, verified by the operator.
+                                        {verifierLabel(h) !== "operator" && ` Its verifier is ${verifierLabel(h)}. You decide in its place.`}
                                       </span>
                                     ),
                                     onConfirm: () => decide(h, "pass"),
@@ -423,11 +422,7 @@ function HandoffVerification({handoff: h, canVerify, onChanged}: {
                               <button
                                 className="btn btn-secondary !py-1 !text-xs text-red-500"
                                 disabled={!canVerify || busy}
-                                title={
-                                  canVerify
-                                    ? "Send back to the claimant for rework"
-                                    : `Only the contracted verifier may decide (verify: ${verifierLabel(h)})`
-                                }
+                                title={canVerify ? "Send back to the claimant for rework" : OWN_DELIVERY}
                                 onClick={() => {
                                   setFailFor(h.handoff_id);
                                   setFeedback("");
@@ -447,7 +442,6 @@ export function HandoffInspection({handoffId, workspace, allowVerify, onChanged,
   const changes = useAgentModalChanges();
   const [handoff, setHandoff] = useState<GraphHandoff | null>(null);
   const [readCurrent, setReadCurrent] = useState(false);
-  const [capabilities, setCapabilities] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const sequence = useRef(0);
@@ -463,7 +457,7 @@ export function HandoffInspection({handoffId, workspace, allowVerify, onChanged,
       const value = response.record;
       const review = JSON.stringify([value.handoff_id, value.claim_epoch, value.status]);
       if (reviewed.current !== null && reviewed.current !== review) {
-        setNotice('The handoff changed. Review its current claim and result before deciding.');
+        setNotice(handoffChanged(value.status));
         if (allowVerify) changes?.reset();
       }
       reviewed.current = review;
@@ -478,12 +472,6 @@ export function HandoffInspection({handoffId, workspace, allowVerify, onChanged,
   }, [handoffId, workspace, allowVerify, changes]);
   useEffect(() => {reviewed.current = null;setHandoff(null);setReadCurrent(false);setError('');setNotice('');}, [handoffId, workspace]);
   useEffect(() => {void reload();return () => {sequence.current++;request.current?.abort();};}, [reload, refreshKey]);
-  useEffect(() => {
-    let current = true;
-    api.agents().then(value => {if (current) setCapabilities(new Set(Object.keys(value.items.find(a => a.agent_id === 'operator')?.capabilities ?? {})));})
-      .catch(() => {if (current) setCapabilities(new Set());});
-    return () => {current = false;};
-  }, []);
   return <section className="space-y-3" aria-label="Canonical handoff">
     <button className="btn btn-secondary" onClick={() => {setError('');void reload();}}>Refresh record</button>
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
@@ -492,7 +480,7 @@ export function HandoffInspection({handoffId, workspace, allowVerify, onChanged,
     {handoff && <HandoffDetailModal handoff={handoff} inline onClose={() => {}}>
       <fieldset disabled={!readCurrent}>
       {allowVerify && <HandoffVerification key={`${handoff.handoff_id}:${handoff.claim_epoch}:${handoff.status}`}
-        handoff={handoff} canVerify={readCurrent && canVerifyHandoff(handoff, capabilities)} onChanged={async () => {setReadCurrent(false);await reload();onChanged();}} />}
+        handoff={handoff} canVerify={readCurrent && canVerifyHandoff(handoff)} onChanged={async () => {setReadCurrent(false);await reload();onChanged();}} />}
       </fieldset>
     </HandoffDetailModal>}
   </section>;
@@ -515,9 +503,6 @@ export function HandoffsView({
   }, []);
   const [items, setItems] = useState<GraphHandoff[]>([]);
   const [error, setError] = useState<string | null>(null);
-  // Capabilities announced by the operator agent: the data behind the
-  // capability-kind eligibility check of the Pass/Fail gating.
-  const [operatorCaps, setOperatorCaps] = useState<Set<string>>(new Set());
   // Handoff whose Fail feedback box is open, and its draft text.
   const [detail, setDetail] = useState<GraphHandoff | null>(null);
   const [agents, setAgents] = useState<AgentRow[]>([]);
@@ -530,7 +515,7 @@ export function HandoffsView({
   const reload = useCallback(() => {
     const filters: Record<string, string> = {};
     const sinceIso = asIso(since);
-    const untilIso = asIso(until);
+    const untilIso = rangeEnd(until);
     if (sinceIso) filters.since = sinceIso;
     if (untilIso) filters.until = untilIso;
     if (fromAgent) filters.from_agent = fromAgent;
@@ -552,19 +537,9 @@ export function HandoffsView({
   useEffect(() => {
     api
       .agents()
-      .then(({ items }) => {
-        setAgents(items);
-        const op = items.find((a) => a.agent_id === "operator");
-        setOperatorCaps(new Set(op ? Object.keys(op.capabilities ?? {}) : []));
-      })
-      .catch(() => setOperatorCaps(new Set()));
+      .then(({ items }) => setAgents(items))
+      .catch(() => setAgents([]));
   }, []);
-
-  // The dashboard acts as the operator: enabled only when the operator is the
-  // ELIGIBLE verifier of this handoff (verify_by agent "operator", creator
-  // handoffs the operator created, or a capability the operator announces)
-  // and never for its own deliveries (anti-self-verification, BR3). Pure
-  // data - the backend re-applies the same domain rule anyway.
 
   return (
     <div className="h-full min-h-0 flex flex-col p-4 gap-3">
@@ -641,7 +616,7 @@ export function HandoffsView({
               <div className="space-y-2">
                 {column.map((h) => {
                   const capabilityNames = targetCapabilityNames(h.target);
-                  const canVerify = canVerifyHandoff(h, operatorCaps);
+                  const canVerify = canVerifyHandoff(h);
                   return (
                     <div
                       key={h.handoff_id}
@@ -818,15 +793,13 @@ export function HandoffsView({
                       )}
 
                       {status === "COMPLETED" && h.verify_by && (
-                        // A verifiable handoff only reaches COMPLETED through
-                        // a pass verdict; the label is the contracted
-                        // verify_by descriptor (the full audit trail lives in
-                        // the handoff.completed event's verified_by).
+                        // Only a pass verdict completes it. Its verifier or the person here gave
+                        // it: the handoff.completed event has the name in verified_by.
                         <div
                           className="mt-1.5 flex items-center gap-1 text-[11px] text-emerald-600 dark:text-emerald-400"
                           title="Passed verification (see the handoff.completed event for the verdict author)"
                         >
-                          <CheckCircle2 size={11} /> verified by {verifierLabel(h)}
+                          <CheckCircle2 size={11} /> passed verification
                         </div>
                       )}
 

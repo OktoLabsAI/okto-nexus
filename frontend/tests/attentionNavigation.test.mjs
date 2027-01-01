@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 const source = await readFile(new URL('../src/attentionNavigation.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {compilerOptions: {module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022}}).outputText;
-const {attentionTarget, readAttentionReference, decideReviewedApproval, approvalReviewKey} =
+const {attentionTarget, readAttentionReference, decideReviewedApproval, approvalChanged, handoffChanged, approvalReviewKey} =
   await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const occurrence = (source_type, action, values = {}) => ({source_type, source_id:'original', allowed_actions:[action],
   workspace_id:'workspace',agent_id:'peer',executor_id:'executor',operation_id:'operation',session_id:'session',
@@ -240,4 +240,11 @@ test('same revision preserves native draft identity; native revision, digest and
   assert.notEqual(approvalReviewKey({...detail,decision_revision:3}),key);
   for (const [field,value] of [['expected_revision',5],['request_hash','new-hash'],['cas_token','new-token']])
     assert.notEqual(approvalReviewKey({...detail,request_payload:{kwargs:{...detail.request_payload.kwargs,[field]:value}}}),key);
+});
+
+test('a decided request or handoff does not ask for a new decision', () => {
+  assert.match(approvalChanged('pending'), /before making a new decision/);
+  for (const status of ['approved', 'rejected']) assert.equal(approvalChanged(status), `This request is now ${status}.`);
+  assert.match(handoffChanged('VERIFYING'), /before deciding/);
+  for (const status of ['completed', 'claimed']) assert.equal(handoffChanged(status.toUpperCase()), `This handoff is now ${status}.`);
 });

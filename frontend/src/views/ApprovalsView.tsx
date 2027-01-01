@@ -20,7 +20,7 @@ import { useWorkspaceName } from "../components/WorkspaceNames";
 import { NativeApprovalInput } from "../components/NativeApprovalInput";
 import { CanonicalNativeDecision } from "../components/CanonicalNativeDecision";
 import { useConfirm } from '../components/Confirm';
-import { approvalReviewKey, decideReviewedApproval, readAttentionReference } from '../attentionNavigation';
+import { approvalChanged, approvalReviewKey, decideReviewedApproval, readAttentionReference } from '../attentionNavigation';
 import { afterConfirmedModalChange } from '../modalChanges';
 import { useAgentModalChanges } from '../components/AgentActionModal';
 
@@ -183,7 +183,7 @@ export function ApprovalInspection({approvalId, workspace, allowDecision, onChan
       const value = response.record;
       const review = approvalReviewKey(value);
       if (reviewed.current !== null && reviewed.current !== review) {
-        setNotice('The canonical approval changed. Review the updated record before making a new decision.');
+        setNotice(approvalChanged(value.status));
         if (allowDecision) changes?.reset();
       }
       reviewed.current = review;
@@ -460,7 +460,7 @@ export function ApprovalsView({
               onClick={() => { setStatus(value); setDetailOpen(null); }}>
               {value === "all" ? "All" : value[0].toUpperCase() + value.slice(1)}
               {" "}
-              <span className="ml-2 opacity-75">{filtered.filter(row => value === "all" || row.status === value).length}</span>
+              <span className="ml-2">{filtered.filter(row => value === "all" || row.status === value).length}</span>
             </button>
           ))}
         </div>

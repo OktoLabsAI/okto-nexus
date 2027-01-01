@@ -37,6 +37,7 @@ from .native_input import display_text
 from .pi_viewer_terminal import show_pi_editor
 from .quick_connect_ids import binding_reference, public_ids
 from .quick_connect_project import local_executor, project_context
+from .serve import ALSO_SERVE_OPTIONS
 from .service import resolve_local_service
 from .session_commands import (
     COMMANDS,
@@ -473,7 +474,8 @@ def _target(args, service_args, profile):
 
 
 def run_session(argv):
-    parser = argparse.ArgumentParser(prog='okto-nexus session', description='Inspect or control an exact session.')
+    parser = argparse.ArgumentParser(prog='okto-nexus session', description='Inspect or control an exact session.',
+        epilog=ALSO_SERVE_OPTIONS)
     parser.add_argument('action', choices=('list', 'open', 'attach', 'resume', *COMMANDS, 'receipt', 'queue'))
     connection = parser.add_mutually_exclusive_group()
     connection.add_argument('--id', dest='connect_id', help='public Harness ID in the selected workspace')

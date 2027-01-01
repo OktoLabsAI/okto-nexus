@@ -11,8 +11,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+
+from .local_request import from_this_computer, local_address
 
 COOKIE = "nexus_operator_session"
 SESSION_SECONDS = 8 * 60 * 60
@@ -175,12 +176,10 @@ class OperatorAuth:
 
 
 def local_operator_request(request):
-    from .app import _LOOPBACK_CLIENTS, _loopback_trust_ok
+    from .app import _loopback_trust_ok
     return bool(request.headers.get('x-nexus-operator-session-required') != '1'
-                and request.client and request.client.host in _LOOPBACK_CLIENTS
                 and getattr(request.app.state, 'local_open', True)
-                and not any(h in request.headers for h in ('forwarded', 'x-forwarded-for', 'x-forwarded-host'))
-                and _loopback_trust_ok(request))
+                and from_this_computer(request, by_name=True) and _loopback_trust_ok(request))
 
 
 def same_origin_request(request):
@@ -218,7 +217,7 @@ def router():
         username = auth.resolve(request.cookies.get(COOKIE)) if same_origin_request(request) else None
         response = ok(dict(configured=auth.configured(), local=local,
                            authenticated=bool(local or username), username=username,
-                           session_required_header=True))
+                           session_required_header=True, local_address=local_address(request)))
         response.headers['Cache-Control'] = 'no-store'
         return response
 

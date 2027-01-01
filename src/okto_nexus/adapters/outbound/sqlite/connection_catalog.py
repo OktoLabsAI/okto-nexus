@@ -8,7 +8,7 @@ SELECT b.server_id,b.binding_id,b.executor_id,b.endpoint_id,b.workspace_binding_
  a.is_active AS agent_active,(x.revoked_at IS NOT NULL) AS executor_revoked,
  CASE WHEN x.kind='remote' THEN 'remote' ELSE 'local' END AS execution_location,
  substr(COALESCE(CASE WHEN json_valid(a.metadata) THEN CASE WHEN json_type(a.metadata,'$.display_name')='text' THEN json_extract(a.metadata,'$.display_name') END END,a.agent_id),1,120) AS agent_label,
- substr(COALESCE(w.display_name,e.workspace_id),1,120) AS workspace_label,
+ substr(COALESCE(project_label(w.display_name,w.root_realpath),e.workspace_id),1,120) AS workspace_label,
  substr(COALESCE(x.label,x.executor_id),1,120) AS host_label,
  public.connect_id,public.revision AS public_connection_revision
 FROM execution_bindings b JOIN agent_endpoints e ON e.endpoint_id=b.endpoint_id

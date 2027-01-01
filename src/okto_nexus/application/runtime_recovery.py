@@ -2,7 +2,18 @@
 import json
 from types import SimpleNamespace
 from ..domain.runtime_context import RuntimeRequestContext
+from ..errors import ErrorCode
 from .runtime_policy import defaults
+
+_SHORT = frozenset({'inventory_not_fresh', 'executor_offline', 'executor_not_ready', 'agent_recovering',
+                    'earlier_message_waits'})
+
+
+def short_interruption(error):
+    """The computer reconnects, it did not look at its harnesses yet, or an earlier message waits for that."""
+    blockers = set((error.details or {}).get('blockers', ()))
+    return error.code == ErrorCode.CONFLICT and (
+        error.message == 'Delivery session requires reconciliation.' or bool(blockers) and blockers <= _SHORT)
 
 
 def drain_pending(deps):
@@ -23,7 +34,8 @@ def drain_pending(deps):
             "FROM runtime_pending_deliveries p JOIN message_deliveries d USING(delivery_id) JOIN messages m USING(message_id) "
             "WHERE p.status='waiting' AND (? OR EXISTS(SELECT 1 FROM runtime_handoff_notifications n WHERE n.message_id=m.message_id)) "
             "ORDER BY p.attempts,p.created_at,p.delivery_id LIMIT 32", (automatic_recovery,)).fetchall()
-        for row in rows:
+        # The oldest first: a sender's messages must arrive in the order it wrote them.
+        for row in sorted(rows, key=lambda row: (row['created_at'], row['delivery_id'])):
             if row['delivery_status']!='unread' or row['consumer_kind'] is not None or conn.execute('SELECT 1 FROM delivery_outbox WHERE delivery_id=?',(row['delivery_id'],)).fetchone():
                 conn.execute("UPDATE runtime_pending_deliveries SET status='resolved',reason='Already claimed or processed' WHERE delivery_id=?",(row['delivery_id'],))
                 continue
@@ -59,7 +71,7 @@ def drain_pending(deps):
                 conn.execute('RELEASE pending_message')
                 transient = getattr(error, 'code', None) == 'CONFLICT' and (
                     getattr(error, 'message', '') == 'Delivery session requires reconciliation.' or
-                    bool(set(getattr(error, 'details', {}).get('blockers', ())) & {'inventory_not_fresh', 'executor_offline', 'executor_not_ready', 'agent_recovering'}))
+                    bool(set(getattr(error, 'details', {}).get('blockers', ())) & _SHORT))
                 conn.execute("UPDATE runtime_pending_deliveries SET status=?,attempts=attempts+1,reason=? WHERE delivery_id=?",
                     ('waiting' if transient else 'attention', getattr(error,'code','RECOVERY_ADMISSION_FAILED'),row['delivery_id']))
                 if source and not transient:

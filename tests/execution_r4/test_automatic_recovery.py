@@ -97,6 +97,91 @@ def test_waiting_message_admitted_once_or_left_to_mcp(connected_local,monkeypatc
     assert len(woken) == (0 if claimed else 1)
 
 
+def test_message_waits_for_the_first_inventory_of_a_restarted_server(connected_local, monkeypatch):
+    setup, binding, _ = connected_local
+    configure(setup, binding, 'shared')
+    fresh = setup[1].state.inventory_fresh_publications
+    known = dict(fresh)
+    fresh.clear()
+    sender(setup, monkeypatch)('operator')
+    with setup[0].connection_factory.unit_of_work(write=False) as uow:
+        assert [tuple(row) for row in uow.connection.execute('SELECT status FROM runtime_pending_deliveries')] == [('waiting',)]
+        assert uow.connection.execute('SELECT COUNT(*) FROM delivery_outbox').fetchone()[0] == 0
+    fresh.update(known)
+    deadline = time.monotonic() + 10
+    while True:
+        with setup[0].connection_factory.unit_of_work(write=False) as uow:
+            if uow.connection.execute('SELECT COUNT(*) FROM delivery_outbox').fetchone()[0] == 1:
+                break
+        assert time.monotonic() < deadline
+        time.sleep(.02)
+
+
+def admitted_in_order(deps, count):
+    deadline = time.monotonic() + 15
+    admitted = []
+    while len(admitted) < count:
+        assert time.monotonic() < deadline, admitted
+        drain_pending(deps)
+        with deps.connection_factory.unit_of_work(write=False) as uow:
+            admitted = [row[0] for row in uow.connection.execute('SELECT message_id FROM delivery_outbox ORDER BY created_at')]
+        time.sleep(.02)
+    return admitted
+
+
+def test_held_messages_are_admitted_in_the_order_they_were_written(connected_local, monkeypatch):
+    setup, binding, _ = connected_local
+    deps, app, *_ = setup
+    configure(setup, binding, 'shared')
+    fresh = app.state.inventory_fresh_publications
+    known = dict(fresh)
+    fresh.clear()
+    send = sender(setup, monkeypatch)
+    written = []
+    for _ in range(3):
+        written.append(send('operator'))
+        drain_pending(deps)
+    fresh.update(known)
+    assert admitted_in_order(deps, 3) == written
+
+
+@pytest.mark.parametrize('policy', ['shared', 'per_sender', 'per_sender_session'])
+def test_new_message_does_not_pass_one_that_still_waits(connected_local, monkeypatch, policy):
+    from okto_nexus.application import runtime_recovery
+    setup, binding, _ = connected_local
+    deps, app, *_ = setup
+    configure(setup, binding, policy)
+    monkeypatch.setattr(runtime_recovery, 'drain_pending', lambda deps: None)
+    fresh = app.state.inventory_fresh_publications
+    known = dict(fresh)
+    fresh.clear()
+    send = sender(setup, monkeypatch)
+    written = [send('operator')]
+    fresh.update(known)
+    written.append(send('operator'))
+    assert admitted_in_order(deps, 2) == written
+
+
+def test_waiting_message_does_not_stop_another_session_of_its_sender(connected_local, monkeypatch):
+    from okto_nexus.application import runtime_recovery
+    setup, binding, _ = connected_local
+    deps, app, *_ = setup
+    configure(setup, binding, 'per_sender_session')
+    monkeypatch.setattr(runtime_recovery, 'drain_pending', lambda deps: None)
+    fresh = app.state.inventory_fresh_publications
+    known = dict(fresh)
+    fresh.clear()
+    send = sender(setup, monkeypatch)
+    waiting = send('operator')
+    fresh.update(known)
+    with deps.connection_factory.unit_of_work() as uow:
+        uow.connection.execute("INSERT INTO execution_message_origins VALUES (?,'another-session') "
+            "ON CONFLICT(message_id) DO UPDATE SET source_session_key='another-session'", (waiting,))
+    free = send('operator')
+    with deps.connection_factory.unit_of_work(write=False) as uow:
+        assert [row[0] for row in uow.connection.execute('SELECT message_id FROM delivery_outbox')] == [free]
+
+
 def test_disabled_recovery_keeps_conflict(connected_local,monkeypatch):
     setup,binding,_=connected_local
     configure(setup,binding,'shared')

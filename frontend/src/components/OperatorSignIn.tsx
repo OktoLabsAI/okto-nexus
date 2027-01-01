@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react';
 import {api} from '../api';
+import {OpenAtNexus} from './OpenAtNexus';
 
 export function OperatorSignIn({configured, onUnlock, autoFocus = false}: {
   configured?: boolean;
@@ -20,8 +21,8 @@ export function OperatorSignIn({configured, onUnlock, autoFocus = false}: {
   }, [configured]);
 
   if (available !== true) return <p className="text-sm text-surface-500" role="status">
-    {error || (available === undefined ? 'Checking operator access…' :
-      'This Nexus has no sign-in yet. On the Nexus machine, open Settings and set a user name and password in Operator access.')}
+    {error || (available === undefined ? 'Checking operator access…' : <>
+      This Nexus has no sign-in yet. Set a user name and a password on its own computer, in Advanced → System settings. <OpenAtNexus/></>)}
   </p>;
   return <form aria-label="Operator sign-in" className="space-y-2" onSubmit={async event => {
     event.preventDefault();

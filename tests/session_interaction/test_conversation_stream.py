@@ -16,7 +16,8 @@ def frame(message):
 
 def request_for(*, signed_in=True):
     login = SimpleNamespace(active=True)
-    state = SimpleNamespace(sse_poll_seconds=0, sse_ping_seconds=60,
+    state = SimpleNamespace(sse_poll_seconds=0, sse_ping_seconds=60, deps=SimpleNamespace(
+                                config=SimpleNamespace(dashboard_local_only=False)),
                             operator_auth=SimpleNamespace(resolve=lambda _token: login.active))
     return SimpleNamespace(app=SimpleNamespace(state=state), state=SimpleNamespace(operator_session=signed_in),
                            cookies={'nexus_operator_session': 'fixture'}), login

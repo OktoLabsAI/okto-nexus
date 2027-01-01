@@ -263,7 +263,7 @@ def test_loopback_opens_rest_but_never_mcp(tmp_path):
     app = build_app(deps)
     assert app.state.local_open is True  # the local-first default
 
-    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+    with TestClient(app, client=("127.0.0.1", 50000), base_url="http://127.0.0.1") as client:
         # REST without any key: allowed for the local operator.
         assert client.get("/api/v1/graph").status_code == 200
         assert client.get("/api/v1/agents").status_code == 200
@@ -296,7 +296,7 @@ def test_loopback_trust_refuses_cross_origin_and_dns_rebinding(tmp_path):
     deps = bootstrap({}, ["--home", str(home)])
     app = build_app(deps)
 
-    with TestClient(app, client=("127.0.0.1", 50010)) as client:
+    with TestClient(app, client=("127.0.0.1", 50010), base_url="http://127.0.0.1") as client:
         # Non-browser same-machine caller (no Origin / no Fetch-Metadata): trusted.
         assert client.get("/api/v1/graph").status_code == 200
         # The real dashboard: loopback Origin + Host + Fetch-Metadata -> trusted.
@@ -332,11 +332,11 @@ def test_loopback_trust_refuses_cross_origin_and_dns_rebinding(tmp_path):
         )
         assert rebound.status_code == 403
         assert rebound.json()["error"]["code"] == "CROSS_ORIGIN_BLOCKED"
-        # A non-browser caller (no Fetch-Metadata) with an odd Host is NOT a
-        # rebinding vector - curl on the box can set any Host and is trusted.
+        # A non-browser caller with another Host is not a rebinding vector, but a
+        # proxy that keeps the Host of its visitor looks the same -> 403.
         assert (
             client.get("/api/v1/graph", headers={"host": "evil.example"}).status_code
-            == 200
+            == 403
         )
 
 
@@ -411,8 +411,11 @@ def test_destructive_surfaces_are_operator_only_off_loopback(serve_env):
 def test_public_paths_do_not_require_a_key(serve_env):
     _, client, _ = serve_env
     assert client.get("/healthz").status_code == 200
-    assert client.get("/").status_code == 200
     assert client.get("/api/v1/info").status_code == 200
+    # The page is not for another computer until somebody allows it.
+    assert client.get("/").status_code == 403
+    client.app.state.deps.config.dashboard_local_only = False
+    assert client.get("/").status_code == 200
 
 
 def test_missing_unknown_and_revoked_keys_are_uniform_401(serve_env):
@@ -843,8 +846,9 @@ def test_admin_reset_without_keeping_agents(serve_env):
     assert response.json()["data"]["kept_agents"] is False
 
     with deps.connection_factory.unit_of_work() as uow:
-        agents = uow.connection.execute("SELECT COUNT(*) FROM agents").fetchone()[0]
-        assert agents == 0
+        # Like a new installation: the identity of the person, without a key.
+        agents = uow.connection.execute("SELECT agent_id, api_key_hash FROM agents").fetchall()
+        assert [tuple(row) for row in agents] == [("operator", None)]
     # Every key died with the agents (cache invalidated synchronously).
     assert client.get("/api/v1/graph", headers=_h(operator_key)).status_code == 401
 

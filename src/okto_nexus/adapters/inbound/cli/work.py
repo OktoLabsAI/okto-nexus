@@ -12,6 +12,7 @@ from ...outbound.service_manager.context import atomic_json, read_json
 from ...outbound.service_manager.locking import ExclusiveFileLock, LockBusy
 from ...outbound.terminal_http import LocalOperatorHTTP
 from .native_input import answer, display_text
+from .serve import ALSO_SERVE_OPTIONS
 from .service import resolve_local_service
 
 ACTIONS = ('chat', 'send', 'steer', 'interrupt', 'close', 'status', 'watch', 'events', 'sessions', 'answer', 'resume', 'authorize')
@@ -290,7 +291,7 @@ def inspect_work_service(service, *, timeout=None):
 def run_work(argv):
     from .connect import project_profile
     parser = argparse.ArgumentParser(prog='okto-nexus work',
-        description='Submit project work and observe or decide canonical runtime requests.')
+        description='Submit project work and observe or decide canonical runtime requests.', epilog=ALSO_SERVE_OPTIONS)
     args_list = list(argv)
     action = args_list.pop(0) if args_list and args_list[0] in ACTIONS else None
     parser.add_argument('--profile')

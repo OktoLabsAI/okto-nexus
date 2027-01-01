@@ -38,6 +38,8 @@ class ExecutionDispatchPump:
         # committed a change, or when this long has passed (time-based work).
         self.idle_interval = max(idle_interval, poll_interval)
         self._idle_version = self._idle_since = None
+        # Agents whose harness is not observed yet, so that the others go on.
+        self._unobserved = {}
         self.resolve_native_input = resolve_native_input
         self.session_input_authority_fence = session_input_authority_fence
         self.session_input_capability_revision = session_input_capability_revision
@@ -94,7 +96,17 @@ class ExecutionDispatchPump:
         """False while the last scan was empty and nothing committed since."""
         if self._idle_version is None or time.monotonic() - self._idle_since >= self.idle_interval:
             return True
-        return self._store_version() != self._idle_version
+        inventory = self._inventory()
+        return self._store_version() != self._idle_version or any(seen != inventory for seen, _ in self._unobserved.values())
+
+    def _inventory(self):
+        return self.fresh_publications.get((self.channel.server_id, self.channel.executor_id))
+
+    def _waiting_bindings(self):
+        now, inventory = time.monotonic(), self._inventory()
+        self._unobserved = {binding: (seen, until) for binding, (seen, until) in self._unobserved.items()
+                            if seen == inventory and now < until}
+        return tuple(self._unobserved)
 
     def _begin_send(self, *, reservation):
         begin = partial(begin_execution_send, factory=self.factory, reservation=reservation, remote_ready=True,
@@ -124,7 +136,8 @@ class ExecutionDispatchPump:
                 reservation = await self._database(reserve_execution_dispatch,
                     factory=self.factory, server_id=self.channel.server_id,
                     executor_id=self.channel.executor_id, remote_ready=True, channel=self.channel,
-                    retained_operations=tuple(self.retained_operations()))
+                    retained_operations=tuple(self.retained_operations()), attached_only=True,
+                    waiting_bindings=self._waiting_bindings())
                 # An empty scan is idle only when a change probe exists. The
                 # version was read before the scan, so a later commit shows.
                 self._idle_version = version if reservation is None else None
@@ -139,7 +152,8 @@ class ExecutionDispatchPump:
                 # before the new inventory observation is published. Keep it
                 # pending until that observation exists; rejecting it here
                 # would turn a transient startup gap into a terminal failure.
-                if self.fresh_publications.get((self.channel.server_id, self.channel.executor_id)) is None:
+                inventory = self._inventory()
+                if inventory is None:
                     await self._database(release_unsent_dispatch, factory=self.factory, reservation=reservation)
                     reservation = None
                     try:
@@ -160,6 +174,10 @@ class ExecutionDispatchPump:
                                 (error.details or {}).get('transient') in {'inventory_not_fresh', 'session_input_paused'}):
                             await self._database(release_unsent_dispatch, factory=self.factory,
                                                  reservation=reservation)
+                            if error.details['transient'] == 'inventory_not_fresh':
+                                self._unobserved[reservation.binding_id] = inventory, time.monotonic() + self.idle_interval
+                                reservation = None
+                                continue
                             reservation = None
                             try:
                                 await asyncio.wait_for(self._stopping.wait(), timeout=self.poll_interval)

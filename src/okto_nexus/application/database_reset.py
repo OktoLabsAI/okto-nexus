@@ -115,7 +115,9 @@ def clear_operational_history(conn, *, keep_agents):
         table = row[0]
         if table not in preserved:
             escaped = table.replace('"', '""')
-            counts[table] = counts.get(table, 0) + conn.execute(f'DELETE FROM "{escaped}"').rowcount
+            # Nexus itself is an executor, and it does not start without this row.
+            rows = " WHERE kind<>'embedded'" if table == 'execution_executors' else ''
+            counts[table] = counts.get(table, 0) + conn.execute(f'DELETE FROM "{escaped}"{rows}').rowcount
     for sql in triggers:
         conn.execute(sql)
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='observation_rate_buckets'").fetchone():

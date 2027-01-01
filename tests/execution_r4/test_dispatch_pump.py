@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import threading
 import time
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
@@ -33,6 +34,26 @@ def owner(tmp_path, monkeypatch):
             channel = negotiate(ws, info, revisions, lane, server, executor)
             resolution = admit(deps, app)
             yield deps, app, access, operator, grant, channel, resolution, link
+
+
+def test_waiting_work_stays_behind_the_reply_to_the_attachment(tmp_path, monkeypatch):
+    import anyio
+    from okto_nexus.adapters.inbound.http import executor_link
+    deps, app, _, _, _, _, info, revisions, link, lane, server, executor = setup_authority(tmp_path, monkeypatch)
+    monkeypatch.setattr(executor_link, 'ExecutionDispatchPump', pumps.ExecutionDispatchPump)
+    run_sync = anyio.to_thread.run_sync
+    async def slow_reply(function, *args, **options):
+        result = await run_sync(function, *args, **options)
+        if getattr(function, '__name__', None) == '_admit_attach':
+            await run_sync(admit, deps, app)
+            await asyncio.sleep(.5)
+        return result
+    monkeypatch.setattr(anyio.to_thread, 'run_sync', slow_reply)
+    with TestClient(app, base_url='https://127.0.0.1:8202') as client:
+        with client.websocket_connect(f'wss://127.0.0.1:8202/v1/runtime/executors/{executor}/link',
+                headers={'Authorization': f'Bearer {link}'}, subprotocols=['nxl.v1']) as ws:
+            negotiate(ws, info, revisions, lane, server, executor)
+            assert ws.receive_json()['type'] == 'operation.submit'
 
 
 def view(state):
@@ -126,6 +147,46 @@ def test_pending_dispatch_waits_for_matching_inventory_receipt(owner, monkeypatc
             app.state.inventory_fresh_publications[key] = (current[0], *receipt[1:])
             await asyncio.wait_for(delivered.wait(), 3)
             assert len(sent) == 1 and not closed.is_set() and pump.error is None
+        finally:
+            await pump.stop()
+    asyncio.run(run())
+
+
+def test_harness_that_is_not_observed_does_not_stop_the_work_of_another(owner, monkeypatch):
+    deps, app, _, _, _, channel, waiting, _ = owner
+    key = (channel.server_id, channel.executor_id)
+    with deps.connection_factory.unit_of_work() as uow:
+        def again(table, **changes):
+            names = [row[1] for row in uow.connection.execute(f'PRAGMA table_info({table})')]
+            uow.connection.execute(f'INSERT INTO {table} SELECT ' + ','.join(
+                f"'{changes[name]}'" if name in changes else name for name in names) + f' FROM {table}')
+        again('agent_endpoints', endpoint_id='other')
+        again('execution_bindings', binding_id='other', endpoint_id='other')
+        again('execution_control_lanes', binding_id='other')
+        again('execution_operations', operation_id='other', binding_id='other', session_id='other',
+              client_intent_id='other', created_at='2999')
+        again('execution_dispatch_outbox', operation_id='other')
+    observed, tried = False, []
+
+    def begin(*, reservation, **kwargs):
+        tried.append(reservation.operation_id)
+        if reservation.operation_id != 'other' and not observed:
+            raise OktoNexusError('CONFLICT', 'The dispatch inventory is no longer fresh.', {'transient': 'inventory_not_fresh'})
+        return SimpleNamespace(frame=reservation.operation_id)
+    monkeypatch.setattr(pumps, 'begin_execution_send', begin)
+
+    async def run():
+        nonlocal observed
+        closed, sent = asyncio.Event(), asyncio.Queue()
+        pump = make_pump(owner, sent.put, asyncio.Lock(), closed)
+        pump.start()
+        try:
+            assert await asyncio.wait_for(sent.get(), 3) == 'other'
+            assert tried == [waiting['operation_id'], 'other']
+            observed = True
+            app.state.inventory_fresh_publications[key] = (1, time.monotonic(), 0)
+            assert await asyncio.wait_for(sent.get(), 3) == waiting['operation_id']
+            assert not closed.is_set() and pump.error is None
         finally:
             await pump.stop()
     asyncio.run(run())

@@ -125,6 +125,10 @@ if mode == 'produce':
                 row = uow.connection.execute("SELECT subject_agent_id,action FROM execution_operations WHERE operation_id=?",
                     (key.operation_id,)).fetchone()
             if row and tuple(row) == ('caller', 'turn.submit'):
+                # The peer is killed with this process. Let it note the turn first.
+                while not any('"recipient": "caller"' in path.read_text(encoding='utf-8')
+                              for path in root.glob('native-*-caller.jsonl')):
+                    await asyncio.sleep(.01)
                 crash()
         return saved
     patches.setattr(SQLiteJournal, 'record_receipt', record_receipt)

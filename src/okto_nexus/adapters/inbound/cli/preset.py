@@ -12,6 +12,7 @@ from ...outbound.service_manager.locking import ExclusiveFileLock, LockBusy
 from ...outbound.terminal_http import LocalOperatorHTTP
 from .connect import project_profile
 from .native_input import display_text
+from .serve import ALSO_SERVE_OPTIONS
 from .service import resolve_local_service
 from .terminal_target import resolve_terminal_target
 
@@ -52,7 +53,8 @@ def display(value, as_json):
 
 def run_preset(argv):
     parser = argparse.ArgumentParser(prog='okto-nexus preset',
-        description='Review optional preset adoption/update for the existing project. Normal reconnect preserves settings.')
+        description='Review optional preset adoption/update for the existing project. Normal reconnect preserves settings.',
+        epilog=ALSO_SERVE_OPTIONS)
     parser.add_argument('--profile')
     parser.add_argument('--project', type=Path)
     parser.add_argument('--operator-profile')

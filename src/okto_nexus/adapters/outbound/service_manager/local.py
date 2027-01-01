@@ -4,16 +4,19 @@ from __future__ import annotations
 from contextlib import ExitStack, contextmanager
 import os
 import json
+from importlib.metadata import version
 from pathlib import Path
 import secrets
 import subprocess
+import sys
 import time
 from urllib.request import ProxyHandler, Request, build_opener
 from urllib.error import HTTPError
 
+from ....domain.service_lifecycle import can_be_stopped
 from ..process_liveness import process_exited
 from .context import CONTEXT_NAME, atomic_json, document_revision, read_json, validate_context
-from .inspection import NoRedirect, _held, inspect_local_server
+from .inspection import NoRedirect, _held, inspect_local_server, open_when_port_is_free
 from .locking import ExclusiveFileLock, LockBusy
 from .installation import (INSTALLATION_NAME, SUPERVISOR,
                            ServerInstallation, InstallationError, installation_failure)
@@ -34,6 +37,25 @@ def launch_exclusion(home: Path, database: Path):
     finally:
         for lock in reversed(held):
             lock.release()
+
+
+def _other_installation(context):
+    prefix = context.get('environment_prefix')
+    return prefix if prefix and Path(prefix).resolve() != Path(sys.prefix).resolve() else None
+
+
+def _has_another_version(executable):
+    from ....service_environment import installed_versions
+    try:
+        return installed_versions(executable)[0] != version('okto-nexus')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
+def _choose_installation(prefix):
+    change = ('use service upgrade-plan' if os.name == 'nt' else
+              f'stop the service, remove {CONTEXT_NAME} from the data folder and start this version')
+    return f'This service belongs to another version of Nexus, in {prefix}. Start it there. To use this version, {change}.'
 
 
 class LocalServerLifecycle:
@@ -79,6 +101,8 @@ class LocalServerLifecycle:
                 self.home / 'service-launch.guard', self.database.with_name(self.database.name + '.launch.guard'))):
             return {**result, 'state': 'starting', 'reason': 'CONCURRENT_START',
                 'next_action': 'Wait for the lifecycle selection already in progress.'}
+        if result.get('reason') == 'VERSION_INCOMPATIBLE' and (other := _other_installation(context)):
+            result = {**result, 'other_installation': other, 'next_action': _choose_installation(other)}
         if not (self.home / INSTALLATION_NAME).exists():
             return result
         try:
@@ -133,6 +157,10 @@ class LocalServerLifecycle:
         return result
 
     def _inspect_process(self, *, timeout=2.0):
+        try:
+            before = read_json(self.home / LAUNCH_NAME)
+        except (ValueError, OSError):
+            before = {}
         result = inspect_local_server(home=self.home, database=self.database,
             host=self.host, port=self.port, timeout=timeout)
         if result['state'] != 'stopped':
@@ -144,6 +172,8 @@ class LocalServerLifecycle:
         except (ValueError, OSError):
             return {**result, 'state': 'unknown', 'reason': 'LAUNCH_RECEIPT_UNAVAILABLE',
                 'next_action': 'Inspect the retained launch receipt before retrying.'}
+        if receipt.get('state') == 'owned' and before.get('state') == 'pending':
+            receipt = before  # The child took ownership after the look at the guards.
         if receipt.get('state') == 'pending':
             result = {**result, 'launch_recovery': {'receipt_revision': document_revision(receipt),
                 'state': 'pending', 'action': 'recover-start'}}
@@ -237,6 +267,10 @@ class LocalServerLifecycle:
                     except (OSError, ValueError, ImportError) as error:
                         return installation_failure(result, error)
                 context = validate_context(self.context)
+                if (other := _other_installation(context)) and _has_another_version(context['executable']):
+                    # It can refuse the options of this version, and then it does not start again either.
+                    return {**result, 'reason': 'VERSION_INCOMPATIBLE', 'other_installation': other,
+                        'next_action': _choose_installation(other)}
                 atomic_json(self.home / CONTEXT_NAME, context)
                 receipt = {'revision': 1, 'instance_id': result['instance_id'],
                     'token': secrets.token_hex(16), 'state': 'pending', 'pid': None,
@@ -285,7 +319,7 @@ class LocalServerLifecycle:
                     'reason': actual.get('reason') or 'STOP_IDENTITY_UNCONFIRMED', 'wait_timed_out': True}
             if pending and actual['state'] == 'stopped':
                 return None
-            if (not pending and actual['state'] in {'ready', 'stopping'}
+            if (not pending and can_be_stopped(actual)
                     and all(current.get(key) is not None and actual.get(key) == current[key] for key in fields)):
                 return None
             if actual.get('reason') not in {'SERVICE_UNREACHABLE', 'INSTANCE_OWNERSHIP_UNCONFIRMED',
@@ -306,7 +340,7 @@ class LocalServerLifecycle:
         deadline = time.monotonic() + timeout
         pending = current.get('reason') in {'SUPERVISOR_PENDING', 'SUPERVISOR_LAST_ATTEMPT_FAILED',
             'SUPERVISOR_BACKOFF', 'SUPERVISOR_RETRY_EXHAUSTED'} and not current.get('generation')
-        if current['state'] not in {'ready', 'stopping'} and not pending:
+        if not can_be_stopped(current) and not pending:
             return current
         if (self.home / INSTALLATION_NAME).exists():
             try:
@@ -344,7 +378,8 @@ class LocalServerLifecycle:
             data=json.dumps(body).encode(),
             headers={'Content-Type': 'application/json'}, method='POST')
         try:
-            with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=max(.01, timeout)) as response:
+            with open_when_port_is_free(build_opener(ProxyHandler({}), NoRedirect()), request,
+                                        timeout=max(.01, timeout)) as response:
                 raw = response.read(32769)
                 if len(raw) > 32768:
                     raise ValueError('Oversized shutdown response')

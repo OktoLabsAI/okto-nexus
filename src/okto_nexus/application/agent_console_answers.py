@@ -144,7 +144,9 @@ class AgentConsoleAnswers:
                     retry = False
                     _LOG.exception("A message could not enter an open terminal.")
                 try:
-                    await asyncio.wait_for(self._changed.wait(), _RETRY_SECONDS if retry else _IDLE_SECONDS)
+                    # On Python 3.11, wait_for can lose the cancellation of shutdown().
+                    async with asyncio.timeout(_RETRY_SECONDS if retry else _IDLE_SECONDS):
+                        await self._changed.wait()
                     break
                 except TimeoutError:
                     pass

@@ -26,6 +26,7 @@ import time
 import weakref
 
 from ....config import NexusConfig
+from ....domain.ids import project_label
 from ....errors import (
     ErrorCode,
     OktoNexusError,
@@ -242,6 +243,7 @@ class ConnectionFactory:
             conn.create_function("nexus_connection_policy_v1", 0, lambda: 1)
             conn.create_function("nexus_agent_execution_policy_v1", 0, lambda: 1)
             conn.create_function("nexus_runtime_policy_defaults_v1", 0, lambda: 1)
+            conn.create_function("project_label", 2, project_label, deterministic=True)
             # Additive capability for proof-aware external work mutations.
             # Already-open writer-v1 connections do not acquire this marker.
             conn.create_function("nexus_runtime_external_work_v1", 0, lambda: 1)

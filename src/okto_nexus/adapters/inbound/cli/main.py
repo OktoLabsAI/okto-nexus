@@ -32,6 +32,7 @@ Usage:
   okto-nexus tail [options]    Stream the event log as NDJSON
   okto-nexus admin <command>   Run maintenance commands
   okto-nexus provider-credentials <set|remove>  Manage provider secrets
+  okto-nexus --version         Show the installed version
 
 Use `okto-nexus serve --help` for server options. Agents connect to /mcp
 over HTTP with their existing API key.
@@ -42,6 +43,10 @@ def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:]) if argv is None else list(argv)
     if not args or args[0] in ("-h", "--help", "help"):
         print(_HELP)
+        return 0
+    if args[0] in ("-V", "--version"):
+        from importlib.metadata import version
+        print("okto-nexus " + version("okto-nexus"))
         return 0
     command, rest = args[0], args[1:]
     if command == 'observe':

@@ -62,6 +62,12 @@ export function attentionTarget(item: AttentionOccurrence, action: AttentionActi
   return unavailable('The exact canonical record cannot be opened from these references. Refresh or inspect the source in its existing page.');
 }
 
+/** The own decision changes the record too. Only an open request needs another review. */
+export const approvalChanged = (status: string): string => status === 'pending'
+  ? 'The canonical approval changed. Review the updated record before making a new decision.' : `This request is now ${status}.`;
+export const handoffChanged = (status: string): string => status === 'VERIFYING'
+  ? 'The handoff changed. Review its current claim and result before deciding.' : `This handoff is now ${status.toLowerCase()}.`;
+
 /** Material review identity. Polls of the same request must preserve focus and drafts. */
 export function approvalReviewKey(detail: Pick<ApprovalDetail, 'approval_id' | 'decision_revision' | 'action' | 'request_payload'>): string {
   const proposal = detail.request_payload?.kwargs as Record<string, unknown> | undefined;

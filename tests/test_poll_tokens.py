@@ -155,7 +155,7 @@ def test_ept_is_rejected_on_mutating_routes_even_with_loopback_trust(tmp_path):
     app = build_app(deps)
     headers = {"authorization": f"Bearer {issued['token']}"}
 
-    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+    with TestClient(app, client=("127.0.0.1", 50000), base_url="http://127.0.0.1") as client:
         response = client.post("/api/v1/admin/reset", headers=headers)
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "AUTH_FAILED"

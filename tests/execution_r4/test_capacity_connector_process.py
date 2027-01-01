@@ -15,14 +15,13 @@ import pytest
 import uvicorn
 
 from okto_nexus.adapters.outbound.sqlite.execution_agent_revisions import current_agent_revisions
-from okto_nexus.application.execution_inventory_freshness import inventory_is_fresh
-from okto_nexus.application.execution_inventory_revalidation import accepts_binding
 from okto_nexus.application.handoff_runtime_scheduler import HandoffScheduleLease
 from okto_nexus.bootstrap.capacity_admission import build_capacity_admission
 from okto_nexus.bootstrap.handoff_runtime_attempts import build_handoff_runtime_attempts
 from okto_nexus.bootstrap.handoff_runtime_scheduler import build_handoff_runtime_candidates
 from okto_nexus.domain.base import iso_plus
 from test_binding_operator import onboarding, prepare_delegated, decide_binding
+from test_handoff_executor_selection import inventory_accepted
 from test_runtime_policy_defaults import save
 
 
@@ -137,33 +136,11 @@ def test_capacity_survives_lost_reply_reconnect_and_connector_process_restart(
                     while True:
                         state = await command('status')
                         host = registry.current_host(binding['server_id'], binding['executor_id'])
-                        fresh = client.app.state.inventory_fresh_publications.get(
-                            (binding['server_id'], binding['executor_id']))
-                        with deps.connection_factory.unit_of_work(write=False) as uow:
-                            conn = uow.connection
-                            inventory = conn.execute(
-                                'SELECT c.publication_sequence,c.inventory_revision,s.observation_age_ms,'
-                                's.canonical_projection FROM execution_inventory_current c '
-                                'JOIN execution_inventory_snapshots s ON s.server_id=c.server_id '
-                                'AND s.executor_id=c.executor_id AND s.publication_sequence=c.publication_sequence '
-                                'WHERE c.server_id=? AND c.executor_id=?',
-                                (binding['server_id'], binding['executor_id'])).fetchone()
-                            selected = conn.execute(
-                                'SELECT b.inventory_revision,b.candidate_ref,ep.adapter_id '
-                                'FROM execution_bindings b JOIN agent_endpoints ep ON ep.endpoint_id=b.endpoint_id '
-                                'WHERE b.server_id=? AND b.binding_id=?',
-                                (binding['server_id'], binding['binding_id'])).fetchone()
-                            binding_ready = (inventory is not None and fresh is not None and selected is not None
-                                and fresh[0] == inventory['publication_sequence']
-                                and inventory_is_fresh(inventory, fresh, selected['adapter_id'])
-                                and accepts_binding(conn, selected, inventory['inventory_revision'],
-                                                    binding['server_id'], binding['executor_id']))
-                            last = dict(connector_ready=state['ready'],
-                                generation=state['generation'], host_generation=(host.channel.connection_generation
-                                    if host else None), observed=(binding['binding_id'] in host.observations
-                                    if host else False), publication=(inventory['publication_sequence'] if inventory else None),
-                                fresh=(fresh[0] if fresh else None), selected=selected is not None,
-                                binding_ready=binding_ready)
+                        binding_ready = inventory_accepted(deps, binding)
+                        last = dict(connector_ready=state['ready'], generation=state['generation'],
+                            host_generation=host.channel.connection_generation if host else None,
+                            observed=binding['binding_id'] in host.observations if host else False,
+                            binding_ready=binding_ready)
                         if (state['ready'] and state['generation'] > after_generation and host
                                 and host.channel.connection_generation == state['generation']
                                 and binding['binding_id'] in host.observations and binding_ready):

@@ -45,7 +45,7 @@ def running_service(tmp_path):
     with ServeLock(home) as lock:
         deps = bootstrap({}, ['--home', str(home)])
         app = build_app(deps, lock=lock)
-        with TestClient(app, client=('127.0.0.1', 50000)) as client:
+        with TestClient(app, client=('127.0.0.1', 50000), base_url='http://127.0.0.1') as client:
             yield client, app, lock, deps
 
 
@@ -95,7 +95,7 @@ def test_stopping_instance_stays_observable_without_reopening_admission(running_
 
 def test_embedded_app_without_service_owner_does_not_fabricate_readiness(tmp_path):
     app = build_app(bootstrap({}, ['--home', str(tmp_path)]))
-    with TestClient(app, client=('127.0.0.1', 50000)) as client:
+    with TestClient(app, client=('127.0.0.1', 50000), base_url='http://127.0.0.1') as client:
         response = client.get('/api/v1/service')
     assert response.status_code == 503
     assert response.json()['error']['code'] == 'SERVICE_IDENTITY_UNAVAILABLE'

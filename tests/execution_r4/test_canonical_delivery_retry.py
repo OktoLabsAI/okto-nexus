@@ -220,6 +220,55 @@ def test_proven_unsent_retry_waits_for_its_agent_recovery(connected_local, monke
         assert final[field] == pending[field]
 
 
+def test_proven_unsent_retry_waits_for_a_fresh_inventory(connected_local, monkeypatch):
+    from okto_nexus.domain.base import iso_plus
+    from test_vertical_inventory import _Native
+    original = _Native.send
+    setup, pending, native, calls = held_retry(connected_local, monkeypatch)
+    deps, app, *_ = setup
+    fresh = app.state.inventory_fresh_publications
+    known = dict(fresh)
+    fresh.clear()
+    monkeypatch.setattr(deps.clock, 'now_iso', lambda: iso_plus(pending['next_attempt_at'], .1))
+    deps.runtime_dispatcher.scan_once()
+    with deps.connection_factory.unit_of_work(write=False) as uow:
+        current = dict(uow.connection.execute('SELECT * FROM delivery_outbox').fetchone())
+    assert current['status'] == 'RETRY_WAIT', current
+    assert current['next_attempt_at'] > pending['next_attempt_at']
+    for field in ('attempt_count', 'attempt_id', 'operation_id', 'envelope'):
+        assert current[field] == pending[field]
+    monkeypatch.setattr(_Native, 'send', original)
+    fresh.update(known)
+    monkeypatch.setattr(deps.clock, 'now_iso', lambda: iso_plus(current['next_attempt_at'], .1))
+    deps.runtime_dispatcher.wake()
+    final = wait_delivery(setup, lambda row: row['status'] == 'ACCEPTED')
+    assert final['attempt_count'] == 2 and len(calls) == 1 and len(native.native.sent) == 1
+
+
+def test_unsent_delivery_with_an_alternative_waits_for_its_agent_recovery(connected_local, monkeypatch):
+    from nexus_connector_core.models import EffectNotSent
+    from test_vertical_inventory import _Native
+    setup, binding, native = connected_local
+    deps, app, *_ = setup
+    enable(setup, binding)
+    with deps.connection_factory.unit_of_work() as uow:
+        uow.connection.execute("UPDATE agent_endpoints SET selection_group='approved-equivalents'")
+    agents, original = app.state.embedded_dispatch_owner.agents, _Native.send
+    async def refuse(peer, verb, payload, operation_id, **kwargs):
+        agents._state('subject', 'RECOVERING')
+        raise EffectNotSent('No bytes written', code='CAPACITY_EXCEEDED')
+    monkeypatch.setattr(_Native, 'send', refuse)
+    assert send(setup, monkeypatch)['ok']
+    wait_delivery(setup, lambda row: row['status'] == 'RETRY_WAIT')
+    for _ in range(3):
+        deps.runtime_dispatcher.scan_once()
+    wait_delivery(setup, lambda row: (row['status'], row['reason']) == ('RETRY_WAIT', 'canonical_no_effect'))
+    monkeypatch.setattr(_Native, 'send', original)
+    agents._state('subject', 'READY')
+    deps.runtime_dispatcher.wake()
+    assert wait_delivery(setup, lambda row: row['status'] == 'ACCEPTED')['attempt_count'] == 2
+
+
 def test_retry_deadline_preserves_lane_order_for_messages_and_commands(connected_local, monkeypatch):
     from test_embedded_dispatch import admit
     setup, first, native, calls = held_retry(connected_local, monkeypatch)

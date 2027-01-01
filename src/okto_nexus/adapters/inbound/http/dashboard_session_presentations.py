@@ -8,7 +8,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack
 from dataclasses import dataclass, field
 from functools import partial
-from ipaddress import ip_address
 from typing import Annotated, Literal
 from weakref import WeakValueDictionary
 
@@ -58,6 +57,8 @@ from .dashboard_session_input import (
 )
 from .dashboard_session_steer import review_exact_steer
 from .executor_link import _safe_transport
+from .dashboard_access import dashboard_allowed
+from .local_request import from_this_computer
 from .operator_auth import COOKIE, same_origin_request
 from .session_interaction_contract import (
     ClaudeOperationTarget,
@@ -300,20 +301,8 @@ class _Detach(ScopedSession):
     presentation: Literal['codex', 'pi', 'claude', 'codex_remote', 'pi_remote', 'claude_remote'] = 'codex'
 
 
-def _local_transport(request) -> bool:
-    if not request.client or any(name in request.headers for name in (
-            'forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto')):
-        return False
-    try:
-        hostname = request.url.hostname
-        local_host = hostname == 'localhost' or (hostname is not None and ip_address(hostname).is_loopback)
-        return bool(local_host and ip_address(request.client.host).is_loopback)
-    except ValueError:
-        return False
-
-
 def _transport(request, *, remote):
-    return _local_transport(request) or remote and request.url.scheme in ('https', 'wss')
+    return from_this_computer(request) or remote and request.url.scheme in ('https', 'wss')
 
 
 def _presentation_post(request, presentation):
@@ -376,6 +365,11 @@ def _services(state, presentation='codex'):
                                         and state.deps.config.feature_harness_integrations):
         return None
     return getattr(state, _PRESENTERS[presentation][0], None)
+
+
+def _still_open(ws, services, presentation) -> bool:
+    """The same runtime owner, on a computer that can still use the dashboard."""
+    return _services(ws.app.state, presentation) is services and dashboard_allowed(ws)
 
 
 def _author_callback(callback, author, presentation):
@@ -578,10 +572,10 @@ async def _present_pi(ws, services, active, hello, *, presentation, browser=Fals
     remote = presentation == 'pi_remote'
 
     async def verify(*, renew=False):
-        if _services(state, presentation) is not services:
+        if not _still_open(ws, services, presentation):
             raise ValueError('Presentation owner changed')
         await _worker(services.broker.refresh if renew else services.broker.require_active, **active)
-        if _services(state, presentation) is not services:
+        if not _still_open(ws, services, presentation):
             raise ValueError('Presentation owner changed')
 
     async with AsyncExitStack() as stack:
@@ -696,7 +690,7 @@ async def _present_pi(ws, services, active, hello, *, presentation, browser=Fals
                         review = None
                         request = _TerminalEnqueueRequest.model_validate(raw)
                         reply = await _record_presenter_input(state, services, active, request, presentation=presentation)
-                        if _services(state, presentation) is not services:
+                        if not _still_open(ws, services, presentation):
                             break
                         await _send(ws, {'request_id': request.request_id, **reply})
                     if remote and renewal_due:
@@ -760,7 +754,7 @@ async def _present_pi(ws, services, active, hello, *, presentation, browser=Fals
                         reply = {'limit_reached': data.limit_reached, 'queued': queued}
                         if command is not None:
                             reply['command'] = command
-                    if _services(state, presentation) is not services:
+                    if not _still_open(ws, services, presentation):
                         break
                     await _reply_terminal(ws, pending, reply)
                     pending = None
@@ -786,10 +780,10 @@ async def _present_claude(ws, services, active, *, presentation):
     remote = presentation == 'claude_remote'
 
     async def verify(renew=False):
-        if _services(ws.app.state, presentation) is not services:
+        if not _still_open(ws, services, presentation):
             raise ValueError('Presentation owner changed')
         await _worker(services.broker.refresh if renew else services.broker.require_active, **active)
-        if _services(ws.app.state, presentation) is not services:
+        if not _still_open(ws, services, presentation):
             raise ValueError('Presentation owner changed')
 
     async with AsyncExitStack() as stack:
@@ -886,14 +880,14 @@ async def _present(ws, services, author, attachment_id, ticket, presentation):
             else:
                 hello = (_PiHello if pi else _Hello).model_validate(document)
             scope = hello.input_scope()
-            if _services(ws.app.state, presentation) is not services:
+            if not _still_open(ws, services, presentation):
                 raise ValueError('Presentation owner changed')
             credentials = {'scope': scope, 'author': author, 'attachment_id': attachment_id,
                            'audience': audience, 'channel_id': channel_id, 'ticket': ticket}
             nonce = await _worker(broker.challenge, **credentials)
             await _send(ws, {'kind': 'challenge', 'challenge': nonce, 'channel_id': channel_id})
             proof = _ChallengeReply.model_validate(await _receive(ws))
-            if _services(ws.app.state, presentation) is not services:
+            if not _still_open(ws, services, presentation):
                 raise ValueError('Presentation owner changed')
             attachment = await _worker(broker.attach, **credentials, challenge=proof.challenge)
             active = {'scope': scope, 'author': author, 'attachment': attachment,
@@ -901,7 +895,7 @@ async def _present(ws, services, author, attachment_id, ticket, presentation):
             if remote:
                 await services.read_context(scope, author=author)
                 await _worker(broker.require_active, **active)
-                if _services(ws.app.state, presentation) is not services:
+                if not _still_open(ws, services, presentation):
                     raise ValueError('Presentation owner changed')
             if presentation not in _TERMINAL:
                 await _send(ws, {'kind': 'attached', 'attachment_id': attachment_id, 'access': attachment.access})
@@ -917,7 +911,7 @@ async def _present(ws, services, author, attachment_id, ticket, presentation):
                                               access=services.execution_access, **active)
         next_check = next_renewal = anyio.current_time() + _RENEW_SECONDS
         reviewed = None
-        while _services(ws.app.state, presentation) is services:
+        while _still_open(ws, services, presentation):
             with anyio.move_on_after(max(0, next_check - anyio.current_time())) as deadline:
                 raw = await _receive(ws)
             if deadline.cancel_called:
@@ -960,7 +954,7 @@ async def _present(ws, services, author, attachment_id, ticket, presentation):
                 if not services.live_updates:
                     raise ValueError('Presentation updates are unavailable')
                 reply = {'kind': 'updates', 'updates': await history.updates()}
-            if _services(ws.app.state, presentation) is not services:
+            if not _still_open(ws, services, presentation):
                 break
             if remote and anyio.current_time() >= next_renewal:
                 await _worker(broker.refresh, **active)

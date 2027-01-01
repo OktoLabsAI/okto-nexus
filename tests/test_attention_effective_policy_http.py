@@ -81,7 +81,7 @@ def test_http_policy_same_clock_recurrence_has_new_ids_without_inherited_prefere
     fixed = app.state.policy_test_now
     # opening owns the live lifespan. This client only sends requests into the
     # same app; entering another TestClient lifespan would start a second owner.
-    client = TestClient(app, client=('127.0.0.1', 50000))
+    client = TestClient(app, client=('127.0.0.1', 50000), base_url='http://127.0.0.1')
     headers = {'x-api-key': app.state.test_agent_keys['operator']}
     filters = {'kind': 'execution_authority_blocking', 'state': 'all'}
 

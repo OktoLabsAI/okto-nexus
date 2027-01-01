@@ -1460,6 +1460,7 @@ class HandoffService:
         verdict: Any,
         feedback: Any = None,
         claim_epoch: Any = None,
+        owner: bool = False,
     ) -> dict[str, Any]:
         """Verifier-only decision on a VERIFYING handoff.
 
@@ -1470,6 +1471,11 @@ class HandoffService:
         and the executor's lease renewed ``now + ttl`` in the SAME UPDATE
         (BR4), emitting ``handoff.verification_failed`` (carrying the
         feedback) and notifying the claimant for rework.
+
+        ``owner`` is the person of this Nexus in the dashboard. That person sees
+        every handoff and can decide in place of any verifier: only this verb
+        leaves VERIFYING, so a verifier that is gone would block the work for
+        ever. The rule for the executor below also applies to the person.
 
         Authorisation is layered and fail-closed: the caller must be able to
         READ the handoff (the ``handoff_get`` predicate, refused as
@@ -1495,7 +1501,19 @@ class HandoffService:
             self._require_actor(uow, agent_id)
             permission_set_for(self._agents, uow, agent_id).require("handoffs", "work")
             handoff = self._load_in_workspace(uow, workspace_id, handoff_id)
-            if agent_id not in (handoff.from_agent_id, handoff.claimed_by):
+            verification = (
+                self._handoffs.read_verification(
+                    uow, workspace_id=workspace_id, handoff_id=handoff_id
+                )
+                or {}
+            )
+            verify_by_descriptor = _loads_target(verification.get("verify_by")) or {}
+            may_decide = owner or self._is_verifier(
+                uow, handoff, verification, agent_id
+            )
+            if not may_decide and agent_id not in (
+                handoff.from_agent_id, handoff.claimed_by
+            ):
                 viewer = self._routing_agent(uow, agent_id, workspace_id)
                 if not can_agent_see_event(viewer, handoff, now):
                     raise OktoNexusError(
@@ -1520,22 +1538,7 @@ class HandoffService:
                     "delivery - executor and verifier are separate by design.",
                     {"handoff_id": handoff_id, "agent_id": agent_id},
                 )
-            verification = (
-                self._handoffs.read_verification(
-                    uow, workspace_id=workspace_id, handoff_id=handoff_id
-                )
-                or {}
-            )
-            verify_by_descriptor = _loads_target(verification.get("verify_by")) or {}
-            caller_profile = (
-                self._agents.get(uow, agent_id) if self._agents is not None else None
-            )
-            if not is_eligible_verifier(
-                str(agent_id),
-                creator=str(handoff.from_agent_id),
-                verify_by=verify_by_descriptor,
-                caller_capabilities=getattr(caller_profile, "capabilities", None) or (),
-            ):
+            if not may_decide:
                 raise OktoNexusError(
                     ErrorCode.PERMISSION_DENIED,
                     "You are not this handoff's verifier under its verify_by "
@@ -2013,8 +2016,8 @@ class HandoffService:
         events are observability (visibility-gated), not delivery - this read
         is how the creator (or anyone allowed) checks status/result by id.
         Runs opportunistic lease expiry first so the returned status reflects
-        an already-elapsed lease. Access: the creator (``from_agent_id``) and
-        the claimant (``claimed_by``) always may; any other agent is gated by
+        an already-elapsed lease. Access: the creator (``from_agent_id``), the
+        claimant (``claimed_by``) and the verifier always may; any other agent is gated by
         the same visibility predicate as ``handoff_list_available``
         (``can_agent_see_event``) and gets ``NOT_OWNER`` otherwise.
         ``NOT_FOUND``/``WORKSPACE_MISMATCH`` map absence precisely.
@@ -2041,22 +2044,24 @@ class HandoffService:
             if not passive:
                 self._expire_old_leases(uow, workspace_id=workspace_id, now_iso=now)
             handoff = self._load_in_workspace(uow, workspace_id, handoff_id)
-            if agent_id not in (handoff.from_agent_id, handoff.claimed_by):
+            verification = self._handoffs.read_verification(
+                uow, workspace_id=workspace_id, handoff_id=handoff_id
+            )
+            if agent_id not in (
+                handoff.from_agent_id, handoff.claimed_by
+            ) and not self._is_verifier(uow, handoff, verification or {}, agent_id):
                 viewer = self._routing_agent(uow, agent_id, workspace_id)
                 if not can_agent_see_event(viewer, handoff, now):
                     raise OktoNexusError(
                         ErrorCode.NOT_OWNER,
                         "You may not read this handoff: only the creator, the "
-                        "claimant, or an agent admitted by its visibility/"
+                        "claimant, the verifier, or an agent admitted by its visibility/"
                         "eligibility may call handoff_get.",
                         {"handoff_id": handoff_id, "agent_id": agent_id},
                     )
             outcome = self._handoffs.read_outcome(
                 uow, workspace_id=workspace_id, handoff_id=handoff_id
             ) or {"result": None, "rejected_reason": None}
-            verification = self._handoffs.read_verification(
-                uow, workspace_id=workspace_id, handoff_id=handoff_id
-            )
             dep_rows = self._handoffs.read_dependencies(
                 uow, workspace_id=workspace_id, handoff_id=handoff_id
             )
@@ -2945,6 +2950,19 @@ class HandoffService:
             ErrorCode.INVALID_TRANSITION,
             f"handoff_{verb} failed; the current state does not allow it.",
             {"handoff_id": handoff_id, "status": handoff.status},
+        )
+
+    def _is_verifier(
+        self, uow: UnitOfWork, handoff: Any, verification: Mapping[str, Any], agent_id: str
+    ) -> bool:
+        """Whether ``verify_by`` means this agent now. It must judge the delivery,
+        so it may also read a handoff whose target and visibility leave it out."""
+        profile = self._agents.get(uow, agent_id) if self._agents is not None else None
+        return is_eligible_verifier(
+            str(agent_id),
+            creator=str(handoff.from_agent_id),
+            verify_by=_loads_target(verification.get("verify_by")) or {},
+            caller_capabilities=getattr(profile, "capabilities", None) or (),
         )
 
     def _routing_agent(

@@ -5,6 +5,7 @@ from ..domain.base import iso_plus, utc_now_iso
 from ..domain.chain_limits import CHAIN_LIMIT_REACHED, limit_of
 from ..errors import OktoNexusError
 from .runtime_policy import defaults
+from .runtime_recovery import short_interruption
 
 
 def no_effect_receipt(conn, domain_operation_id):
@@ -103,6 +104,8 @@ def prepare_retries(uow, owner, now):
             fallback_allowed = not host_proof or proof['reason'] == 'INITIAL_OPEN_FAILED'
             fallback = owner.select_fallback(uow, operation) if fallback_allowed and owner.select_fallback and operation['attempt_count'] < 3 else None
         except OktoNexusError as error:
+            if short_interruption(error):
+                continue
             conn.execute("UPDATE delivery_outbox SET status='REJECTED',reason=?,next_attempt_at=NULL WHERE operation_id=?",
                 (CHAIN_LIMIT_REACHED if limit_of(error) else 'authorization_changed', operation['operation_id']))
             continue

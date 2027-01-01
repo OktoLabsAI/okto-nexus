@@ -17,7 +17,7 @@ from okto_nexus.application.approvals import ApprovalService, seed_operator_agen
 from okto_nexus.application.artifacts import externalize_legacy_artifacts
 from okto_nexus.application.capabilities import seed_capability_catalog
 from okto_nexus.application.comm_preset_catalog import seed_comm_presets
-from okto_nexus.application.ports import Clock, EventEmitter, Repos
+from okto_nexus.application.ports import Clock, EventEmitter, Repos, UnitOfWork
 from okto_nexus.application.ports import ConnectionFactory as ConnectionFactoryPort
 from okto_nexus.application.telemetry.ports import TelemetryPort
 from okto_nexus.application.telemetry.service import TelemetryService
@@ -186,6 +186,23 @@ def build_telemetry(config: NexusConfig, clock: Clock) -> TelemetryPort:
     )
 
 
+def seed_store(uow: UnitOfWork, repos: Repos) -> None:
+    """The rows that every start creates if they are missing. A full database reset needs them too."""
+    # Transition seed (migration 014): absorb every announced capability into
+    # the central catalog, idempotently, BEFORE any fail-closed gate can run -
+    # the invariant "owned => registered" is what keeps existing agents
+    # (re-)registering without error under the new regime.
+    seed_capability_catalog(uow, catalog=repos.capability_catalog, agents=repos.agents)
+    # First-class operator identity (spec 2948b2a2 FR6/BR4): seeded
+    # unconditionally BEFORE any tool registers; create-if-missing only,
+    # so an existing operator (role, permissions, key) is never touched.
+    seed_operator_agent(uow, agents=repos.agents)
+    # Built-in communication presets (spec 6f961722): a starter style
+    # vocabulary, create-if-missing only, so an operator's edits/renames
+    # survive a restart and re-running never duplicates or bumps a version.
+    seed_comm_presets(uow, presets=repos.comm_presets)
+
+
 def bootstrap(
     env: Mapping[str, str] | None = None,
     argv: list[str] | None = None,
@@ -214,22 +231,8 @@ def bootstrap(
     )
     telemetry = build_telemetry(config, clock)
     emitter = TelemetryEventEmitter(emitter, telemetry)
-    # Transition seed (migration 014): absorb every announced capability into
-    # the central catalog, idempotently, BEFORE any fail-closed gate can run -
-    # the invariant "owned => registered" is what keeps existing agents
-    # (re-)registering without error under the new regime.
     with factory.unit_of_work() as uow:
-        seed_capability_catalog(
-            uow, catalog=repos.capability_catalog, agents=repos.agents
-        )
-        # First-class operator identity (spec 2948b2a2 FR6/BR4): seeded
-        # unconditionally BEFORE any tool registers; create-if-missing only,
-        # so an existing operator (role, permissions, key) is never touched.
-        seed_operator_agent(uow, agents=repos.agents)
-        # Built-in communication presets (spec 6f961722): a starter style
-        # vocabulary, create-if-missing only, so an operator's edits/renames
-        # survive a restart and re-running never duplicates or bumps a version.
-        seed_comm_presets(uow, presets=repos.comm_presets)
+        seed_store(uow, repos)
     # Resolve the embedding capability ONCE from the configured mode (off /
     # stub / local). The model singleton is lazy, so this stays cheap even for
     # ``local``; an absent extra degrades to the stub with search disabled.

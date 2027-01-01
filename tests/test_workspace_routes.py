@@ -29,7 +29,7 @@ def ctx(tmp_path):
     deps = bootstrap({}, ["--home", str(tmp_path / "home")])
     app = build_app(deps)
     app.state.default_workspace_id = "ws-a"
-    with TestClient(app, client=LOOPBACK) as client:
+    with TestClient(app, client=LOOPBACK, base_url="http://127.0.0.1") as client:
         yield deps, client
 
 
@@ -103,6 +103,7 @@ def test_path_gating_off_then_on(ctx):
     off = client.get("/api/v1/workspaces").json()["data"]["workspaces"][0]
     assert off["root_realpath"] is None
     assert off["path_redacted"] is True
+    assert off["display_name"] == "alpha"  # its folder, because nobody gave it a name
 
     # Flip the live setting on (the route reads it per request).
     deps.config.expose_workspace_path = True

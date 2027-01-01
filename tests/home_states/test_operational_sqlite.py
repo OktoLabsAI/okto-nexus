@@ -145,6 +145,10 @@ def test_session_selector_labels_share_connection_redaction_and_bounds(tmp_path)
             assert labels and all(label is not None and len(label) <= 160 for label in labels)
             assert all('hst-private-label' not in label and '\n' not in label for label in labels)
             assert labels == {c.workspace_label for c in current.connections}
+        with s.factory.unit_of_work() as uow:
+            uow.connection.execute("UPDATE workspaces SET display_name=NULL,root_realpath='/private/shop'")
+        with projected(s, 2) as (current, _):
+            assert {row.workspace_label for row in current.operational_sessions + tuple(current.connections)} == {'shop'}
 
 
 @pytest.mark.parametrize('changed', ['authorization_revision', 'configuration_revision', 'credential_epoch', 'realization_workspace_binding_id'])

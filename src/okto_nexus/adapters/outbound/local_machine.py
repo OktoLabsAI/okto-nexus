@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import shutil
+
 from nexus_connector_core.console.host import ConsoleHost
 
 
 class LocalMachine(ConsoleHost):
     name = "this computer"
     online = True
+
+    def forget(self, agent_id):
+        """Another agent with this name starts without the conversation of this one."""
+        self.reports.forget(agent_id)
+        shutil.rmtree(self.reports.folder(agent_id), ignore_errors=True)
 
     async def turn(self, turn, launch, prompt):
         """It ends with this process, so an earlier one left nothing to continue."""

@@ -73,6 +73,7 @@ from ..mcp.tools.messages import build_service as _build_message_service
 from ..mcp.tools.poll_tokens import build_service as _build_poll_token_service
 from ..runtime_admin import (RuntimeProfileBody, RuntimeEndpointBody, RuntimeBootBody,
     RuntimeEndpointUpdateBody, RuntimeReconcileBody, RuntimeProfileUpdateBody)
+from .dashboard_access import LOCAL_ONLY, LOCAL_ONLY_REASON, dashboard_allowed
 from .identity_ctx import get_authenticated_agent
 
 
@@ -2009,7 +2010,7 @@ def build_router() -> APIRouter:
             return _map_error(exc)
         if not removed:
             return _err(404, "NOT_FOUND", "agent not found")
-        await request.app.state.agent_console.retire(agent_id)
+        await request.app.state.agent_console.retire(agent_id, erased=True)
         return _ok({"agent_id": agent_id, "deleted": True})
 
     # ------------------------------------------------------------------ #
@@ -3653,12 +3654,11 @@ def build_router() -> APIRouter:
     ) -> JSONResponse:
         """Verdict on a VERIFYING handoff (spec c692da7e, contract api_dd9afb33).
 
-        VERIFIER-only, deliberately NOT operator-only (br_15bf60e6/D5): the
-        authenticated key IS the caller (loopback + ``local_open``, where the
-        middleware binds no agent, acts as the ``operator``) and authorization
-        is the SAME domain rule the MCP verify applies - dynamic verifier
-        resolution + the anti-self-verification ban. There is no privileged
-        path: the operator passes only when it is the eligible verifier.
+        The authenticated key IS the caller. An agent passes the SAME domain
+        rule that the MCP verify applies: dynamic verifier resolution + the
+        anti-self-verification ban. The person of this Nexus (loopback +
+        ``local_open`` or a session, both ``operator``) owns every handoff and
+        can decide in place of its verifier, but not on an own delivery.
         """
         deps = request.app.state.deps
         agent = get_authenticated_agent()
@@ -3681,6 +3681,7 @@ def build_router() -> APIRouter:
                 verdict=body.verdict,
                 feedback=body.feedback,
                 claim_epoch=body.claim_epoch,
+                owner=caller == OPERATOR_AGENT_ID,
             )
 
         try:
@@ -3738,6 +3739,9 @@ def build_router() -> APIRouter:
         service = request.app.state.settings_service
         try:
             _require_operator()
+            if "dashboard_local_only" in body and not dashboard_allowed(request):
+                # Without this, a key of the operator opens the dashboard from another computer.
+                return _err(403, LOCAL_ONLY, f"{LOCAL_ONLY_REASON} Change this option there.")
             applied = await _run(request, lambda uow: service.update(uow, body))
         except OktoNexusError as exc:
             if exc.code == ErrorCode.CONFIG_ERROR:
@@ -3762,8 +3766,8 @@ def build_router() -> APIRouter:
         Deletes ALL messages/deliveries/handoffs/sessions/events/channels/
         tasks in one transaction after draining runtime owners.
         ``keep_agents=true`` preserves identities, keys, workspaces and
-        connection configuration; ``false`` removes agents too
-        (a fresh serve will then re-issue the operator key on cold start).
+        connection configuration; ``false`` removes agents too, and then
+        creates what a new installation has, such as the ``operator`` identity.
         VACUUM afterwards so the file actually shrinks on disk.
         """
         deps = request.app.state.deps
@@ -3778,10 +3782,13 @@ def build_router() -> APIRouter:
             # migration bookkeeping, runtime settings and - by default - the
             # connection configuration and installation invariants.
             from ....application.database_reset import clear_operational_history
+            from ....bootstrap.dependencies import seed_store
             counts: dict[str, int] = {}
             try:
                 with deps.connection_factory.unit_of_work() as uow:
                     counts = clear_operational_history(uow.connection, keep_agents=keep_agents)
+                    if not keep_agents:
+                        seed_store(uow, deps.repos)
             except sqlite3.Error as exc:
                 raise db_error_from_exception("wiping the store", exc) from exc
             # VACUUM is best-effort: it needs a moment without readers (the

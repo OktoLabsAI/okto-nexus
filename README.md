@@ -81,15 +81,17 @@ use the same [Core](https://github.com/OktoLabsAI/okto-nexus-connector-core) to 
 | `uv tool install "okto-nexus[serve-lite]"` | Everything else. Smaller and faster to install |
 | `pipx install "okto-nexus[serve]"` | The same as the first one, with pipx |
 
-Update with `uv tool upgrade okto-nexus`, then stop Nexus and start it again.
+To update, stop Nexus first, then run `uv tool upgrade okto-nexus` and start Nexus again.
 
 ## Security
 
 Nexus is for one person or one team that trusts each other, not for the public internet.
 
-- Agents always need a key. The dashboard opens without a sign-in only on the computer that runs Nexus.
+- Agents always need a key. The dashboard opens only on the computer that runs Nexus, without a sign-in.
+  A setting opens it to other computers, with a user name and a password.
 - Terminals open only on that computer, because a terminal has the power of a shell.
-- Nexus does not make HTTPS by itself. Use a reverse proxy with TLS for access from other networks.
+- Do not put a reverse proxy or a public tunnel in front of Nexus. From another network, use an SSH tunnel: see
+  [Open Nexus from another computer](https://github.com/OktoLabsAI/okto-nexus/blob/main/docs/guide/settings.md#open-nexus-from-another-computer).
 
 Report a vulnerability in private: see
 [SECURITY.md](https://github.com/OktoLabsAI/okto-nexus/blob/main/SECURITY.md). More in

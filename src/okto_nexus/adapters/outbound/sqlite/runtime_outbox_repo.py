@@ -255,6 +255,10 @@ class SqliteRuntimeOutboxRepo:
             (epoch, attempt_id, lease_expires_at, now, operation_id, now))
         return changed.rowcount == 1
 
+    def postpone(self, uow, *, operation_id, until):
+        uow.connection.execute("UPDATE delivery_outbox SET next_attempt_at=? WHERE operation_id=? AND status='RETRY_WAIT'",
+                               (until, operation_id))
+
     def bind_runtime(self, uow, *, operation_id, session_id, epoch, attempt_id):
         return uow.connection.execute("UPDATE delivery_outbox SET runtime_session_id=? WHERE operation_id=? "
             "AND status='SENDING' AND owner_epoch=? AND attempt_id=?",

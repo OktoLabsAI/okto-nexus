@@ -6,6 +6,7 @@ import {
   type MetricsPublishHealth,
   type MetricsSummary,
 } from "../api";
+import { useEscape } from "../hooks/useEscape";
 
 interface MetricsSettingsPanelProps {
   onClose: () => void;
@@ -72,6 +73,7 @@ export function MetricsSettingsPanel({
   onClose,
   onSaved,
 }: MetricsSettingsPanelProps) {
+  useEscape(onClose);
   const [modeEditable, setModeEditable] = useState(true);
   const [serverMode, setServerMode] = useState<MetricsMode>("disabled");
   const [draftMode, setDraftMode] = useState<MetricsMode>("disabled");

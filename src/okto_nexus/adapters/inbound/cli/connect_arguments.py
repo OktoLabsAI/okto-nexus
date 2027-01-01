@@ -10,7 +10,7 @@ from .... import config
 from ....application.project_preset import CLIENTS
 from ....domain.quick_connect import normalize_connect_id
 from ....errors import OktoNexusError
-from .serve import _split_serve_args
+from .serve import ALSO_SERVE_OPTIONS, _split_serve_args
 
 
 _SERVE = frozenset(('--port', '--host', '--project-root', '--log-level'))
@@ -24,7 +24,7 @@ _SWITCHES = frozenset(('--new-connection', '--review-current', '--start-at-login
 
 def _parser():
     parser = argparse.ArgumentParser(prog='okto-nexus connect', allow_abbrev=False,
-        description='Review and connect this project using the canonical managed setup.')
+        description='Review and connect this project using the canonical managed setup.', epilog=ALSO_SERVE_OPTIONS)
     parser.add_argument('harness', nargs='?', help='public harness token (' + ', '.join(CLIENTS) + ')')
     parser.add_argument('project_name', nargs='?', help='logical project name; never a directory path')
     parser.add_argument('--id', dest='connect_id', metavar='HARNESS_ID', help='ID do Harness (Harness ID) in this project')

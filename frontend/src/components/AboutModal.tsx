@@ -6,8 +6,10 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { api } from "../api";
+import { useEscape } from "../hooks/useEscape";
 
 export function AboutModal({ onClose }: { onClose: () => void }) {
+  useEscape(onClose);
   const [version, setVersion] = useState<string>("…");
   const [license, setLicense] = useState<string>("Loading license…");
 
@@ -31,9 +33,13 @@ export function AboutModal({ onClose }: { onClose: () => void }) {
         className="relative w-[560px] max-w-[92vw] bg-white dark:bg-[#0b1929] rounded-2xl shadow-2xl border border-surface-200/50 dark:border-[#142840] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         data-testid="about-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="About Okto Nexus"
       >
         <button
           onClick={onClose}
+          aria-label="Close"
           className="absolute top-3 right-3 p-1.5 text-surface-400 hover:text-surface-600 dark:hover:text-surface-300 hover:bg-surface-100 dark:hover:bg-white/10 rounded-lg transition-colors z-10"
         >
           <X size={16} />

@@ -28,7 +28,7 @@ export function HomeBoardCards<T extends {id:string}=HomeBoardEntry>({board,bloc
             <span className="text-xs text-surface-500">{page?.total===null||!page?'Total unknown':`${page.total_is_exact?'':'At least '}${page.total} ${typeof countLabel==='string'?countLabel:countLabel[column]}`}{blocked?' · Revalidating':''}</span></div>
           {!page&&<p role="status" className="text-sm text-surface-500">{initialLoading?`Loading ${label.toLowerCase()}…`:'This column is unavailable.'}</p>}
           {page&&<ul className="space-y-3">{page.items.map(entry=>renderEntry(entry))}</ul>}
-          {page&&!page.items.length&&<p role="status" className="text-sm text-surface-500">{exactEmpty?`No ${label.toLowerCase()} items in this view.`:'Tracking is incomplete or unavailable. Refresh to read this column.'}</p>}
+          {page&&!page.items.length&&<p role="status" className="text-sm text-surface-500">{exactEmpty?'Nothing in this view.':'Tracking is incomplete or unavailable. Refresh to read this column.'}</p>}
           {page?.has_more&&<button type="button" className="btn btn-secondary w-full" disabled={blocked||loading!==null} onClick={()=>onMore(column)}>
             {loading===column?'Loading…':`Load more ${label.toLowerCase()}`}</button>}
         </section>;

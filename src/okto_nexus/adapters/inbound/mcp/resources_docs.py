@@ -511,8 +511,9 @@ with the current generation. strict mode: session credentials.
 # handoff_verify
 Verifier-only verdict on a VERIFYING handoff. The verifier is resolved from
 ``verify_by`` AT VERIFY TIME (creator -> the creator; agent -> that exact
-agent; capability -> any agent currently announcing it); the claimant can
-NEVER verify their own delivery, eligible or not. 'pass' -> COMPLETED,
+agent; capability -> any agent currently announcing it) and may always read the
+handoff with handoff_get. The operator can decide in the dashboard instead; the
+claimant can NEVER verify their own delivery, eligible or not. 'pass' -> COMPLETED,
 emitting the CANONICAL handoff.completed enriched with ``verified_by`` (there
 is no separate passed event) and notifying the creator. 'fail' -> CLAIMED for
 rework: ``feedback`` (optional, max 2000 chars, only with 'fail') is persisted

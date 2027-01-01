@@ -132,7 +132,9 @@ accepts `handoff_id` to read an exact scoped record beyond its overview limit.
 
 All actions below belong to the authenticated operator. Question replies are
 additionally restricted to the canonical interlocutor; verification requires
-the canonical verifier policy, visibility, permission and anti-self check.
+the canonical verifier policy, permission and anti-self check. The verifier may
+always read the handoff. **Advanced → Handoffs** also lets the operator decide in
+place of another verifier; attention does not ask for that.
 Inspection descriptors do not grant command authority.
 
 | Kind | Source and predicate | Action, priority and end of condition |
@@ -141,7 +143,7 @@ Inspection descriptors do not grant command authority.
 | `native_permission_pending` | Canonical native request plus approval, including native MCP tool permission. Current request, grant, scope, lease, lane and initiating authority are revalidated with shared pure command predicates. | Inspect approval; decide only while live and addressed to the operator (20/action), otherwise 10/watch. Decision, archival or staleness resolves it; expiry removes the decision action and retains a historical reference while the native record exists. |
 | `native_question_pending` | Native question whose canonical interlocutor is the operator. | Inspect; respond only with current native authority (20/action), otherwise 10/watch. Resolution/expiry follows the native request. |
 | `question_waiting_for_agent` | Native question addressed to another agent, or missing recipient proof. A broken domain link never falls back to borrowing the operator identity. | Inspect only, 10/watch. No human reply on behalf of the agent. Missing proof is unavailable; native resolution/expiry ends the active condition. |
-| `verification_pending` | Handoff in `VERIFYING`, keyed by handoff and claim epoch. | Verify only for an eligible operator (30/action); otherwise inspect (20/watch). Leaving `VERIFYING` removes the occurrence. Automatic verification does not invent a human verifier. |
+| `verification_pending` | Handoff in `VERIFYING`, keyed by handoff and claim epoch. | Verify only when the operator is the contracted verifier (30/action); otherwise inspect (20/watch). Leaving `VERIFYING` removes the occurrence. Automatic verification does not invent a human verifier. |
 | `execution_outcome_unknown` | Pending canonical operation with latest receipt `OUTCOME_UNKNOWN` or dispatch `RECONCILING`. | Inspect operation/recovery, 30/action. No generic retry action. Terminal or confirmed-not-sent reconciliation removes it. |
 | `delivery_parked` | Canonical inbox delivery in `parked`. | Inspect delivery, 20/action. Leaving parked removes it; a later entry gets a new episode. Attempt counts alone do not create incidents. |
 | `runtime_recovery_attention` | Recorded runtime pending-delivery attention with a still unread, unconsumed delivery and no outbox admission. | Inspect recovery, 30/action. Canonical recovery progress, consumption or admission removes it. Historical recovery failures and normal recovery are insufficient. |

@@ -5,7 +5,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
 from ...application.terminal_connection import ConnectionError
-from .service_manager.inspection import NoRedirect
+from .service_manager.inspection import NoRedirect, open_when_port_is_free
 
 
 class LocalOperatorHTTP:
@@ -35,7 +35,7 @@ class LocalOperatorHTTP:
         failed = False
         http_status = None
         try:
-            response = self.opener.open(request, timeout=self.timeout)
+            response = open_when_port_is_free(self.opener, request, timeout=self.timeout)
         except HTTPError as error:
             response, failed = error, True
             http_status = error.code

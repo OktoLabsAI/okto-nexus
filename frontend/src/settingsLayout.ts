@@ -11,6 +11,10 @@ export const ESSENTIAL: Readonly<Record<string, {label: string; help: string; ch
   retention_messages_keep_days: {label: 'Days to keep messages', help: 'A cleanup deletes older messages for good.'},
   auto_prune_on_start: {label: 'Clean up when Nexus starts', help: 'Deletes the data that is older than the days that you chose.'},
 };
+/** They have their own panel on the first page, above the operator account. */
+export const ACCESS: typeof ESSENTIAL = {
+  dashboard_local_only: {label: 'Open Nexus only on this computer', help: 'Other computers cannot open this dashboard, not even with the operator account. Agents and connected computers keep working.'},
+};
 const SECURITY = ['trust_mode', 'transport_security', 'remote_machine_policy', 'connection_key_ttl_seconds', 'poll_token_ttl_seconds', 'expose_workspace_path'];
 /** It changed a page that no longer exists, and metrics have their own window. */
 const hidden = (item: SettingItem) => item.key === 'meta_harness_receipt_display' || item.group === 'metrics';
@@ -19,7 +23,7 @@ export const EXPERT_TABS = ['Attention', 'Connections', 'Coordination', 'Observa
 export type ExpertTab = typeof EXPERT_TABS[number];
 
 export function expertTab(item: SettingItem): ExpertTab | null {
-  if (hidden(item) || Object.hasOwn(ESSENTIAL, item.key)) return null;
+  if (hidden(item) || Object.hasOwn(ESSENTIAL, item.key) || Object.hasOwn(ACCESS, item.key)) return null;
   if (SECURITY.includes(item.key)) return 'Security';
   if (item.key.startsWith('retention_')) return 'Retention';
   if (item.group === 'interface') return 'Attention';

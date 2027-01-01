@@ -79,6 +79,13 @@ async def _close_remote_sessions(app, context):
         await asyncio.sleep(.1)
 
 
+async def _end_harnesses(app, *, keep_agents):
+    """The terminals, the answers and the Administrator on this computer and on the others."""
+    await app.state.administrator.shutdown()
+    await app.state.agent_console.end_all(forget=not keep_agents)
+    await app.state.deps.console_answers.shutdown()
+
+
 async def _run(app, *, keep_agents, reset, context):
     from .server_runtime import start_runtime_services
     deps = app.state.deps
@@ -86,7 +93,8 @@ async def _run(app, *, keep_agents, reset, context):
     dispatcher = getattr(deps, 'runtime_dispatcher', None)
     embedded = getattr(app.state, 'embedded_dispatch_owner', None)
     native_factory = getattr(embedded, 'native_factory', None)
-    drained = False
+    drained = harnesses_ended = False
+    end_server = None
     deps.runtime_admission_fence.close()
     if dispatcher is not None:
         dispatcher.quiesce()
@@ -94,11 +102,15 @@ async def _run(app, *, keep_agents, reset, context):
         app.state.database_reset_phase = 'stopping_executions'
         await _close_remote_sessions(app, context)
         if coordinator is not None:
+            if coordinator.ends_service:
+                raise OktoNexusError(ErrorCode.CONFLICT, 'Server shutdown is already in progress.', {})
             # This is a runtime restart within the same HTTP server.
-            coordinator.on_drained = None
+            end_server, coordinator.on_drained = coordinator.on_drained, None
             await coordinator.request_safety_shutdown(timeout_seconds=2, latch_service=False)
             await coordinator.wait()
             drained = True
+        harnesses_ended = True
+        await _end_harnesses(app, keep_agents=keep_agents)
         app.state.database_reset_phase = 'clearing_history'
         counts, vacuumed = await asyncio.to_thread(reset)
         if not keep_agents:
@@ -115,15 +127,24 @@ async def _run(app, *, keep_agents, reset, context):
             deps.runtime_admission_fence.reopen_after_reset()
             try:
                 await start_runtime_services(app, native_factory=native_factory)
-                if keep_agents:
+                if coordinator.ends_service:  # Somebody stopped Nexus during the reset.
+                    await app.state.runtime_shutdown.request_safety_shutdown()
+                elif keep_agents:
                     await _wait_preserved_local_inventory(app)
             except BaseException:
                 deps.runtime_admission_fence.close()
+                if app.state.runtime_shutdown is coordinator:
+                    # No service runs, so a stop only has to end the server.
+                    coordinator.on_drained = end_server
+                    if coordinator.ends_service:
+                        await coordinator.request_safety_shutdown()
                 raise
         elif coordinator is None or coordinator.status()['state'] == 'RUNNING':
             deps.runtime_admission_fence.reopen_after_reset()
             if dispatcher is not None:
                 dispatcher.resume_after_cancelled_reset()
+        if harnesses_ended:
+            await deps.console_answers.start()
         app.state.database_reset_phase = 'finished'
 
 
