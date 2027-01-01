@@ -56,6 +56,8 @@ from okto_nexus.errors import OktoNexusError
 
 from okto_nexus.bootstrap.dependencies import bootstrap
 
+from .serve import ALSO_SETTINGS
+
 
 def _build_parser() -> argparse.ArgumentParser:
     """Build the ``admin`` argument parser (subcommand-local flags only)."""
@@ -94,6 +96,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "windows; messages expire by pure age and take deliveries and "
             "embeddings with them. Handoffs are never age-pruned."
         ),
+        epilog=ALSO_SETTINGS,
     )
     prune.add_argument(
         "--project-root",
@@ -166,6 +169,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "map is printed ONCE - plaintext is never stored - so capture the "
             "output now. Idempotent: a second run is an informative no-op."
         ),
+        epilog=ALSO_SETTINGS,
     )
     issue_keys.add_argument(
         "--project-root",
@@ -186,6 +190,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "the CLI is intentionally UNGATED (operator already holds the "
             "shell) - the feature_replay opt-in gates only the HTTP surface."
         ),
+        epilog=ALSO_SETTINGS,
     )
     export.add_argument(
         "--project-root",

@@ -13,12 +13,12 @@ from ....config import load_config
 from ....errors import OktoNexusError
 from ...outbound.service_manager.context import CONTEXT_NAME, execution_context, read_json, validate_context
 from ...outbound.service_manager.local import LocalServerLifecycle
-from .serve import _split_serve_args
+from .serve import ALSO_SERVE_OPTIONS, _split_serve_args
 
 
 def run_service(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog='okto-nexus service',
-        description='Inspect or explicitly start the configured local Server.')
+        description='Inspect or explicitly start the configured local Server.', epilog=ALSO_SERVE_OPTIONS)
     parser.add_argument('action', choices=['status', 'logs', 'start', 'stop', 'restart', 'recover-start', 'install', 'uninstall', 'enable', 'disable', 'upgrade-plan', 'upgrade-apply'])
     parser.add_argument('--python', help='absolute target installed Python for upgrade-plan')
     parser.add_argument('--plan-file', type=Path, help='reviewed upgrade plan JSON for upgrade-apply')

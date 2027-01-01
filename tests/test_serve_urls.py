@@ -3,15 +3,16 @@ import json
 
 import pytest
 
-from okto_nexus.adapters.inbound.cli.serve import _mcp_json_snippet, _url_host
+from okto_nexus.adapters.inbound.cli.serve import _mcp_json_snippet
+from okto_nexus.domain.server_origin import reachable_host
 
 
 @pytest.mark.parametrize("bind,shown", [
     ("0.0.0.0", "127.0.0.1"), ("::", "[::1]"), ("", "127.0.0.1"), ("127.0.0.1", "127.0.0.1"),
-    ("192.168.1.20", "192.168.1.20"), ("::1", "[::1]"), ("nexus.local", "nexus.local"),
+    ("192.168.1.20", "192.168.1.20"), ("::1", "[::1]"), ("nexus.local", "nexus.local"), ("localhost", "127.0.0.1"), ("[::1]", "[::1]"),
 ])
 def test_a_wildcard_bind_is_never_printed_as_an_address(bind, shown):
-    assert _url_host(bind) == shown
+    assert reachable_host(bind) == shown
 
 
 def test_the_printed_mcp_configuration_uses_that_address():

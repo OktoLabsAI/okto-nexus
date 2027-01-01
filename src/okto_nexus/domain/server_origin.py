@@ -20,3 +20,13 @@ def normalize_server_origin(value):
         return parsed.scheme + '://' + authority
     except (ValueError, TypeError, UnicodeError, AttributeError):
         raise ValueError('Invalid Server origin.') from None
+
+
+def reachable_host(host: str) -> str:
+    """Where this computer reaches a Nexus that listens on ``host``, ready for a URL."""
+    if host == "::":
+        return "[::1]"  # asyncio binds an IPv6 wildcard for IPv6 only.
+    if host in ("", "0.0.0.0", "localhost"):
+        return "127.0.0.1"
+    host = host.strip("[]")
+    return f"[{host}]" if ":" in host else host

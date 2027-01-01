@@ -1,4 +1,5 @@
 """Read-only preflight retries never authorize a changed owner or replay work."""
+import errno
 import json
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
@@ -37,6 +38,7 @@ def service_sequence(clock, sequence):
     (TimeoutError('private'), 'transient_transport', True),
     (URLError(ConnectionRefusedError('private')), 'transient_transport', True),
     (URLError(ConnectionResetError('private')), 'transient_transport', True),
+    (URLError(OSError(errno.EADDRNOTAVAIL, 'private')), 'transient_transport', True),
     (URLError('private'), 'unclassified_transport', False),
     (PermissionError('private'), 'unclassified_transport', False),
     (ValueError('private'), 'invalid_response', False),

@@ -14,7 +14,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .local_request import from_this_computer
+from .local_request import from_this_computer, local_address
 
 COOKIE = "nexus_operator_session"
 SESSION_SECONDS = 8 * 60 * 60
@@ -218,7 +218,7 @@ def router():
         username = auth.resolve(request.cookies.get(COOKIE)) if same_origin_request(request) else None
         response = ok(dict(configured=auth.configured(), local=local,
                            authenticated=bool(local or username), username=username,
-                           session_required_header=True))
+                           session_required_header=True, local_address=local_address(request)))
         response.headers['Cache-Control'] = 'no-store'
         return response
 

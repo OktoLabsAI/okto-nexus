@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import errno
+import io
 import json
 import os
 from pathlib import Path
@@ -7,6 +9,7 @@ import sys
 from unittest.mock import Mock
 import threading
 import time
+from urllib.error import URLError
 
 import pytest
 
@@ -278,6 +281,63 @@ def test_stop_looks_again_when_a_service_is_busy_or_still_starts(reason, force):
     adapter.request_stop.assert_called_once()
 
 
+OLDER = {'state': 'degraded', 'reason': 'VERSION_INCOMPATIBLE', 'instance_id': 'svc_test', 'generation': 'g',
+         'pid': 1, 'protocol_revision': 1}
+
+
+@pytest.mark.parametrize('force', [False, True])
+def test_stop_ends_an_older_version_that_still_runs(force):
+    adapter = Mock()
+    adapter.inspect.side_effect = [OLDER, OLDER, {'state': 'stopped'}]
+    adapter.request_stop.return_value = {**OLDER, 'state': 'stopping', 'shutdown': {'state': 'DRAINED'}}
+    service = ServiceLifecycle(adapter, monotonic=lambda: 0, sleep=Mock())
+    result = service.stop(timeout=30, **({'force': True, 'expected_generation': 'g'} if force else {}))
+    assert (result['state'], result['shutdown_outcome']) == ('stopped', 'drained')
+    adapter.request_stop.assert_called_once()
+
+
+@pytest.mark.parametrize('force', [False, True])
+def test_the_request_to_stop_reaches_an_older_version(tmp_path, monkeypatch, force):
+    adapter = make_adapter(tmp_path)
+    monkeypatch.setattr(adapter, '_inspect_process', lambda **_: OLDER)
+    answer = {'ok': True, 'data': {'instance_id': 'svc_test', 'generation': 'g', 'shutdown': {'state': 'DRAINED'}}}
+    monkeypatch.setattr('okto_nexus.adapters.outbound.service_manager.local.build_opener',
+                        lambda *handlers: Mock(open=lambda *a, **k: io.BytesIO(json.dumps(answer).encode())))
+    assert adapter.request_stop(OLDER, timeout=5, force=force)['shutdown'] == {'state': 'DRAINED'}
+
+
+@pytest.mark.parametrize('elsewhere', [False, True])
+def test_restart_stops_an_older_version_only_when_this_one_can_follow(tmp_path, monkeypatch, elsewhere):
+    adapter = make_adapter(tmp_path)
+    adapter.home.mkdir()
+    atomic_json(adapter.home / 'service-context.json',
+        {**adapter.context, **({'environment_prefix': str(tmp_path / 'old')} if elsewhere else {})})
+    seen = [OLDER, {'state': 'stopped'}]
+    monkeypatch.setattr(adapter, '_inspect_process', lambda **_: seen[0] if len(seen) == 1 else seen.pop(0))
+    monkeypatch.setattr(adapter, 'request_stop', Mock(return_value={
+        **OLDER, 'state': 'stopping', 'shutdown': {'state': 'DRAINED'}}))
+    monkeypatch.setattr(adapter, 'start', Mock(return_value={'state': 'ready'}))
+    result = ServiceLifecycle(adapter, monotonic=time.monotonic, sleep=Mock()).restart(timeout=5)
+    if elsewhere:
+        assert result['generation'] == 'g' and str(tmp_path / 'old') in result['next_action']
+    assert (result['state'] == 'ready') is adapter.request_stop.called is adapter.start.called is not elsewhere
+
+
+@pytest.mark.parametrize('installed', ['0.6.1', None])
+def test_an_older_installation_never_gets_the_options_of_this_one(tmp_path, monkeypatch, installed):
+    from importlib.metadata import version
+    adapter = make_adapter(tmp_path)
+    adapter.context['environment_prefix'] = str(tmp_path / 'old')
+    monkeypatch.setattr('okto_nexus.service_environment.installed_versions',
+                        lambda _: [installed or version('okto-nexus'), '0.0.20'])
+    spawn = Mock(return_value=Mock(pid=os.getpid()))
+    monkeypatch.setattr('okto_nexus.adapters.outbound.service_manager.local.subprocess.Popen', spawn)
+    result = adapter.start()
+    assert (result['state'], result['reason']) == (
+        ('stopped', 'VERSION_INCOMPATIBLE') if installed else ('starting', 'STARTUP_PENDING'))
+    assert spawn.called is (adapter.home / 'service-context.json').exists() is (installed is None)
+
+
 def test_stop_reports_a_service_that_never_answers_within_its_time():
     adapter, now = Mock(), [0]
     adapter.inspect.return_value = {'state': 'degraded', 'generation': None, 'reason': 'SERVICE_UNREACHABLE'}
@@ -296,3 +356,18 @@ def test_unconfirmed_exit_does_not_authorize_restart():
     result = service.restart(timeout=1)
     assert result['shutdown_outcome'] == 'unconfirmed'
     adapter.start.assert_not_called()
+
+
+def test_stop_asks_again_when_the_computer_had_no_free_port(tmp_path, monkeypatch):
+    adapter = make_adapter(tmp_path)
+    current = {'state': 'ready', 'instance_id': 'svc_test', 'generation': 'one'}
+    answer = {'ok': True, 'data': {'instance_id': 'svc_test', 'generation': 'one', 'shutdown': {'state': 'DRAINED'}}}
+    answers = [URLError(OSError(errno.EADDRNOTAVAIL, 'no port')), io.BytesIO(json.dumps(answer).encode())]
+    def open_response(*args, **kwargs):
+        found = answers.pop(0)
+        if isinstance(found, Exception):
+            raise found
+        return found
+    monkeypatch.setattr('okto_nexus.adapters.outbound.service_manager.local.build_opener',
+                        lambda *handlers: Mock(open=open_response))
+    assert adapter.request_stop(current, timeout=5)['shutdown'] == {'state': 'DRAINED'}

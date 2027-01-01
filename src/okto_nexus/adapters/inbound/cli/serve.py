@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Mapping
 
 from ....config import EMBEDDING_MODE_LOCAL
+from ....domain.server_origin import reachable_host
 from ....errors import ErrorCode, OktoNexusError
 
 DEFAULT_PORT = 8202
@@ -115,25 +116,12 @@ def _split_serve_args(
     return port, host, project_root, log_level, rest
 
 
-def _url_host(host: str) -> str:
-    """The host to print in a URL that a person opens on this computer.
-
-    A wildcard bind address is no destination: the hub refuses the keyless
-    dashboard on it (#103). A literal IPv6 address needs brackets.
-    """
-    if host == "::":
-        return "[::1]"  # asyncio binds an IPv6 wildcard for IPv6 only.
-    if host in ("0.0.0.0", ""):
-        return "127.0.0.1"
-    return f"[{host}]" if ":" in host and not host.startswith("[") else host
-
-
 def _mcp_json_snippet(host: str, port: int, api_key: str) -> str:
     return json.dumps(
         {
             "mcpServers": {
                 "okto-nexus": {
-                    "url": f"http://{_url_host(host)}:{port}/mcp",
+                    "url": f"http://{reachable_host(host)}:{port}/mcp",
                     "headers": {"Authorization": f"Bearer {api_key}"},
                 }
             }
@@ -141,6 +129,10 @@ def _mcp_json_snippet(host: str, port: int, api_key: str) -> str:
         indent=2,
     )
 
+
+#: For the help of the commands that accept these options too.
+ALSO_SERVE_OPTIONS = "The options of `okto-nexus serve` work here too, for example --home, --host and --port."
+ALSO_SETTINGS = "The settings of `okto-nexus serve --help` work here too, for example --home."
 
 SERVE_USAGE = """\
 okto-nexus serve - start the HTTP hub (MCP + REST + dashboard)
@@ -161,6 +153,10 @@ Options:
   --dashboard-local-only true|false
                       Open the dashboard only on this computer (default true).
                       It replaces the choice in System settings.
+  --machine-port N    Port for the computers that you connect (default 8210;
+                      env OKTO_NEXUS_MACHINE_PORT)
+  --machine-host ADDR Address of that port (default 0.0.0.0;
+                      env OKTO_NEXUS_MACHINE_HOST)
   --project-root P    Workspace the dashboard opens scoped to (default: .)
   --home P            Data directory (default ~/.okto_nexus)
   --db-path P         SQLite file (default {home}/nexus.db)
@@ -183,9 +179,25 @@ Options:
                       warnings/errors show unless raised to info or higher.
   -h, --help          Show this help
 
-Any other --flag accepted by the okto-nexus configuration (TTLs, retention
-windows, limits) is forwarded as-is; unknown flags fail closed.
+Other settings, which docs/reference.md explains. An unknown option is an error.
 """
+
+
+def _other_settings() -> str:
+    """The settings that SERVE_USAGE does not explain. A list by hand would miss the next one."""
+    from ....config import (_BOOL_FIELDS, _ENUM_FIELDS, _FLOAT_FIELDS, _INT_FIELDS,
+                            _PATH_FIELDS, _STRING_FIELDS)
+
+    lines = []
+    for fields, value in ((_PATH_FIELDS, "P"), (_BOOL_FIELDS, "true|false"), (_ENUM_FIELDS, None),
+                          (_FLOAT_FIELDS, "N"), (_INT_FIELDS, "N"), (_STRING_FIELDS, "TEXT")):
+        for _env, flag, *rest in fields.values():
+            if f"  {flag} " in SERVE_USAGE:
+                continue
+            default = str(rest[0]).lower() if value == "true|false" else rest[0] if rest else None
+            shown = value or "|".join(rest[1])
+            lines.append(f"  {flag} {shown}" + (f" (default {default})" if rest else ""))
+    return "\n".join(lines)
 
 
 _BANNER_PATH = Path(__file__).parent / "banner.txt"
@@ -294,17 +306,17 @@ def _watch_ready(
         service_log.write('READY_FOR_QUERIES', state='READY')
     print(
         f"[okto-nexus] MCP Server initialized successfully - "
-        f"http://{_url_host(host)}:{port}/mcp",
+        f"http://{reachable_host(host)}:{port}/mcp",
         file=sys.stderr,
     )
     print(
         f"[okto-nexus] API Server initialized successfully - "
-        f"http://{_url_host(host)}:{port}/api/v1",
+        f"http://{reachable_host(host)}:{port}/api/v1",
         file=sys.stderr,
     )
     print(
         f"[okto-nexus] Dashboard initialized successfully - "
-        f"http://{_url_host(host)}:{port}",
+        f"http://{reachable_host(host)}:{port}",
         file=sys.stderr,
     )
     # Hold "ready" until the embedding warm-up resolves; bail out promptly if
@@ -479,7 +491,7 @@ def run_serve(args: list[str], env: Mapping[str, str] | None = None, *,
     env = dict(env if env is not None else os.environ)
 
     if any(token in ("-h", "--help") for token in args):
-        print(SERVE_USAGE)
+        print(SERVE_USAGE + _other_settings())
         return 0
 
     _print_banner()
@@ -604,8 +616,7 @@ def run_serve(args: list[str], env: Mapping[str, str] | None = None, *,
         except OktoNexusError:
             default_workspace = None  # dashboard falls back to "all workspaces"
 
-        owner_host = "[::1]" if ":" in host else "127.0.0.1"
-        app = build_app(deps, lock=lock, runtime_owner_api_url=f"http://{owner_host}:{port}",
+        app = build_app(deps, lock=lock, runtime_owner_api_url=f"http://{reachable_host(host)}:{port}",
                         bind_host=host, bind_port=port, release_lock=False)
         app.state.default_workspace_id = default_workspace
         app.state.project_root = project_root

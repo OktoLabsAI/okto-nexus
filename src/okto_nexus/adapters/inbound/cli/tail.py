@@ -70,6 +70,7 @@ from okto_nexus.errors import ErrorCode, OktoNexusError
 
 from okto_nexus.bootstrap.dependencies import bootstrap
 from ..mcp.tools.events import build_service
+from .serve import ALSO_SETTINGS
 
 #: ``--from`` sentinel: follow only events appended AFTER the stream's current end.
 _LATEST = "latest"
@@ -108,7 +109,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "Designed as a BACKGROUND FOLLOWER: run it detached and treat each "
             "NDJSON line as a notification, keeping the agent loop free - the "
             "layer-clean way to watch the bus without blocking a turn on "
-            "event_wait or reading the SQLite file directly."
+            "event_wait or reading the SQLite file directly. " + ALSO_SETTINGS
         ),
     )
     parser.add_argument(

@@ -15,6 +15,8 @@ from urllib.parse import urlsplit
 
 from starlette.requests import HTTPConnection
 
+from ....domain.server_origin import reachable_host
+
 _PROXY_HEADERS = frozenset({"forwarded", "via", "x-real-ip", "x-client-ip", "x-cluster-client-ip",
     "true-client-ip", "cdn-loop"})
 _PROXY_PREFIXES = ("x-forwarded", "x-original-", "cf-", "tailscale-")
@@ -46,12 +48,14 @@ def is_loopback(name: str) -> bool:
 def own_address(connection: HTTPConnection) -> str:
     """The address that the person at this computer opens. Nexus can listen on only one."""
     host = getattr(connection.app.state, "bind_host", "127.0.0.1")
-    if host == "::":
-        host = "::1"
-    elif host in ("", "0.0.0.0", "localhost"):
-        host = "127.0.0.1"
     port = (connection.scope.get("server") or (None, 8202))[1]
-    return f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
+    return f"http://{reachable_host(host)}:{port}"
+
+
+def local_address(connection: HTTPConnection) -> str | None:
+    """Where ``from_this_computer`` can be true. ``None``: Nexus listens only on a network address."""
+    address = own_address(connection)
+    return address if is_loopback(host_name(address)) else None
 
 
 def through_proxy(connection: HTTPConnection) -> bool:

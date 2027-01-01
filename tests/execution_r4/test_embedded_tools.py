@@ -81,6 +81,15 @@ def test_automatic_mcp_configuration_claims_work_and_cleans_secret(connected_loc
     assert not vault.values
 
 
+def test_tools_use_the_only_address_where_nexus_listens(connected_local):
+    setup,binding,native,vault,environments=enable_tools(connected_local)
+    setup[0].runtime_owner_api_url="http://192.168.1.20:8202"  # serve --host 192.168.1.20
+    opened=admit(setup,binding,"tools-network","runtime.start",new_session=True)
+    wait_receipt(setup,opened)
+    entry=tomllib.loads((Path(environments[0]["HOME"])/".codex/config.toml").read_text())["mcp_servers"]["nexus"]
+    assert entry["url"]=="http://192.168.1.20:8202/mcp"
+
+
 def test_vault_failure_prevents_native_tool_launch(connected_local):
     setup,binding,native,vault,environments=enable_tools(connected_local)
     _,app,*_=setup

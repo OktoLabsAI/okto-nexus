@@ -9,10 +9,13 @@ okto-nexus serve --host 127.0.0.1     # only this computer can reach it
 okto-nexus serve --home ~/nexus-work  # another data folder
 ```
 
-`okto-nexus serve --help` shows the main ones, and the
+`okto-nexus serve --help` shows all of them, and the
 [technical reference](https://github.com/OktoLabsAI/okto-nexus/blob/main/docs/reference.md#configuration)
-has all of them. By default, Nexus listens on all network interfaces. Agents on other computers need a
+explains them. By default, Nexus listens on all network interfaces. Agents on other computers need a
 key, and the dashboard opens only on this computer.
+
+With the address of one network, such as `--host 192.168.1.20`, Nexus does not listen on `127.0.0.1`. The
+terminals, the Administrator and `okto-nexus service` need that address, so they do not work then.
 
 While you [connect another computer](computers.md) or have one connected, Nexus also opens port 8210 on
 the network, even with `--host 127.0.0.1`. That port accepts only the computers that you allowed.
@@ -27,13 +30,13 @@ okto-nexus service stop
 
 ## Update
 
-Stop Nexus first: the new version cannot stop an older one that runs in the background.
-
 ```bash
 okto-nexus service stop       # or Ctrl+C, if it runs in a terminal
 uv tool upgrade okto-nexus
 okto-nexus service start      # or okto-nexus serve
 ```
+
+If you updated first and the older version still runs in the background, run `okto-nexus service restart`.
 
 If the older version does not stop, restart the computer. You can also run `kill -9 <pid>` with the `pid` that
 `okto-nexus service status --json` shows.

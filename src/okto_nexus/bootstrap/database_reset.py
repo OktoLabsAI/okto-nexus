@@ -94,6 +94,7 @@ async def _run(app, *, keep_agents, reset, context):
     embedded = getattr(app.state, 'embedded_dispatch_owner', None)
     native_factory = getattr(embedded, 'native_factory', None)
     drained = harnesses_ended = False
+    end_server = None
     deps.runtime_admission_fence.close()
     if dispatcher is not None:
         dispatcher.quiesce()
@@ -101,8 +102,10 @@ async def _run(app, *, keep_agents, reset, context):
         app.state.database_reset_phase = 'stopping_executions'
         await _close_remote_sessions(app, context)
         if coordinator is not None:
+            if coordinator.ends_service:
+                raise OktoNexusError(ErrorCode.CONFLICT, 'Server shutdown is already in progress.', {})
             # This is a runtime restart within the same HTTP server.
-            coordinator.on_drained = None
+            end_server, coordinator.on_drained = coordinator.on_drained, None
             await coordinator.request_safety_shutdown(timeout_seconds=2, latch_service=False)
             await coordinator.wait()
             drained = True
@@ -124,10 +127,17 @@ async def _run(app, *, keep_agents, reset, context):
             deps.runtime_admission_fence.reopen_after_reset()
             try:
                 await start_runtime_services(app, native_factory=native_factory)
-                if keep_agents:
+                if coordinator.ends_service:  # Somebody stopped Nexus during the reset.
+                    await app.state.runtime_shutdown.request_safety_shutdown()
+                elif keep_agents:
                     await _wait_preserved_local_inventory(app)
             except BaseException:
                 deps.runtime_admission_fence.close()
+                if app.state.runtime_shutdown is coordinator:
+                    # No service runs, so a stop only has to end the server.
+                    coordinator.on_drained = end_server
+                    if coordinator.ends_service:
+                        await coordinator.request_safety_shutdown()
                 raise
         elif coordinator is None or coordinator.status()['state'] == 'RUNNING':
             deps.runtime_admission_fence.reopen_after_reset()

@@ -12,6 +12,7 @@ from okto_nexus.adapters.inbound.cli.service import run_service
 from okto_nexus.adapters.inbound.http.lock import ServeLock
 from okto_nexus.adapters.outbound.service_manager.identity import server_instance_id
 from okto_nexus.adapters.outbound.service_manager.inspection import inspect_local_server
+from okto_nexus.domain.service_lifecycle import can_be_stopped
 
 
 def test_status_of_absent_instance_does_not_create_home_or_start_process(tmp_path, monkeypatch, capsys):
@@ -89,6 +90,15 @@ def test_active_version_drift_requires_explicit_review(endpoint):
     assert result['state'] == 'degraded'
     assert result['reason'] == 'VERSION_INCOMPATIBLE'
     assert result['active_version'] == '0.0.1'
+    assert can_be_stopped(result)
+
+
+def test_a_version_with_another_protocol_is_neither_used_nor_stopped(endpoint):
+    state, args = endpoint
+    state['data']['protocol_revision'] = 2
+    result = inspect_local_server(**args)
+    assert result['reason'] == 'VERSION_INCOMPATIBLE' and not can_be_stopped(result)
+    assert 'cannot stop it' in result['next_action']
 
 
 def test_redirect_is_not_followed(endpoint):

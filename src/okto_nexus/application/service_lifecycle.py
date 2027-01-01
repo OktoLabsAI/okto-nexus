@@ -1,7 +1,7 @@
 """Lifecycle orchestration. Runtime authority remains in existing gates."""
 from __future__ import annotations
 
-from ..domain.service_lifecycle import ServiceReadiness
+from ..domain.service_lifecycle import ServiceReadiness, can_be_stopped
 
 
 #: A shorter question fails on a slow computer, and then the service looks unreachable.
@@ -60,7 +60,7 @@ class ServiceLifecycle:
             result = self.adapter.inspect(timeout=min(1.0, max(.01, deadline - self.monotonic())))
         return result
 
-    def stop(self, *, timeout=30.0, force=False, expected_generation=None):
+    def stop(self, *, timeout=30.0, force=False, expected_generation=None, to_start_again=False):
         if type(force) is not bool or (force and (not isinstance(expected_generation, str) or not expected_generation)):
             raise ValueError('Force requires an explicit expected generation.')
         if not force and expected_generation is not None:
@@ -73,11 +73,11 @@ class ServiceLifecycle:
         if force and before.get('generation') != expected_generation:
             return {**before, 'state': 'failed', 'reason': 'INSTANCE_CHANGED',
                     'next_action': 'Inspect the current generation; no force was requested.'}
-        if before['state'] == 'stopped':
+        if before['state'] == 'stopped' or to_start_again and before.get('other_installation'):
             return before
         pending = before.get('reason') in {'SUPERVISOR_PENDING', 'SUPERVISOR_LAST_ATTEMPT_FAILED',
             'SUPERVISOR_BACKOFF', 'SUPERVISOR_RETRY_EXHAUSTED'} and not before.get('generation')
-        if before['state'] not in {'ready', 'stopping'} and not pending:
+        if not can_be_stopped(before) and not pending:
             return before
         generation = before.get('generation')
         if not generation and not pending:
@@ -106,7 +106,7 @@ class ServiceLifecycle:
             self.sleep(min(.1, remaining))
 
     def restart(self, *, timeout=30.0):
-        stopped = self.stop(timeout=timeout)
+        stopped = self.stop(timeout=timeout, to_start_again=True)
         if stopped['state'] != 'stopped' or stopped.get('shutdown_outcome') == 'unconfirmed':
             return stopped
         return self.start(timeout=timeout)
@@ -115,7 +115,7 @@ class ServiceLifecycle:
         prepared = self.adapter.prepare_install()
         if not prepared.get('installation_prepared') or prepared.get('installation_state') == 'installed':
             return prepared
-        stopped = self.stop(timeout=timeout)
+        stopped = self.stop(timeout=timeout, to_start_again=True)
         if stopped['state'] != 'stopped' or stopped.get('shutdown_outcome') == 'unconfirmed':
             return stopped
         return self.adapter.install_user_service()
