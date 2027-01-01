@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -161,7 +162,8 @@ def test_changed_guidance_resources_publish_new_cache_versions(surface):
     server, _ = surface
     expected_versions = {
         "okto-nexus://reference/preflight": "4",
-        "okto-nexus://reference/communication": "3",
+        "okto-nexus://reference/communication": "4",
+        "okto-nexus://reference/tool-docs/inbox": "6",
         "okto-nexus://reference/tool-docs/messages": "9",
         "okto-nexus://reference/tool-docs/handoff": "8",
         "okto-nexus://reference/tool-docs/events": "3",
@@ -171,7 +173,7 @@ def test_changed_guidance_resources_publish_new_cache_versions(surface):
 
     info = _call(server, "nexus_info")
     assert info["ok"] is True
-    assert info["data"]["surface_revision"] == 70
+    assert info["data"]["surface_revision"] == 71
     versions = info["data"]["resource_versions"]
     for uri, expected in expected_versions.items():
         assert versions[uri] == expected, (
@@ -179,6 +181,11 @@ def test_changed_guidance_resources_publish_new_cache_versions(surface):
             f"got {versions[uri]!r}"
         )
         assert f'version: "{expected}"' in _read_body(server, uri)[:80]
+
+    # docs/reference.md repeats these numbers.
+    reference = (Path(__file__).resolve().parents[1] / "docs" / "reference.md").read_text(encoding="utf-8")
+    assert f"| Surface revision | {info['data']['surface_revision']} |" in reference
+    assert [uri for uri, version in versions.items() if f"| `{uri}` | {version} |" not in reference] == []
 
 
 def test_resident_instructions_match_the_intent_based_coordination_contract():

@@ -233,6 +233,8 @@ def bootstrap(
     emitter = TelemetryEventEmitter(emitter, telemetry)
     with factory.unit_of_work() as uow:
         seed_store(uow, repos)
+        # Receipts that an earlier version leased or parked would warn for ever.
+        repos.deliveries.settle_read_receipts(uow, at=clock.now_iso())
     # Resolve the embedding capability ONCE from the configured mode (off /
     # stub / local). The model singleton is lazy, so this stays cheap even for
     # ``local``; an absent extra degrades to the stub with search disabled.

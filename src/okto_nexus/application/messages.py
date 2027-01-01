@@ -97,6 +97,7 @@ from .ports import (
     UnitOfWork,
     WorkspaceRepo,
 )
+from .read_receipts import is_reserved
 from .tags import TagCatalogService
 
 
@@ -377,6 +378,9 @@ class MessageService:
         if _runtime_result_id is None:
             subject = derive_subject(subject, body)
         require_message_fields(from_agent_id, subject, body)
+        if is_reserved(subject, body):
+            raise OktoNexusError(ErrorCode.VALIDATION_ERROR,
+                "Only Nexus writes read receipts. Use another subject for a JSON body.", {"field": "subject"})
         if type(no_reply) is not bool:
             raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "no_reply must be a boolean.", {})
         if type(stateless) is not bool:

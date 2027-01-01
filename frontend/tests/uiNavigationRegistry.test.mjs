@@ -26,14 +26,11 @@ test('a page name that moved always leads to a tab that exists', () => {
   }
 });
 
-test('sidebar has three everyday destinations, the Administrator and Advanced, Home only for a team, and Phones only with the mobile app; Attention is utility', () => {
-  const shown = team => nav.PRIMARY_NAVIGATION.filter(x => nav.isNavigationVisible(x, {memoryEnabled: false, team})).map(x => [x.id,x.label]);
-  assert.deepEqual(shown(true)[0], ['Home','Home']);
-  assert.deepEqual(shown(true).slice(1), shown(false));
-  assert.deepEqual(shown(false), [['Consoles','Agents'],['Chat','Conversations'],['Artifacts','Files']]);
-  const second = mobileApp => nav.SECONDARY_NAVIGATION.filter(x => nav.isNavigationVisible(x, {memoryEnabled: false, mobileApp})).map(x => x.label);
-  assert.deepEqual(second(undefined), ['Administrator','Advanced']);
-  assert.deepEqual(second(true), ['Administrator','Phones','Advanced']);
+test('sidebar has Home first, three more everyday destinations, the Administrator and Advanced, and Phones only with the mobile app; Attention is utility', () => {
+  const shown = (entries, mobileApp) => entries.filter(x => nav.isNavigationVisible(x, {memoryEnabled: false, mobileApp})).map(x => [x.id,x.label]);
+  for (const mobileApp of [undefined, true]) assert.deepEqual(shown(nav.PRIMARY_NAVIGATION, mobileApp), [['Home','Home'],['Consoles','Agents'],['Chat','Conversations'],['Artifacts','Files']]);
+  assert.deepEqual(shown(nav.SECONDARY_NAVIGATION), [['Administrator','Administrator'],['Advanced','Advanced']]);
+  assert.deepEqual(shown(nav.SECONDARY_NAVIGATION, true), [['Administrator','Administrator'],['Phones','Phones'],['Advanced','Advanced']]);
   assert.equal(nav.getNavigationEntry('Attention').section, 'utility');
 });
 

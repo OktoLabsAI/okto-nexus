@@ -3,18 +3,18 @@ export const VIEW_IDS = ['Home', 'Consoles', 'Chat', 'Artifacts', 'Attention', '
   'Rules', 'Remote', 'Memory', 'Settings', 'Administrator', 'Phones'] as const;
 export type ViewId = typeof VIEW_IDS[number];
 export type NavigationSection = 'primary' | 'secondary' | 'advanced' | 'utility';
-export interface NavigationFeatures { memoryEnabled: boolean; team?: boolean; mobileApp?: boolean }
+export interface NavigationFeatures { memoryEnabled: boolean; mobileApp?: boolean }
 export interface NavigationEntry {
   readonly id: ViewId;
   readonly label: string;
   readonly description: string;
   readonly section: NavigationSection;
-  readonly feature?: 'memory' | 'team' | 'mobile';
+  readonly feature?: 'memory' | 'mobile';
   /** Pages with several subjects show one at a time. The first one opens first. */
   readonly tabs?: readonly string[];
 }
 export const NAVIGATION_REGISTRY: readonly NavigationEntry[] = [
-  {id: 'Home', label: 'Home', section: 'primary', feature: 'team', description: 'See what your agents do and who talks with whom.'},
+  {id: 'Home', label: 'Home', section: 'primary', description: 'See what your agents do and who talks with whom.'},
   {id: 'Consoles', label: 'Agents', section: 'primary', description: 'Create agents and work in their terminal.'},
   {id: 'Chat', label: 'Conversations', section: 'primary', description: 'Talk to one agent, or to all of them.'},
   {id: 'Artifacts', label: 'Files', section: 'primary', description: 'Find the files that agents delivered.'},
@@ -62,8 +62,7 @@ export function resolveDestination(value: unknown): Destination | null {
 }
 export function isNavigationVisible(entry: NavigationEntry, features: NavigationFeatures): boolean {
   if (entry.feature === 'memory') return features.memoryEnabled;
-  if (entry.feature === 'mobile') return !!features.mobileApp;
-  return entry.feature !== 'team' || !!features.team;
+  return entry.feature !== 'mobile' || !!features.mobileApp;
 }
 export function getAdvancedEntries(features: NavigationFeatures): NavigationEntry[] {
   return NAVIGATION_REGISTRY.filter(entry => entry.section === 'advanced' && isNavigationVisible(entry, features));

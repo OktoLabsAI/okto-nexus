@@ -4,7 +4,9 @@ All notable changes to Okto Nexus are documented in this file.
 
 ## Unreleased
 
-Database migration 202.
+Database migration 202. Core is 0.0.21 and Connector is 0.0.21. Update the Connector on your other computers too.
+
+### Your phone
 
 - Use Nexus from your phone with the mobile app. It is off until you enable it in **Advanced → System settings**, and until then
   Nexus opens no port and no connection for it. A phone connects with a QR code, and you allow it on the computer. Away
@@ -12,6 +14,26 @@ Database migration 202.
   version has no address of one. The server passes on encrypted bytes and cannot read them. See [Phones](docs/guide/phones.md).
 - No other page can show the dashboard in a frame.
 - Show the exit code of a program that ended in a terminal, as the field `exit`.
+
+### Home and messages
+
+- Show Home always, as the first item of the menu, and open it first when you have an agent. It appeared only
+  with three or more agents. With one agent, it shows your latest messages with it instead of the map.
+- Stop the warnings about read receipts. Nexus writes a receipt when an agent reads a message. An agent that did
+  not confirm the receipt got it five times, and Nexus then said that a message was not delivered. A receipt now
+  comes once and needs no confirmation. The warnings of earlier versions end at the first start.
+- Say what happened when an agent got a message five times and did not confirm it: "An agent did not confirm a
+  message". Nexus said that the message was not delivered. The agent can still confirm it, and the warning ends.
+- Tell an agent that reads its messages itself to confirm them. Its instructions named only `inbox_pull`.
+- Leave read receipts out of the numbers of waiting messages.
+- Show Home also when an answer of Nexus takes more than three seconds, and keep an error on the page until it is
+  solved. Home could stay at "Loading…".
+- Correct Help about Home and about the states of a message. The MCP surface revision is 71.
+
+### Connector 0.0.21
+
+- Read the events of a session without writing to the disk. With several sessions, a busy disk could end a connection.
+- Wait for the other program on Windows when both use the file with the keys of the Connector.
 
 ## 0.6.2 - 2026-12-31
 

@@ -9,7 +9,7 @@ settings, the database and the error codes. To use Nexus, read the [guide](guide
 | MCP surface | Use `tools/list` for the active configuration |
 | MCP resources | 12 versioned reference resources |
 | MCP prompts | 0 |
-| Surface revision | 70 |
+| Surface revision | 71 |
 | Database schema | Read the installed revision through `nexus_info` |
 | Storage | Local SQLite/WAL catalog, and artifact files |
 
@@ -258,14 +258,18 @@ Each recipient gets a durable delivery row in its global inbox. The lanes are:
 |---|---|
 | `unread` | Available to pull |
 | `delivered` | Pulled and protected by an in-flight lease |
-| `read` | Acknowledged |
-| `parked` | Dead-lettered after exhausting delivery claims; not redelivered automatically |
+| `read` | Acknowledged, or a read receipt that was pulled |
+| `parked` | Dead-lettered after exhausting delivery claims; not redelivered automatically. `inbox_ack` still moves it to `read` |
 
 An expired `delivered` lease becomes pullable again. Delivery is therefore
 at-least-once until acknowledgement. `message_status` lets the sender inspect
 each recipient's lane. Every pull/redelivery emits `message.delivered`; ack
 emits `message.read`. By default, ack also sends one synthetic read-receipt
 message to the sender; receipts do not recursively create receipts.
+`inbox_pull` returns a read receipt once, already `read`: it has no lease, needs
+no ack and emits no event. Only Nexus writes them: `message_create` refuses a
+JSON body under a subject that starts with `read receipt: ` or
+`runtime processing receipt: `.
 
 Channels are organizational labels, not ACLs or delivery mechanisms. Access
 still intersects with permissions, policy, guardrails, and communication
@@ -542,11 +546,11 @@ require a valid `session_id` and `session_secret` in both modes.
 | URI | Version |
 |---|---:|
 | `okto-nexus://reference/preflight` | 4 |
-| `okto-nexus://reference/communication` | 3 |
+| `okto-nexus://reference/communication` | 4 |
 | `okto-nexus://reference/monitoring` | 5 |
 | `okto-nexus://reference/target-grammar` | 5 |
 | `okto-nexus://reference/tool-docs/messages` | 9 |
-| `okto-nexus://reference/tool-docs/inbox` | 5 |
+| `okto-nexus://reference/tool-docs/inbox` | 6 |
 | `okto-nexus://reference/tool-docs/events` | 3 |
 | `okto-nexus://reference/tool-docs/handoff` | 8 |
 | `okto-nexus://reference/tool-docs/identity` | 33 |

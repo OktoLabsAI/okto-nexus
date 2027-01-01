@@ -387,7 +387,8 @@ ERRORS & RETRIES. Every tool answers {ok:true,data} or {ok:false,error:{code,mes
 # 68 adds passive, provenance-qualified direct replies to message_status.
 # 69 adds stateless to message_create and handoff_create: one task in a new session of the recipient.
 # 70 adds you_can to agent_list and agent_get, in place of connection.stateless_calls, and the audiences of policies.
-SURFACE_REVISION = 70
+# 71 returns a read receipt once from inbox_pull, already read and without a lease; inbox_ack also accepts a parked message.
+SURFACE_REVISION = 71
 
 
 # Tool modules whose publication is controlled by a config flag. These gates

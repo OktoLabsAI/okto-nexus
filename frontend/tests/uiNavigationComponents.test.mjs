@@ -23,7 +23,7 @@ function load(url) {
   new Function('require','module','exports',code)(localRequire,module,module.exports);return module.exports;
 }
 const {NavigationSidebar}=load(new URL('../src/components/NavigationSidebar.tsx',import.meta.url));
-const {GlobalAttentionButton}=load(new URL('../src/components/GlobalAttentionButton.tsx',import.meta.url));
+const {GlobalAttentionButton,actionCount}=load(new URL('../src/components/GlobalAttentionButton.tsx',import.meta.url));
 const html=(component,props)=>renderToStaticMarkup(React.createElement(component,props));
 const state=(patch={})=>({page:null,summary:null,status:'loading',loading:false,loadingMore:false,pendingIds:[],error:null,notice:null,streamStatus:'off',...patch});
 const summary=()=>({filters:{state:'active',seen:'all'},total:3,counts:{action_required:2,watch:1}});
@@ -33,13 +33,18 @@ function buttons(tree,result=[]) {
   React.Children.forEach(tree.props.children,child=>buttons(child,result));return result;
 }
 
-test('actual sidebar renders only three everyday destinations plus the Administrator and Advanced, preserving legacy IDs and unread badge',()=>{
+test('actual sidebar renders Home first, three more everyday destinations, the Administrator and Advanced, preserving legacy IDs and unread badge',()=>{
   const markup=html(NavigationSidebar,{view:'Handoffs',unread:7,onNavigate(){}});
-  assert.equal((markup.match(/<button/g)||[]).length,5);
-  assert.deepEqual([...markup.matchAll(/data-view="([^"]+)"/g)].map(x=>x[1]),['Consoles','Chat','Artifacts','Administrator','Advanced']);
+  assert.equal((markup.match(/<button/g)||[]).length,6);
+  assert.deepEqual([...markup.matchAll(/data-view="([^"]+)"/g)].map(x=>x[1]),['Home','Consoles','Chat','Artifacts','Administrator','Advanced']);
   assert.match(markup,/Conversations/);assert.match(markup,/unread-badge/);
   assert.doesNotMatch(markup,/data-view="(?:History|Attention|Rules|Remote|Settings|Phones)"/);
   assert.match(html(NavigationSidebar,{view:'Phones',unread:0,mobileApp:true,onNavigate(){}}),/data-view="Phones" aria-current="page"/);
+});
+
+test('no entry is selected until the first page is known',()=>{
+  const markup=html(NavigationSidebar,{view:null,unread:0,onNavigate(){}});
+  assert.match(markup,/data-view="Home"/);assert.doesNotMatch(markup,/aria-current/);
 });
 
 test('nested advanced destination selects Advanced and navigation callbacks receive exact IDs',()=>{
@@ -91,4 +96,10 @@ test('a result that nobody opened does not ring the bell',()=>{
   assert.equal(quiet(result),'');
   const both=quiet({...result,total:4,counts:{action_required:1,watch:3,priority:{'10':2,'20':1,'30':1}}});
   assert.match(both,/>2<\/span>/);assert.match(both,/1 need action, 1 to watch/);
+});
+
+test('Home counts only what the person must do',()=>{
+  const ready={filters:{state:'active',seen:'all'},total:4,counts:{action_required:1,watch:3,priority:{'10':2,'20':1,'30':1}}};
+  assert.equal(actionCount(state({status:'ready',summary:ready})),1);
+  assert.equal(actionCount(state({status:'forbidden',summary:ready})),0);assert.equal(actionCount(state({status:'loading'})),0);
 });

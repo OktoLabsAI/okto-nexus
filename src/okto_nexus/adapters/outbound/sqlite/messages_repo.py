@@ -21,6 +21,7 @@ import sqlite3
 from typing import Any, Optional, Sequence
 
 from ....application.ports import Clock, UnitOfWork
+from ....application.read_receipts import read_receipt_sql
 from ....domain.base import utc_now_iso
 from ....domain.inbox import (
     DELIVERY_DELIVERED,
@@ -382,6 +383,7 @@ class SqliteMessageDeliveryRepo(_ClockBacked):
     workspace. The ``unread`` -> ``delivered`` (leased) -> ``read`` lanes back the
     at-least-once pull/ack with lease-based redelivery; ``parked`` is the
     dead-letter lane for deliveries that exhausted their claim ``attempts``.
+    A read receipt goes from ``unread`` to ``read`` in the claim itself.
 
     Reads are strictly READ-ONLY: an in-flight row whose lease elapsed is
     PROJECTED as ``unread`` via SQL CASE (never swept by an UPDATE), so peek /
@@ -403,6 +405,10 @@ class SqliteMessageDeliveryRepo(_ClockBacked):
     # An in-flight row whose lease elapsed at :now - the read-time projection
     # shows/counts it as 'unread' (redeliverable). Parameters: (delivered, now).
     _EXPIRED = "(status = ? AND lease_expires_at IS NOT NULL AND lease_expires_at < ?)"
+
+    #: 1 when the delivery carries a read receipt, which then sorts last.
+    _IS_RECEIPT = ("EXISTS (SELECT 1 FROM messages m WHERE m.message_id = message_deliveries.message_id "
+                   "AND " + read_receipt_sql("m") + ")")
 
     def create(
         self,
@@ -450,29 +456,37 @@ class SqliteMessageDeliveryRepo(_ClockBacked):
         # serialises here instead of failing on a stale read snapshot.
         # RETURNING tells us exactly which rows THIS call touched; rows whose
         # attempts were already exhausted are parked (dead-letter), not
-        # redelivered, and are filtered out of the returned batch.
+        # redelivered, and are filtered out of the returned batch. A read
+        # receipt is read by this claim: no lease, no attempt limit. Receipts
+        # only fill the room that messages leave in the page.
         try:
             rows = uow.connection.execute(
                 f"""
                 UPDATE message_deliveries SET
                     consumer_kind = 'pull',
-                    status = CASE WHEN attempts < ? THEN ? ELSE ? END,
-                    attempts = CASE WHEN attempts < ? THEN attempts + 1
-                                    ELSE attempts END,
-                    delivered_at = CASE WHEN attempts < ? THEN ? ELSE NULL END,
-                    lease_expires_at = CASE WHEN attempts < ? THEN ?
-                                            ELSE NULL END
-                WHERE delivery_id IN (
-                    SELECT delivery_id FROM message_deliveries
+                    status = CASE WHEN claim.receipt THEN ?
+                                  WHEN attempts < ? THEN ? ELSE ? END,
+                    attempts = CASE WHEN claim.receipt OR attempts < ?
+                                    THEN attempts + 1 ELSE attempts END,
+                    delivered_at = CASE WHEN claim.receipt OR attempts < ?
+                                        THEN ? ELSE NULL END,
+                    lease_expires_at = CASE WHEN NOT claim.receipt AND attempts < ?
+                                            THEN ? ELSE NULL END,
+                    read_at = CASE WHEN claim.receipt THEN ? ELSE read_at END
+                FROM (
+                    SELECT delivery_id AS claimed_id, {self._IS_RECEIPT} AS receipt
+                    FROM message_deliveries
                     WHERE recipient_agent_id = ?
                       AND (consumer_kind IS NULL OR consumer_kind = 'pull')
                       AND (status = ? OR {self._EXPIRED})
-                    ORDER BY created_at ASC, rowid ASC
+                    ORDER BY receipt ASC, created_at ASC, rowid ASC
                     LIMIT ?
-                )
+                ) AS claim
+                WHERE delivery_id = claim.claimed_id
                 RETURNING rowid, {self._COLUMNS}
                 """,
                 (
+                    DELIVERY_READ,
                     int(max_attempts),
                     DELIVERY_DELIVERED,
                     DELIVERY_PARKED,
@@ -481,6 +495,7 @@ class SqliteMessageDeliveryRepo(_ClockBacked):
                     now,
                     int(max_attempts),
                     lease_expires_at,
+                    now,
                     recipient_agent_id,
                     DELIVERY_UNREAD,
                     DELIVERY_DELIVERED,
@@ -490,7 +505,7 @@ class SqliteMessageDeliveryRepo(_ClockBacked):
             ).fetchall()
         except sqlite3.Error as exc:
             raise _db_error("claiming inbox deliveries", exc) from exc
-        claimed = [r for r in rows if r["status"] == DELIVERY_DELIVERED]
+        claimed = [r for r in rows if r["status"] != DELIVERY_PARKED]
         claimed.sort(key=lambda r: (r["created_at"], r["rowid"]))
         return [self._row(r) for r in claimed]
 
@@ -510,10 +525,12 @@ class SqliteMessageDeliveryRepo(_ClockBacked):
             # RETURNING (SQLite >= 3.35, guaranteed by the supported Python
             # builds) surfaces exactly WHICH deliveries transitioned, so the
             # caller can emit one message.read receipt per real transition
-            # (an already-read or unknown id never produces a receipt).
+            # (an already-read or unknown id never produces a receipt). A late
+            # acknowledgement also counts for a parked delivery: its recipient
+            # had pulled it, and nothing else takes it out of that lane.
             rows = uow.connection.execute(
                 f"UPDATE message_deliveries SET status = ?, read_at = ? "
-                f"WHERE recipient_agent_id = ? AND status IN (?, ?) "
+                f"WHERE recipient_agent_id = ? AND status IN (?, ?, ?) "
                 f"AND (consumer_kind IS NULL OR consumer_kind = 'pull') "
                 f"AND message_id IN ({placeholders}) RETURNING message_id",
                 (
@@ -522,12 +539,24 @@ class SqliteMessageDeliveryRepo(_ClockBacked):
                     recipient_agent_id,
                     DELIVERY_UNREAD,
                     DELIVERY_DELIVERED,
+                    DELIVERY_PARKED,
                     *ids,
                 ),
             ).fetchall()
         except sqlite3.Error as exc:
             raise _db_error("acknowledging inbox deliveries", exc) from exc
         return sorted({row["message_id"] for row in rows})
+
+    def settle_read_receipts(self, uow: UnitOfWork, *, at: str) -> int:
+        try:
+            return uow.connection.execute(
+                "UPDATE message_deliveries SET status = ?, read_at = ?, lease_expires_at = NULL "
+                "WHERE status IN (?, ?) AND (consumer_kind IS NULL OR consumer_kind = 'pull') "
+                f"AND {self._IS_RECEIPT}",
+                (DELIVERY_READ, at, DELIVERY_DELIVERED, DELIVERY_PARKED),
+            ).rowcount
+        except sqlite3.Error as exc:
+            raise _db_error("settling read receipts", exc) from exc
 
     def release_runtime_reservation(self, uow, *, operation_id):
         return uow.connection.execute("UPDATE message_deliveries SET consumer_kind=NULL,consumer_operation_id=NULL,"
@@ -628,7 +657,7 @@ class SqliteMessageDeliveryRepo(_ClockBacked):
                 f"WHERE recipient_agent_id = ? "
                 f"AND CASE WHEN {self._EXPIRED} THEN ? ELSE status END "
                 f"IN ({placeholders}) "
-                f"ORDER BY rowid ASC LIMIT ?",
+                f"ORDER BY {self._IS_RECEIPT} ASC, rowid ASC LIMIT ?",
                 (
                     DELIVERY_DELIVERED,
                     now,

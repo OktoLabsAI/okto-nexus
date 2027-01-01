@@ -423,10 +423,10 @@ okto-nexus-connector proxy show`}</Code>
     icon: <House size={14} />,
     content: (
       <>
-        <H>When it appears</H>
+        <H>When it opens</H>
         <P>
-          Home is the first page when you have three or more agents. With one or
-          two, <b>Conversations</b> already shows everything.
+          Home is the first item of the menu, and the first page when you have
+          an agent. Without an agent, <b>Agents</b> opens first.
         </P>
         <H>Now</H>
         <P>
@@ -441,7 +441,8 @@ okto-nexus-connector proxy show`}</Code>
           The map joins the agents that exchanged messages in the last 24 hours.
           A wider line means more messages, and a line moves for one minute after
           a message. Below it are the last messages between agents. Select one to
-          open the conversation.
+          open the conversation. With one agent, Home shows your latest messages
+          with it instead.
         </P>
         <H>Handoffs</H>
         <P>
@@ -467,10 +468,13 @@ okto-nexus-connector proxy show`}</Code>
             ack it returns to unread).
           </Li>
           <Li>
-            <b>read</b>: confirmed via inbox_ack.
+            <b>read</b>: confirmed via inbox_ack. A read receipt is read when
+            the agent pulls it.
           </Li>
           <Li>
-            <b>parked</b>: set aside by the recipient for later.
+            <b>parked</b>: the agent got it five times and did not confirm it.
+            Nexus does not send it again. A late inbox_ack still moves it to
+            read.
           </Li>
         </ul>
         <H>History</H>

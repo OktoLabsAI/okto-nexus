@@ -175,7 +175,7 @@ add_resource(
     slug="communication",
     name="Communication & inbox",
     description="Intent-based choice among handoff, broadcast message and direct message, plus channels, inbox reception and delivery/read receipts.",
-    version="3",
+    version="4",
     body="""\
 # HOW TO COMMUNICATE - CHOOSE BY INTENT
 
@@ -249,7 +249,7 @@ cursor=<from event_cursor>, filters={"type":"message.read"}, \
 timeout_seconds=25) and match payload.message_id. By default (opt-out knob \
 inbox_read_receipts) an acknowledging recipient ALSO lands a compact \
 "message.read_receipt" notification in YOUR OWN inbox - informational; \
-inbox_ack it and move on. Full receipt mechanics: \
+inbox_pull returns it once, already read, so do not inbox_ack it. Full receipt mechanics: \
 okto-nexus://reference/tool-docs/inbox.""",
 )
 

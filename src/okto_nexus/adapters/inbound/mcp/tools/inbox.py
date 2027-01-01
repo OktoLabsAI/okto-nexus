@@ -5,8 +5,8 @@ via :func:`tool_envelope` so no exception ever crosses the adapter boundary:
 
 * ``inbox_pull``     - the index-free "give me my messages": claim unread (and
   your own lease-expired redeliveries) into in-flight (leased) and return them
-  materialised with their body.
-* ``inbox_ack``      - move pulled messages to history (read).
+  materialised with their body. A read receipt comes once, already read.
+* ``inbox_ack``      - move pulled messages to history (read), also parked ones.
 * ``inbox_extend``   - renew the lease of in-flight messages mid-turn.
 * ``inbox_peek``     - READ-ONLY, envelope-only view of pending (unread +
   in-flight): ``body_preview``/``body_bytes`` instead of the full body.
@@ -149,7 +149,7 @@ def register(server: Any, deps: Any) -> None:
         ] = None,
         profile: Annotated[str | None, Field(description=_P_PROFILE)] = None,
     ) -> dict[str, Any]:
-        """Take your unread messages into in-flight and return them WITH body (index-free; no cursor). At-least-once: unacked pulls are redelivered. Docs: okto-nexus://reference/tool-docs/inbox."""
+        """Take your unread messages into in-flight and return them WITH body (no cursor). At-least-once: unacked pulls are redelivered (not status=read). Docs: okto-nexus://reference/tool-docs/inbox."""
         prof = parse_profile(profile)
         trust.require(
             tool="inbox_pull",

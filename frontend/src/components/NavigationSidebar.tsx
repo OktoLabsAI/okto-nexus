@@ -2,14 +2,15 @@ import {Files, House, MessagesSquare, SlidersHorizontal, Smartphone, SquareTermi
 import {PRIMARY_NAVIGATION, SECONDARY_NAVIGATION, getNavigationSectionId, isNavigationVisible, type ViewId} from '../navigationRegistry';
 
 const icons = {Home: House, Consoles: SquareTerminal, Chat: MessagesSquare, Artifacts: Files, Administrator: UserCog, Phones: Smartphone, Advanced: SlidersHorizontal};
-export function NavigationSidebar({view, onNavigate, unread, team = false, mobileApp = false}: {
-  view: ViewId; onNavigate: (id: ViewId) => void; unread: number; team?: boolean; mobileApp?: boolean;
+export function NavigationSidebar({view, onNavigate, unread, mobileApp = false}: {
+  /** `null` until the first page is known. */
+  view: ViewId | null; onNavigate: (id: ViewId) => void; unread: number; mobileApp?: boolean;
 }) {
-  const selected = getNavigationSectionId(view);
+  const selected = view && getNavigationSectionId(view);
   return <nav aria-label="Main navigation" className="flex-1 overflow-y-auto p-2 pt-3 space-y-4" data-testid="navigation-sidebar">
     {[PRIMARY_NAVIGATION, SECONDARY_NAVIGATION].map((entries, index) =>
       <ul key={index} className="space-y-1" aria-label={index === 0 ? 'Main destinations' : 'More destinations'}>
-        {entries.filter(entry => isNavigationVisible(entry, {memoryEnabled: false, team, mobileApp})).map(entry => {
+        {entries.filter(entry => isNavigationVisible(entry, {memoryEnabled: false, mobileApp})).map(entry => {
           const Icon = icons[entry.id as keyof typeof icons];
           return <li key={entry.id}><button type="button" data-view={entry.id}
             aria-current={selected === entry.id ? 'page' : undefined}

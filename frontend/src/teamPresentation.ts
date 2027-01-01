@@ -5,10 +5,11 @@ import {agentActivity, machineProblem} from './agentConsolePresentation';
 import {identities, type AgentIdentity} from './agentIdentity';
 import {mcpActivity} from './mcpConnection';
 
-/** With one or two agents, Conversations already shows everything. */
-export const TEAM_SIZE = 3;
-export const isTeam = (agents: Pick<AgentRow, 'agent_id' | 'is_active'>[]) =>
-  agents.filter(agent => agent.is_active && agent.agent_id !== 'operator').length >= TEAM_SIZE;
+/** The agents that Home shows. The person is not one of them. */
+export const activeAgents = <T extends Pick<AgentRow, 'agent_id' | 'is_active'>>(agents: T[]): T[] =>
+  agents.filter(agent => agent.is_active && agent.agent_id !== 'operator');
+/** Without an agent, the page that creates one is more useful. */
+export const firstPage = (agents: Pick<AgentRow, 'agent_id' | 'is_active'>[]) => activeAgents(agents).length ? 'Home' : 'Consoles';
 
 export interface TeamLink {from: string; to: string; count: number; last_at: string}
 export interface TeamWork {handoff_id: string; status: string; from: string; to: string | null; text: string; created_at: string; updated_at: string}
@@ -22,7 +23,7 @@ const ORDER: Doing[] = ['asks', 'working', 'ready', 'away'];
 /** Who waits for the person is first, then who works. */
 export function teamRows(consoles: ConsoleAgent[], agents: AgentRow[], now = Date.now()): TeamRow[] {
   const who = identities(agents, consoles), own = new Map(consoles.map(item => [item.agent_id, item]));
-  return agents.filter(agent => agent.is_active && agent.agent_id !== 'operator').map((agent): TeamRow => {
+  return activeAgents(agents).map((agent): TeamRow => {
     const item = own.get(agent.agent_id), base = {id: agent.agent_id, identity: who(agent.agent_id), terminal: !!item};
     if (!item) {
       const seen = mcpActivity(agent, now);
@@ -65,8 +66,10 @@ export function mapAgents(ids: string[], pairs: TeamPair[]): string[] {
 }
 
 export const MAP = {width: 400, height: 280};
+/** Two agents stand side by side, so they need only the middle of the map. */
+export const mapPart = (count: number): {top: number; height: number} => count === 2 ? {top: 82, height: 104} : {top: 0, height: MAP.height};
 export function ringPlace(index: number, count: number): {x: number; y: number} {
-  const turn = -Math.PI / 2 + 2 * Math.PI * index / Math.max(count, 1);
+  const turn = (count === 2 ? -Math.PI : -Math.PI / 2) + 2 * Math.PI * index / Math.max(count, 1);
   return {x: MAP.width / 2 + 148 * Math.cos(turn), y: MAP.height / 2 - 8 + 94 * Math.sin(turn)};
 }
 type Point = {x: number; y: number};

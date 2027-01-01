@@ -7,7 +7,7 @@ export const attentionKinds: Record<AttentionKind, { title: string; reason: stri
   question_waiting_for_agent: { title: 'A question waits for another agent', reason: 'Only that agent can answer it.' },
   verification_pending: { title: 'Finished work needs a check', reason: 'An agent finished a handoff. Somebody must check the result.' },
   execution_outcome_unknown: { title: 'The result of some work is unknown', reason: 'Nexus could not confirm if this work finished. Look at it before you start it again.' },
-  delivery_parked: { title: 'A message was not delivered', reason: 'Nexus stopped trying to deliver this message.' },
+  delivery_parked: { title: 'An agent did not confirm a message', reason: 'It got the message five times, and Nexus does not send it again.' },
   runtime_recovery_attention: { title: 'Work stopped and was not recovered', reason: 'Nexus kept this work after an interruption. It needs a decision.' },
   execution_authority_blocking: { title: 'Work is blocked by a change of permission', reason: 'The permission or the configuration of the agent changed while work was waiting.' },
   executor_disconnected_with_work: { title: 'A machine is offline and has work', reason: 'The work continues when this machine connects again.' },

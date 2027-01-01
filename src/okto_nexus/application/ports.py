@@ -1420,9 +1420,9 @@ class ObservabilityQueries(Protocol):
         """Per-agent pending-inbox depth as ``{agent_id: count}`` (migration 024).
 
         Counts the PHYSICAL not-yet-read lanes (``unread`` + ``delivered``) per
-        recipient in ONE GROUP-BY (anti-N+1). Scoped to ``workspace_id`` when
-        given (``None`` = all workspaces). Agents with none are ABSENT, so the
-        node reads 0.
+        recipient in ONE GROUP-BY (anti-N+1), without read receipts. Scoped to
+        ``workspace_id`` when given (``None`` = all workspaces). Agents with
+        none are ABSENT, so the node reads 0.
         """
         ...
 
@@ -1591,7 +1591,8 @@ class ObservabilityQueries(Protocol):
         Deliveries are global (ADR 0001), so this JOINs ``message_deliveries``
         to ``messages`` on ``workspace_id``. Counts use the PHYSICAL lane (the
         same basis as ``inbox_counts``); the effective-lane projection is a
-        per-recipient read concern, not a workspace rollup.
+        per-recipient read concern, not a workspace rollup. Read receipts do
+        not count.
         """
         ...
 
@@ -2215,9 +2216,11 @@ class MessageDeliveryRepo(Protocol):
         a pull never touches other recipients' rows. Each claim increments the
         row's ``attempts``; a row that already reached ``max_attempts`` is
         moved to ``parked`` (dead-letter) instead of being redelivered.
+        A read receipt moves to ``read`` at once, without a lease, and takes
+        only the room that messages leave in the page.
         Returns only the rows DELIVERED by this call (``delivered_at = now``,
-        leased until ``lease_expires_at``), oldest first; parked rows are
-        omitted.
+        leased until ``lease_expires_at`` unless ``read``), oldest first;
+        parked rows are omitted.
         """
         ...
 
@@ -2229,10 +2232,17 @@ class MessageDeliveryRepo(Protocol):
         message_ids: Sequence[str],
         read_at: str,
     ) -> list[str]:
-        """Move the recipient's ``unread``/``delivered`` rows for these messages to
-        ``read`` (history). Returns the message_ids actually transitioned
-        (idempotent; already-read/unknown ids are simply absent) - the list
-        backs the ``message.read`` receipt events."""
+        """Move the recipient's ``unread``/``delivered``/``parked`` rows for these
+        messages to ``read`` (history). Returns the message_ids actually
+        transitioned (idempotent; already-read/unknown ids are simply absent) -
+        the list backs the ``message.read`` receipt events."""
+        ...
+
+    def settle_read_receipts(self, uow: UnitOfWork, *, at: str) -> int:
+        """Move every leased or parked read receipt to ``read`` (idempotent).
+
+        Earlier versions leased receipts. Returns the number of rows moved.
+        """
         ...
 
     def mark_external_work_ack(self, uow: UnitOfWork, *, operation_id: str,
@@ -2277,7 +2287,8 @@ class MessageDeliveryRepo(Protocol):
         limit: int,
     ) -> list[MessageDelivery]:
         """READ-ONLY list of a recipient's rows whose EFFECTIVE lane at ``now``
-        is in ``statuses`` (an elapsed in-flight lease reads as ``unread``)."""
+        is in ``statuses`` (an elapsed in-flight lease reads as ``unread``).
+        Read receipts come after every message."""
         ...
 
     def counts(
