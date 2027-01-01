@@ -10,10 +10,10 @@ const agent = (agent_id, extra = {}) => ({agent_id, is_active: true, metadata: {
 const own = (agent_id, state, extra = {}) => ({agent_id, name: agent_id, harness: 'pi', harness_label: 'Pi', active: true, answering: false, calls: 0, waiting_messages: 0,
   answers_paused: false, conversations: [], open_conversation: state === 'off' ? null : 'x', activity: {state, since: ago(4), tasks: []}, ...extra});
 
-test('the start page is for three or more active agents', () => {
-  const agents = [agent('operator'), agent('a'), agent('b'), agent('c', {is_active: false})];
-  assert.equal(team.isTeam(agents), false);
-  assert.equal(team.isTeam([...agents, agent('d')]), true);
+test('Home is the first page from the first active agent', () => {
+  const none = [agent('operator'), agent('gone', {is_active: false})];
+  assert.deepEqual([[], none, [...none, agent('a')], [...none, agent('a'), agent('b')]].map(team.firstPage), ['Consoles', 'Consoles', 'Home', 'Home']);
+  assert.deepEqual(team.activeAgents([...none, agent('a')]).map(item => item.agent_id), ['a']);
 });
 
 test('who waits for the person is first, then who works', () => {
@@ -46,6 +46,10 @@ test('the map keeps the agents that talk when not all of them fit', () => {
     const {x, y} = team.ringPlace(index, count);
     assert.ok(x > 40 && x < team.MAP.width - 40 && y > 20 && y < team.MAP.height - 40, `${index} of ${count}`);
   }
+  // Two agents stand side by side, in a part of the map that has room for the face and the name.
+  const [left, right] = [0, 1].map(index => team.ringPlace(index, 2)), part = team.mapPart(2);
+  assert.ok(left.x < right.x && Math.abs(left.y - right.y) < .01);
+  assert.ok(left.y - part.top > 40 && part.top + part.height - left.y > 40 && part.height < team.mapPart(3).height / 2);
 });
 
 test('lines grow with the messages and stop growing', () => {

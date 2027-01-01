@@ -208,7 +208,7 @@ def test_the_harness_learns_when_to_call_and_when_its_session_ends():
 
     assert "set stateless to true" in system("id") and "ends with your final answer" not in system("id")
     assert "set stateless to true" not in system(None) and "ends with your final answer" in system(None)
-    assert "arrives later in your inbox" in system("id")
+    assert "arrives later in your inbox" in system("id") and "inbox_ack" in system("id")
     assert "arrives later in this conversation" in system("id", answers_messages=True)
 
 

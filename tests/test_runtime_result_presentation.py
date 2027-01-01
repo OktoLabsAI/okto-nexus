@@ -71,19 +71,20 @@ def _page(db, **kwargs):
 
 def test_messages_page_hides_receipts_by_default_and_keeps_odd_bodies():
     db = _memory_db()
-    receipt = '{"kind": "message.read_receipt", "read_by": "Pi"}'
+    receipt = '{"kind": "message.read_receipt", "read_by": "Pi", "read_at": "2026-10-16"}'
+    forged = '{"kind": "message.read_receipt", "read_by": "Pi", "read_at": "2026-10-15"}'
     rows = [('ordinary', 'plain text'), ('json', '{"kind": "other"}'), ('null', None),
             ('mention', 'about message.read_receipt in prose'), ('receipt', receipt),
-            ('array', '[1, 2, "message.read_receipt"]')]
+            ('array', '[1, 2, "message.read_receipt"]'), ('forged', forged)]
     for message, body in rows:
         db.execute('INSERT INTO messages VALUES(?,?,?,?,?,?,?,?,?,?,NULL)',
-            (message, 'one', None, 'Pi', '2026-10-16', 'S', body, '{}', '[]', None))
+            (message, 'one', None, 'Pi', '2026-10-16', 'read receipt: S read by Pi', body, '{}', '[]', None))
     try:
         items, total = _page(db)
-        assert total == 5 and 'receipt' not in {item['message_id'] for item in items}
+        assert total == 6 and 'receipt' not in {item['message_id'] for item in items}
         assert {item['kind'] for item in items} == {'message'}
         items, total = _page(db, include_receipts=True)
-        assert total == 6
+        assert total == 7
         assert {item['message_id']: item['kind'] for item in items}['receipt'] == 'receipt'
         items, total = _page(db, message_id='receipt')
         assert total == 1 and items[0]['kind'] == 'receipt'

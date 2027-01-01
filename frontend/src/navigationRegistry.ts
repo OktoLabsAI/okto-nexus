@@ -3,18 +3,18 @@ export const VIEW_IDS = ['Home', 'Consoles', 'Chat', 'Artifacts', 'Attention', '
   'Rules', 'Remote', 'Memory', 'Settings', 'Administrator'] as const;
 export type ViewId = typeof VIEW_IDS[number];
 export type NavigationSection = 'primary' | 'secondary' | 'advanced' | 'utility';
-export interface NavigationFeatures { memoryEnabled: boolean; team?: boolean }
+export interface NavigationFeatures { memoryEnabled: boolean }
 export interface NavigationEntry {
   readonly id: ViewId;
   readonly label: string;
   readonly description: string;
   readonly section: NavigationSection;
-  readonly feature?: 'memory' | 'team';
+  readonly feature?: 'memory';
   /** Pages with several subjects show one at a time. The first one opens first. */
   readonly tabs?: readonly string[];
 }
 export const NAVIGATION_REGISTRY: readonly NavigationEntry[] = [
-  {id: 'Home', label: 'Home', section: 'primary', feature: 'team', description: 'See what your agents do and who talks with whom.'},
+  {id: 'Home', label: 'Home', section: 'primary', description: 'See what your agents do and who talks with whom.'},
   {id: 'Consoles', label: 'Agents', section: 'primary', description: 'Create agents and work in their terminal.'},
   {id: 'Chat', label: 'Conversations', section: 'primary', description: 'Talk to one agent, or to all of them.'},
   {id: 'Artifacts', label: 'Files', section: 'primary', description: 'Find the files that agents delivered.'},
@@ -60,7 +60,7 @@ export function resolveDestination(value: unknown): Destination | null {
   return Object.hasOwn(MOVED, value) ? MOVED[value] : null;
 }
 export function isNavigationVisible(entry: NavigationEntry, features: NavigationFeatures): boolean {
-  return entry.feature === 'memory' ? features.memoryEnabled : entry.feature !== 'team' || !!features.team;
+  return entry.feature !== 'memory' || features.memoryEnabled;
 }
 export function getAdvancedEntries(features: NavigationFeatures): NavigationEntry[] {
   return NAVIGATION_REGISTRY.filter(entry => entry.section === 'advanced' && isNavigationVisible(entry, features));

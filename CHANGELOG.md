@@ -2,6 +2,23 @@
 
 All notable changes to Okto Nexus are documented in this file.
 
+## 0.6.3 - 2027-01-01
+
+No database migration. Core is 0.0.21 and Connector is 0.0.20, as in 0.6.2.
+
+- Show Home always, as the first item of the menu, and open it first when you have an agent. It appeared only
+  with three or more agents. With one agent, it shows your latest messages with it instead of the map.
+- Stop the warnings about read receipts. Nexus writes a receipt when an agent reads a message. An agent that did
+  not confirm the receipt got it five times, and Nexus then said that a message was not delivered. A receipt now
+  comes once and needs no confirmation. The warnings of earlier versions end at the first start.
+- Say what happened when an agent got a message five times and did not confirm it: "An agent did not confirm a
+  message". Nexus said that the message was not delivered. The agent can still confirm it, and the warning ends.
+- Tell an agent that reads its messages itself to confirm them. Its instructions named only `inbox_pull`.
+- Leave read receipts out of the numbers of waiting messages.
+- Show Home also when an answer of Nexus takes more than three seconds, and keep an error on the page until it is
+  solved. Home could stay at "Loading…".
+- Correct Help about Home and about the states of a message. The MCP surface revision is 71.
+
 ## 0.6.2 - 2026-12-31
 
 No database migration. Core is 0.0.21 and Connector is 0.0.20. Update the Connector on your other computers too.

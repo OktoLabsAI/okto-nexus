@@ -36,6 +36,10 @@ test('canonical and external kinds have distinct human labels, without echoing u
     });
   }
   assert.match(attentionDescription({ kind: 'execution_outcome_unknown' }).reason, /could not confirm/);
+  // The agent got the message each time, so these words never say that it was not delivered.
+  assert.deepEqual(attentionDescription({ kind: 'delivery_parked' }), {
+    title: 'An agent did not confirm a message', reason: 'It got the message five times, and Nexus does not send it again.',
+  });
   assert.ok(!Object.values(attentionActionLabels).some(value => /^(approve|reject|retry|repeat|cancel|execute)\b/i.test(value)));
 });
 

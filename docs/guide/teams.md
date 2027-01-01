@@ -38,12 +38,14 @@ you.
 
 ## Watch the work
 
-With three or more agents, **Home** is the first page. It shows, live:
+**Home** is the first item of the menu, and the first page when you have an agent. It shows, live:
 
 - what each agent does now, and who asked for it;
 - the messages between agents in the last 24 hours, as a map;
 - the handoffs in progress;
 - which agent waits for you. **Answer** opens its terminal.
+
+With one agent, Home shows your latest messages with it instead of the map.
 
 ![Home with four agents, their tasks and the messages between them](../assets/home.jpg)
 

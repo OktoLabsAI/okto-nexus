@@ -1,15 +1,16 @@
 import {Files, House, MessagesSquare, SlidersHorizontal, SquareTerminal, UserCog} from 'lucide-react';
-import {PRIMARY_NAVIGATION, SECONDARY_NAVIGATION, getNavigationSectionId, isNavigationVisible, type ViewId} from '../navigationRegistry';
+import {PRIMARY_NAVIGATION, SECONDARY_NAVIGATION, getNavigationSectionId, type ViewId} from '../navigationRegistry';
 
 const icons = {Home: House, Consoles: SquareTerminal, Chat: MessagesSquare, Artifacts: Files, Administrator: UserCog, Advanced: SlidersHorizontal};
-export function NavigationSidebar({view, onNavigate, unread, team = false}: {
-  view: ViewId; onNavigate: (id: ViewId) => void; unread: number; team?: boolean;
+export function NavigationSidebar({view, onNavigate, unread}: {
+  /** `null` until the first page is known. */
+  view: ViewId | null; onNavigate: (id: ViewId) => void; unread: number;
 }) {
-  const selected = getNavigationSectionId(view);
+  const selected = view && getNavigationSectionId(view);
   return <nav aria-label="Main navigation" className="flex-1 overflow-y-auto p-2 pt-3 space-y-4" data-testid="navigation-sidebar">
     {[PRIMARY_NAVIGATION, SECONDARY_NAVIGATION].map((entries, index) =>
       <ul key={index} className="space-y-1" aria-label={index === 0 ? 'Main destinations' : 'More destinations'}>
-        {entries.filter(entry => isNavigationVisible(entry, {memoryEnabled: false, team})).map(entry => {
+        {entries.map(entry => {
           const Icon = icons[entry.id as keyof typeof icons];
           return <li key={entry.id}><button type="button" data-view={entry.id}
             aria-current={selected === entry.id ? 'page' : undefined}

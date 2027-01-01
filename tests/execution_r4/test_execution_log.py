@@ -76,7 +76,12 @@ def test_unread_message_explains_disabled_automatic_replies(opening):
     assert len(matching)==1
     assert matching[0]['source']=='routing snapshot'
     assert 'PRIVATE PROMPT' not in json.dumps(items)
+    with deps.connection_factory.unit_of_work() as uow:  # Nobody waits for an answer to a read receipt.
+        uow.connection.execute("UPDATE messages SET subject='read receipt: s', body=? WHERE message_id='routing-test'",
+            (json.dumps(dict(kind='message.read_receipt', read_at='2026-01-01T00:00:00Z')),))
+    assert not any(row['code']=='AUTOMATIC_REPLY_DISABLED' for row in read_execution_log(deps.connection_factory,**query)['items'])
     with deps.connection_factory.unit_of_work() as uow:
+        uow.connection.execute("UPDATE messages SET subject='S', body='text' WHERE message_id='routing-test'")
         uow.connection.execute("UPDATE agent_endpoints SET response_policy='conversation' WHERE endpoint_id=?", (ep['endpoint_id'],))
     assert not any(row['code']=='AUTOMATIC_REPLY_DISABLED' for row in read_execution_log(deps.connection_factory,**query)['items'])
 

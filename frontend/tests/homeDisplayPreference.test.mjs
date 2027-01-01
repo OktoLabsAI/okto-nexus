@@ -5,13 +5,14 @@ import ts from 'typescript';
 
 // Exercise the actual Home default and the guarded navigation callbacks in App.
 const source=ts.createSourceFile('App.tsx',readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
-let initial,projectCallback,completeCallback,resumeCallback,applyReturn;
+let initial,projectCallback,completeCallback,resumeCallback,applyReturn;const openings=[];
 const visit=node=>{
   if(ts.isJsxAttribute(node)&&node.name.getText(source)==='onComplete')completeCallback=node.initializer.expression;
   if(ts.isJsxAttribute(node)&&node.name.getText(source)==='onResume')resumeCallback=node.initializer.expression;
   if(ts.isVariableDeclaration(node)&&node.name.getText(source)==='homeEnabled')initial=node.initializer;
   if(ts.isVariableDeclaration(node)&&node.name.getText(source)==='pickWorkspace')projectCallback=node.initializer;
   if(ts.isVariableDeclaration(node)&&node.name.getText(source)==='applyConnectionReturn')applyReturn=node.initializer;
+  if(ts.isCallExpression(node)&&node.expression.getText(source)==='setViewState')openings.push(node.arguments[0]);
   ts.forEachChild(node,visit);
 };visit(source);
 assert.ok(initial);
@@ -24,6 +25,13 @@ test('Home is operational by default, with a fallback only when disabled by the 
   assert.equal(read({features:{feature_home:true}}),true);
   assert.equal(read({features:{feature_home:false}}),false);
   assert.doesNotMatch(source.text,/okto-nexus-home-operational/);
+});
+
+test('the list of agents opens the first page, and never replaces a page that the person chose',()=>{
+  const rules=openings.filter(ts.isArrowFunction).map(rule=>new Function('firstPage','items',compile(rule))(()=>'Consoles',[]));
+  assert.deepEqual(rules.map(rule=>rule(null)),['Consoles','Home']);
+  for(const rule of rules)for(const page of ['Chat','Home'])assert.equal(rule(page),page);
+  assert.match(source.text,/useState<View \| null>\(null\)/);assert.doesNotMatch(source.text,/okto-nexus-team/);
 });
 
 test('both project selectors reuse the App scope callback with its draft guard and opaque IDs',()=>{

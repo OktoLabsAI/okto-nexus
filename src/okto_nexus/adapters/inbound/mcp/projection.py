@@ -244,7 +244,8 @@ def project_inbox_item(
     if profile == PROFILE_SUMMARY:
         # Drop contextual fields; OMIT the heavy body (with follow_up).
         if "body" in raw and raw.get("body"):
-            out["follow_up"] = _follow_up(target_ref)
+            # inbox_peek shows only what is pending.
+            out["follow_up"] = _follow_up("inbox_history" if raw.get("status") == "read" else target_ref)
         return out, len(full_keys - set(out)), False
 
     # default (safe-trim): KEEP contextual fields + full body untouched.

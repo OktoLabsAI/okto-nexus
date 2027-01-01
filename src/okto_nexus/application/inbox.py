@@ -6,8 +6,10 @@ Implements the GLOBAL, index-free message inbox as a robust queue:
   + own lease-expired redeliveries) into ``delivered`` (in-flight, under a
   caller-tunable lease) and materialise them with their message body.
   At-least-once: an unacknowledged pull whose lease elapses is redelivered; a
-  delivery that exhausts its claim attempts is ``parked`` (dead-letter).
-* ``ack``     - move the recipient's pulled deliveries to ``read`` (history).
+  delivery that exhausts its claim attempts is ``parked`` (dead-letter). A read
+  receipt arrives once and is ``read`` by the pull itself: no lease, no ack.
+* ``ack``     - move the recipient's pulled deliveries to ``read`` (history),
+  also late, when the delivery is already ``parked``.
 * ``extend``  - renew the lease of in-flight deliveries (long turns).
 * ``peek``    - READ-ONLY, envelope-only view of pending (``unread`` +
   in-flight) items: triage metadata plus a bounded ``body_preview`` /
@@ -56,6 +58,7 @@ from ..domain.messages import (
 )
 from ..domain.tag_selector import scope_permits
 from ..errors import ErrorCode, OktoNexusError
+from .read_receipts import PROCESSED_SUBJECT, READ_SUBJECT, is_read_receipt
 
 #: Page-size defaults/ceiling for inbox reads (mirrors the message limits).
 DEFAULT_INBOX_LIMIT = 50
@@ -177,7 +180,8 @@ class InboxService:
         global sweep). ``lease_seconds`` tunes the lease for long turns
         (clamped to ``MIN_LEASE_SECONDS..MAX_LEASE_SECONDS``); a delivery
         claimed ``DEFAULT_MAX_DELIVERY_ATTEMPTS`` times is parked (dead-letter)
-        instead of redelivered.
+        instead of redelivered. A read receipt is returned once, with status
+        ``read`` and without a lease.
         """
         aid = self._require_agent_id(agent_id)
         page_limit = self._clamp_limit(limit)
@@ -198,9 +202,11 @@ class InboxService:
             # claimed delivery, in the SAME transaction as the lane
             # transition - the receipt exists iff the claim committed.
             # At-least-once means a redelivery emits AGAIN (the receipt
-            # mirrors the lane truthfully).
+            # mirrors the lane truthfully). A read receipt emits nothing: the
+            # agent it names as sender never wrote it.
+            leased = [item for item in items if item["status"] == DELIVERY_DELIVERED]
             self._emit_receipts(
-                uow, items, type_=MESSAGE_DELIVERED_TYPE, recipient=aid, at=now
+                uow, leased, type_=MESSAGE_DELIVERED_TYPE, recipient=aid, at=now
             )
             self._touch(uow, aid, now)
         return {"messages": items, "count": len(items)}
@@ -224,9 +230,11 @@ class InboxService:
             acked_ids = sorted(set(acked_ids) | external.keys())
             # Read receipts (sender-visible): one message.read per delivery
             # that ACTUALLY transitioned (an already-read or unknown id never
-            # produces a receipt), atomic with the transition itself.
+            # produces a receipt), atomic with the transition itself. A read
+            # receipt produces neither event nor receipt.
             if acked_ids:
-                acked_messages = self._messages.list_by_ids(uow, message_ids=acked_ids)
+                acked_messages = [m for m in self._messages.list_by_ids(uow, message_ids=acked_ids)
+                                  if not is_read_receipt(m)]
                 if self._emitter is not None:
                     read_items = [
                         {
@@ -295,7 +303,8 @@ class InboxService:
         ``MIN_LEASE_SECONDS..MAX_LEASE_SECONDS``). ALL-OR-NOTHING: if any id is
         not currently in-flight (never pulled, lease already expired, already
         acknowledged, parked, or not delivered to this recipient at all) the
-        call fails with a per-message reason and NOTHING is extended.
+        call fails with a per-message reason and NOTHING is extended. Read
+        receipts have no lease, so they are skipped next to messages that do.
         """
         aid = self._require_agent_id(agent_id)
         ids = list(dict.fromkeys(self._coerce_ids(message_ids)))
@@ -319,7 +328,8 @@ class InboxService:
                 now=now,
                 lease_expires_at=lease,
             )
-            if len(extended) != len(ids):
+            missed = [mid for mid in ids if mid not in set(extended)]
+            if missed and not (extended and self._all_read_receipts(uow, aid, missed)):
                 # Raising rolls back the uow, so the partially-extended leases
                 # above are undone (all-or-nothing).
                 self._raise_extend_error(uow, aid, ids, extended, now)
@@ -567,7 +577,7 @@ class InboxService:
             sender = message.from_agent_id
             if not sender or sender == reader:
                 continue  # self-send: you know you read it
-            if self._is_receipt(message):
+            if is_read_receipt(message):
                 continue  # receipts never generate receipts
             if is_server_notice(message.message_id, message.body):
                 continue  # the named sender never wrote this notice (#95)
@@ -579,9 +589,9 @@ class InboxService:
                 continue
             count = len(batch)
             subject = (
-                f"read receipt: {count} message(s) read by {reader}"
+                f"{READ_SUBJECT}{count} message(s) read by {reader}"
                 if count > 1
-                else f"read receipt: {batch[0].subject or batch[0].message_id} "
+                else f"{READ_SUBJECT}{batch[0].subject or batch[0].message_id} "
                 f"read by {reader}"
             )
             body = {
@@ -593,7 +603,7 @@ class InboxService:
             }
             if acknowledgement:
                 body.update(acknowledgement)
-                subject = f"runtime processing receipt: {count} message(s) processed by {reader}"
+                subject = f"{PROCESSED_SUBJECT}{count} message(s) processed by {reader}"
             message = self._messages.create(
                 uow,
                 message_id=new_id("msg"),
@@ -616,14 +626,13 @@ class InboxService:
                 created_at=at,
             )
 
-    @staticmethod
-    def _is_receipt(message: Any) -> bool:
-        """Whether the message is itself a read receipt (loop guard)."""
-        try:
-            body = json.loads(message.body or "")
-        except (TypeError, ValueError):
-            return False
-        return isinstance(body, dict) and body.get("kind") == READ_RECEIPT_KIND
+    def _all_read_receipts(self, uow: Any, agent_id: str, ids: list[str]) -> bool:
+        """Whether every id is a read receipt that was delivered to this agent."""
+        mine = {d.message_id for d in self._deliveries.list_for_messages(
+            uow, recipient_agent_id=agent_id, message_ids=ids)}
+        receipts = {m.message_id for m in self._messages.list_by_ids(uow, message_ids=ids)
+                    if is_read_receipt(m)}
+        return set(ids) <= mine & receipts
 
     def _emit_receipts(
         self,
@@ -790,8 +799,9 @@ class InboxService:
                         "message_id": mid,
                         "status": delivery.status,
                         "reason": "parked (dead-letter) after exhausting its "
-                        "delivery attempts; inspect it with "
-                        "inbox_peek(include_parked=true)",
+                        "delivery attempts; read it with "
+                        "inbox_peek(include_parked=true, include_bodies=true), "
+                        "then inbox_ack it",
                     }
                 )
         all_unknown = all(p["status"] is None for p in problems)

@@ -136,7 +136,8 @@ def system_text(profile: ConsoleProfile, *, stateless: bool, turn: bool, tools: 
         system.append(
             "When you write first, leave no_reply false: " + (
                 "the answer arrives later in this conversation by itself. Do not wait for it and do not look for it."
-                if profile.answers_messages else "the answer arrives later in your inbox. inbox_pull reads it.")
+                if profile.answers_messages else "the answer arrives later in your inbox. inbox_pull gives it to you, and inbox_ack "
+                "with its message_id confirms it.")
             + "\n\nTo give another agent one independent task, set stateless to true in message_create, or in "
             "handoff_create when the work needs a record. A new session of that agent does only this task, answers "
             "and ends. It does not know your conversation or its own, so write everything that it needs. You can start "
