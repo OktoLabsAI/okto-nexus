@@ -222,8 +222,26 @@ def live_prompt(turn: ConsoleTurn, *, sender: str, files=(), missing: int = 0) -
     parts = [f"Message from {sender}, received through Okto Nexus.",
              f"Subject: {turn.subject}" if turn.subject and turn.subject != turn.body else None, body or None, listed,
              f"(sender: {turn.sender_id}, message: {turn.message_id}"
-             + (", no answer is necessary)" if turn.final else ")")]
+             + (", no answer is necessary)" if turn.final else ")"),
+             # The instructions of the session say it too, but a long conversation can forget them.
+             None if turn.final else "The sender does not see this terminal. Send your answer with message_create and "
+             f'parent_message_id "{turn.message_id}".']
     return "\n\n".join(part for part in parts if part)
+
+
+def needs_answer(turn: ConsoleTurn) -> bool:
+    """Whether the sender waits for a message. The result of a handoff goes through the handoff."""
+    return not turn.final and not is_lifecycle_notice(turn.body)
+
+
+def answer_reminder(turn: ConsoleTurn, *, sender: str) -> str:
+    """For a harness that ended its work and sent nothing. Each message brings it once at most."""
+    return (f"Reminder for a message from {sender}, received through Okto Nexus.\n\n"
+            f"(sender: {turn.sender_id}, message: {turn.message_id})\n\n"
+            "You sent no answer to this message, and the sender does not see this terminal. If you wrote the answer here, "
+            f'send all of it now with message_create and parent_message_id "{turn.message_id}". Do not do the work again. '
+            "If your work still runs, tell the sender that in one sentence. If no answer is necessary, or your answer waits "
+            "for an approval, do nothing.")
 
 
 def fit_answer(text: str, limit: int) -> str:

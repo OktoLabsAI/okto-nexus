@@ -26,6 +26,7 @@ from okto_nexus.adapters.inbound.mcp.tools.messages import build_service
 from okto_nexus.adapters.outbound.sqlite.agent_console import (
     SqliteAgentConsoleRepository,
 )
+from okto_nexus.application import agent_console_answers
 from okto_nexus.bootstrap.dependencies import bootstrap
 from okto_nexus.domain import agent_console
 from okto_nexus.domain.agent_console import (
@@ -332,11 +333,72 @@ def test_a_message_enters_the_open_conversation_at_once(world):
         world.send("asker", agent, "And the tests?", no_reply=True)
         one, two = received(client, agent, 2)
         assert one == ("Message from asker, received through Okto Nexus.\n\nIs the build green?\n\n"
-                       f"(sender: asker, message: {first})")
+                       f"(sender: asker, message: {first})\n\nThe sender does not see this terminal. Send your answer with "
+                       f'message_create and parent_message_id "{first}".')
         assert "And the tests?" in two and two.endswith("no answer is necessary)")
         world.wait(lambda: world.turns() == ["answered", "answered"] and unread(world, agent) == 0)
         assert world.answers("asker") == []  # The agent answers with its tools.
         assert item(client, agent)["open_conversation"] is not None
+
+
+@pytest.fixture
+def quick_reminders(monkeypatch):
+    monkeypatch.setattr(agent_console_answers, "_ANSWER_LOOK_SECONDS", 0.1)
+    monkeypatch.setattr(agent_console_answers, "_REST_SECONDS", 0.3)
+
+
+def reminded(world):
+    """The messages in open terminals that still need an answer."""
+    return [turn.message_id for turn, _ in world.deps.console_answers._asked.values()]
+
+
+def test_an_answer_that_stays_in_the_terminal_is_asked_for_once(world, quick_reminders):
+    with world.client() as client:
+        agent = opened(world, client)
+        # A read receipt goes to the sender in the name of the agent. It is not its answer.
+        asked = client.post(f"/api/v1/consoles/{agent}/ask", json={"text": "What is open? Please stay in your terminal."})
+        message = asked.json()["data"]["message_id"]
+        one, two = received(client, agent, 2)
+        assert "What is open?" in one and one.endswith(f'parent_message_id "{message}".')
+        assert two.startswith("Reminder for a message from ") and "received through Okto Nexus" in two
+        assert f"(sender: operator, message: {message})" in two and f'parent_message_id "{message}"' in two
+        world.wait(lambda: reminded(world) == [])
+        # The terminal still shows the request of the person, and no second turn counts for the hourly limit.
+        assert item(client, agent)["activity"]["tasks"][0]["text"] == "What is open? Please stay in your terminal."
+        assert world.turns() == ["answered"]
+        time.sleep(1)
+        world.send("asker", agent, "The next one.", no_reply=True)
+        assert "The next one." in received(client, agent, 3)[2]
+
+
+def test_only_a_message_without_an_answer_brings_a_reminder(world, quick_reminders, monkeypatch):
+    monkeypatch.setattr(agent_console_answers, "_REST_SECONDS", 60)  # So only an answer ends the wait.
+    with world.client() as client:
+        agent = opened(world, client)
+        world.send("asker", agent, "For your information, stay in your terminal.", no_reply=True)
+        received(client, agent, 1)
+        assert reminded(world) == []
+        # The agent answers with its tools, also without the number of the message, and then ends its work.
+        for count, extra in enumerate(({"parent_message_id": True}, {}), 2):
+            asked = world.send("asker", agent, "Ready? Please stay in your terminal.")
+            received(client, agent, count)
+            world.wait(lambda asked=asked: reminded(world) == [asked])
+            world.send(agent, "asker", "Yes.", no_reply=True, **({"parent_message_id": asked} if extra else {}))
+            world.wait(lambda: reminded(world) == [])
+        world.send("asker", agent, "The last one.", no_reply=True)
+        texts = received(client, agent, 4)
+        assert not any(text.startswith("Reminder") for text in texts) and "The last one." in texts[3]
+
+
+def test_a_harness_that_works_or_ended_gets_no_reminder(world, quick_reminders):
+    with world.client() as client:
+        agent = opened(world, client)
+        asked = world.send("asker", agent, "How long does it take?")  # The harness does not tell that it ended.
+        assert len(received(client, agent, 1)) == 1
+        time.sleep(1)
+        assert reminded(world) == [asked] and item(client, agent)["activity"]["state"] == "working"
+        client.post(f"/api/v1/consoles/{agent}/end")
+        world.wait(lambda: reminded(world) == [])
 
 
 def test_the_answer_of_another_agent_enters_the_open_conversation(world):

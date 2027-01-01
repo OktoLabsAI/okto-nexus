@@ -53,7 +53,7 @@ export function separateLine(name: string, state: SeparateState, own: Pick<Conso
   return own?.answers_paused ? 'The hourly limit was reached. The answer starts later.' : `Starting a new session of ${name}…`;
 }
 
-export function chatStatus(contact: Contact, messages: Exchanged[]): string | null {
+export function chatStatus(contact: Contact, messages: (Exchanged & Pick<MessageRow, 'created_at'>)[]): string | null {
   const own = contact.console, last = messages.filter(withPerson).pop();
   if (own) {
     const away = machineProblem(own.machine);
@@ -62,7 +62,11 @@ export function chatStatus(contact: Contact, messages: Exchanged[]): string | nu
     if (away) return waiting > 0 ? `${away}. The message waits for it.` : null;
     if (isWorking(own)) return `${contact.name} is working…`;
     if (own.activity?.state === 'asks') return `${contact.name} waits for you in its terminal.`;
-    if (waiting <= 0) return own.open_conversation && last?.from_agent_id === 'operator' && !last.separate ? `${contact.name} received this in its terminal.` : null;
+    if (waiting <= 0) {
+      if (!own.open_conversation || last?.from_agent_id !== 'operator' || last.separate) return null;
+      const ended = own.activity?.state === 'idle' ? own.activity.since : null;
+      return ended && Date.parse(ended) > Date.parse(last.created_at) ? `${contact.name} sent no answer here. Look at its terminal.` : `${contact.name} received this in its terminal.`;
+    }
     if (own.open_conversation && !own.answers_paused) return own.nexus_tools ? `Waiting for the terminal of ${contact.name}…`
       : `The answer starts when you close the terminal of ${contact.name}.`;
     return own.answers_paused ? 'The hourly limit was reached. The answer starts later.' : 'Waiting…';

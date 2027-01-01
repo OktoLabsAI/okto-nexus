@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from ....domain.agent_console import ConsoleProfile, ConsoleTurn, NativeSession
+from ....domain.messages import READ_RECEIPT_KIND
 
 _PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages, nexus_tools, thinking, accepts_calls, machine_id, folder, creates_agents, created_by, creates_elsewhere"
 _SESSION = "native_session_id, agent_id, workspace_id, harness, created_at, last_opened_at, copied_from"
@@ -154,6 +155,14 @@ class SqliteAgentConsoleRepository:
             "AND r.from_agent_id = t.agent_id ORDER BY r.rowid DESC LIMIT 1) FROM agent_console_turns t "
             "WHERE t.agent_id = ? AND t.message_id = ?", (agent_id, message_id)).fetchone()
         return tuple(row) if row is not None else None
+
+    def wrote_to(self, uow, *, agent_id, recipient_id, message_id, since):
+        """Nexus writes the read receipts in the name of the agent, so they do not count."""
+        return uow.connection.execute(
+            "SELECT 1 FROM messages m WHERE m.from_agent_id = ? AND m.created_at >= ? AND (m.parent_message_id = ? OR EXISTS "
+            "(SELECT 1 FROM message_deliveries d WHERE d.message_id = m.message_id AND d.recipient_agent_id = ?)) "
+            "AND COALESCE(CASE WHEN json_valid(m.body) THEN json_extract(m.body, '$.kind') END, '') <> ? LIMIT 1",
+            (agent_id, since, message_id, recipient_id, READ_RECEIPT_KIND)).fetchone() is not None
 
     def handoff_payload(self, uow, handoff_id):
         row = uow.connection.execute("SELECT payload FROM handoffs WHERE handoff_id = ?", (handoff_id,)).fetchone()

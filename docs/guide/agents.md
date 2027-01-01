@@ -37,6 +37,9 @@ steps of the work. With the terminal closed, Nexus runs the harness once to answ
 conversation. Nobody can answer a permission question then, so the harness skips a step that
 needs one. This uses your account, up to 60 messages per agent per hour.
 
+With the terminal open, the agent sends its answer itself. If it ends its work and sent nothing, Nexus asks it once
+for the answer. If nothing comes then, the chat says so, and the terminal shows what the agent wrote.
+
 To choose this for each agent, turn on **Choose when each agent receives messages** in
 **Advanced → System settings**. The form of an agent then shows **Receive messages at once**.
 If you clear it, the messages of that agent wait until it looks.

@@ -78,6 +78,10 @@ def _identity(turn: ConsoleTurn) -> str:
     return f"{turn.turn_id}-{hashlib.sha256(turn.message_id.encode()).hexdigest()[:32]}"
 
 
+#: The reminder of a message enters a terminal beside the message itself.
+_REMINDER = "-answer"
+
+
 def _identities(sessions) -> list[str]:
     return [item for session in sessions for item in (session.native_session_id, session.copied_from) if item]
 
@@ -316,7 +320,8 @@ class AgentConsoleService:
 
     def _entered(self, uow, agent_id: str, identity: Any) -> ConsoleTurn | None:
         """The message that this agent works on, as its computer told."""
-        number = str(identity).partition("-")[0]
+        identity = str(identity).removesuffix(_REMINDER)
+        number = identity.partition("-")[0]
         turn = self._repository.turn(uow, int(number)) if number.isdecimal() and len(number) < 19 else None
         return turn if turn is not None and turn.agent_id == agent_id and _identity(turn) == identity else None
 
@@ -602,11 +607,20 @@ class AgentConsoleService:
         """The other computers that are connected now."""
         return self._machines.online()
 
-    async def deliver(self, turn: ConsoleTurn, text: str) -> bool:
+    async def deliver(self, turn: ConsoleTurn, text: str, *, reminder: bool = False) -> bool:
         """``False`` when the harness cannot receive now, for example while it starts."""
         async with self._opening.setdefault(turn.agent_id, asyncio.Lock()):
             machine = await asyncio.to_thread(self._machine_of, turn.agent_id)
-            return turn.agent_id in machine.live() and await machine.deliver(turn.agent_id, text, _identity(turn))
+            return turn.agent_id in machine.live() and await machine.deliver(
+                turn.agent_id, text, _identity(turn) + (_REMINDER if reminder else ""))
+
+    async def at_rest(self, agent_id: str) -> float | None:
+        """When the harness in the open terminal ended its work, if that was after the last message entered."""
+        profile, folder, _ = await asyncio.to_thread(self._read_agent, agent_id)
+        found = (await self._machines.get(profile.machine_id).overview(
+            {agent_id: {"harness": profile.harness, "folder": folder, "conversations": []}})).get(agent_id)
+        ended = found is not None and found["state"] == IDLE and found["entered"] and found["since"] > found["entered"][1]
+        return found["since"] if ended else None
 
     async def place(self, agent_id: str, workspace_id: str, files) -> list:
         """The same files, with the paths that the harness can read."""
