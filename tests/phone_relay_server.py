@@ -140,7 +140,7 @@ class SmallRelay:
                     for part in change(data) if change else [data]:
                         writer.write(part)
                     await writer.drain()
-                writer.close()
+            writer.close()  # Also when the other side broke.
 
         await asyncio.gather(copy(one[0], two[1], change), copy(two[0], one[1]))
 

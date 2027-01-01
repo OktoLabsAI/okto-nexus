@@ -10,6 +10,8 @@ Database migration 202.
   Nexus opens no port and no connection for it. A phone connects with a QR code, and you allow it on the computer. Away
   from home it uses a server, after you sign in on the page **Phones**. That needs an invitation and a sign-in service, and this
   version has no address of one. The server passes on encrypted bytes and cannot read them. See [Phones](docs/guide/phones.md).
+- See the files that agents uploaded on your phone too. They go out in pieces, so a large file does not fill
+  the memory of Nexus.
 - No other page can show the dashboard in a frame.
 - Show the exit code of a program that ended in a terminal, as the field `exit`.
 

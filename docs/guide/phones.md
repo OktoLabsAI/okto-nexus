@@ -48,7 +48,8 @@ and sign in there. To use a server of your own, see `OKTO_NEXUS_MOBILE_SERVER_AD
 ## What a phone may do
 
 A phone that you allowed is like you at the computer: it can use terminals and the Administrator, and also delete
-agents. So allow only your own phones, with a screen lock. A phone cannot switch the mobile app on or off, and it cannot sign in or out.
+agents. It also shows the files that agents uploaded, such as drawings and documents. So allow only your own phones, with a screen
+lock. A phone cannot switch the mobile app on or off, and it cannot sign in or out.
 
 ## A lost phone
 
