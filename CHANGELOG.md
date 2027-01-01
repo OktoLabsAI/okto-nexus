@@ -4,13 +4,15 @@ All notable changes to Okto Nexus are documented in this file.
 
 ## 0.6.2 - 2026-12-31
 
-No database migration. Core is 0.0.20 and Connector is 0.0.19.
+No database migration. Core is 0.0.21 and Connector is 0.0.20. Update the Connector on your other computers too.
 
 **Security:** if a reverse proxy or a tunnel runs on the computer of Nexus, update now and remove it.
 
-**Update:** stop Nexus first (`okto-nexus service stop`), then run `uv tool upgrade okto-nexus` and start it
-again. The new version cannot stop an older one that runs in the background. If the older one does not stop,
-restart the computer, or run `kill -9 <pid>` with the `pid` that `okto-nexus service status --json` shows.
+**Update:** stop Nexus (`okto-nexus service stop`), run `uv tool upgrade okto-nexus` and start it again. If the
+older version still runs in the background after the upgrade, run `okto-nexus service restart`. If it does not
+stop, restart the computer, or run `kill -9 <pid>` with the `pid` that `okto-nexus service status --json` shows.
+
+### Who can open Nexus
 
 - Never take the visitor of a proxy for the person at the computer. Nexus opens without a sign-in on its own
   computer, and a proxy there connects from the same address. Nexus recognized only some proxies: with the
@@ -21,31 +23,83 @@ restart the computer, or run `kill -9 <pid>` with the `pid` that `okto-nexus ser
   System settings** is on, also after an update. If you open the dashboard from another computer, clear it
   first, or start Nexus with `--dashboard-local-only false`. Agents, connected computers and SSH tunnels
   keep working.
-- Correct the guide. It recommended a proxy with HTTPS for access from another network. It now shows an SSH
-  tunnel, which also opens the terminals and the Administrator.
 - On the computer of Nexus, browsers, the command line, scripts and harnesses work as before with
   `127.0.0.1`, `localhost` or the name that `hostname` shows. Another name, for example from the `hosts` file
   or for a container, and a program that uses HTTP/1.0 are now refused, because a proxy looks the same. A
   program can use a key instead.
+- Correct the guide. It recommended a proxy with HTTPS for access from another network. It now shows an SSH
+  tunnel, which also opens the terminals and the Administrator.
+- Close an open terminal on another computer about one second after its access ends, for example when you sign
+  out. It took up to 15 seconds.
+
+### Agents and their work
+
+- Run agents on a Mac with the priority of a normal program. On a busy Mac, they were slow to start and to stop.
+- Release an agent when its process has ended. It could stay blocked after a restart of the computer, after the
+  end of its permission, with a full disk, when it could not start, or on a Mac when it ran for more than three
+  days. Nexus could then also wait without end when you stopped it.
+- End a Claude agent that hangs when you close it, and keep Nexus working while an agent ends slowly.
+- Keep open agents from blocking each other on a small computer. Nexus could stop reacting, and the agents
+  could not be closed.
+- Deliver a message when its computer has just reconnected or Nexus has just started. It was refused with
+  `inventory_not_fresh` or rejected. Messages that waited now arrive in the order in which they were written.
+- Keep the other agents of a computer working when one of its harnesses cannot be found yet.
+- Accept work while Nexus renews its list of installed harnesses. For a moment, it could refuse a message with
+  `inventory_not_fresh`, or close a session during its answer.
+- Start a new conversation when a new agent gets the name of a deleted one. On the computer of Nexus, it
+  continued the conversation of the earlier agent.
+- Decide on finished work in **Advanced → Handoffs**, also when the handoff is private or another agent should
+  check it. **Pass** and **Fail…** ended with an error, and the work could stay in Verifying for ever. An agent
+  that must check private work can now read it.
+
+### Other computers
+
+- Keep the work that Nexus sends over a slow network while the computer reports its harnesses. It was lost.
+- Keep the connection of a computer after 64 sessions were opened and closed. The next one cut it off, with all
+  sessions that ran there. A short network failure while you add an agent no longer interrupts the others.
+- Continue a long session. It could stop in the middle because its event store was full, although everything in
+  it had been read.
+
+### Stop, reset and the command line
+
+- Stop a busy or starting service with `okto-nexus service stop`. The command gave up at once and the service
+  went on. On Python 3.11, Nexus could also wait for ever at the end.
+- Stop an older version that still runs in the background with `okto-nexus service stop`, or replace it with
+  `okto-nexus service restart`. `okto-nexus service start` from a second installation with another version no
+  longer changes the saved service. It now names the installation that the service belongs to.
+- Stop Nexus also during a database reset, and when its services did not start again after one. It went on
+  running and ignored Ctrl+C.
 - Start again after **Reset the database** without **Keep the agents**. Nexus deleted its own record too, and
   the next start stopped with "The embedded executor is unavailable". An installation in that state starts
   again with this version. If it still runs, it does not stop by itself: see **Update** above.
 - End the open terminals and the running answers on this computer when you reset the database. They went on
   without a window, and a new question could then stay without an answer.
-- Start a new conversation when a new agent gets the name of a deleted one. On the computer of Nexus, it
-  continued the conversation of the earlier agent.
-- Accept work while Nexus renews its list of installed harnesses. For a moment, it could refuse a message with
-  `inventory_not_fresh`, or close a session during its answer.
-- Stop a busy or starting service with `okto-nexus service stop`. The command gave up at once and the service
-  went on. On Python 3.11, Nexus could also wait for ever at the end.
+- Connect a harness with `okto-nexus connect claude shop` also after you created an agent in the dashboard. It
+  stopped with "The project directory contains invalid metadata".
+- Try again when the computer has no free network port for a moment. `okto-nexus connect` and
+  `okto-nexus service` said that the Server was unreachable, although it ran.
+- Show the version with `okto-nexus --version`, and every option with `okto-nexus serve --help`.
+- Use the tools of the terminals and of the Administrator with `okto-nexus serve --host ::`, and the tools of
+  managed runs with `--host <address>`. They got the address 127.0.0.1, where Nexus did not listen.
 - Keep `okto-nexus connect` open when it has more than 1,024 open files. The viewer closed without a reason.
+
+### Dashboard
+
+- Read small texts more easily. Help texts, times, labels and placeholders were too weak.
+- See new events at once in **Advanced → History → Events**. **Live tail** always stayed empty. An end time in
+  Events, Handoffs and the Execution log now includes its last minute.
+- See the folder name of a project without its own name. You saw "Workspace 1" or a long identifier, and the
+  review of its coordination preset ended with an error.
+- See the real numbers in **Managed connections → Work**. A new Nexus said that all information was incomplete.
+- Keep **Needs attention** working after you set the user name and password, and see the result after you decide
+  on a request or a handoff.
+- See at once on the Agents page that an agent waits for you after you closed its terminal.
+- Close Help, About, Metrics, confirmations and the details of a handoff with Escape.
 - Say in System settings that a change is not saved, also when you saved another one before. After a new user
   name for the operator, **Save changes** stayed disabled until you opened the page again.
-- Correct Help: a new agent receives messages at once, and a setting shows the option for each agent.
+- Correct Help. It asked for an HTTPS address for the Connector, which Nexus does not have. It now shows the
+  connection with a code first, and a new agent receives messages at once.
 - Complete the options in `docs/reference.md`, and correct names of pages that changed.
-
-**Known problem:** on Linux, Nexus can very rarely stay open when you stop it while a harness ends. It was the same
-in earlier versions. `okto-nexus service status --json` shows its `pid`, and `kill -9 <pid>` ends it.
 
 ## 0.6.1 - 2026-12-31
 
