@@ -122,7 +122,7 @@ def test_embedded_dispatch_publishes_the_exact_uncertain_claude_terminal_receipt
     from urllib.request import Request, urlopen
     from uuid import uuid4
 
-    from nexus_connector_core.native.claude_terminal_prompt import ClaudeTerminalPromptGate
+    from nexus_connector_core.native.claude_terminal_prompt import CLAUDE_PROMPT_HOOK_TIMEOUT, ClaudeTerminalPromptGate
     from nexus_connector_core.native.claude_terminal_submission import ClaudeTerminalSession
     from nexus_connector_core.native.redaction import NativeSecretRedactor
 
@@ -146,7 +146,7 @@ def test_embedded_dispatch_publishes_the_exact_uncertain_claude_terminal_receipt
             request = Request(url, data=json.dumps(body).encode(), headers={
                 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token,
             })
-            with urlopen(request, timeout=4) as response:
+            with urlopen(request, timeout=CLAUDE_PROMPT_HOOK_TIMEOUT) as response:
                 return json.load(response)
 
         class LostTerminalReply:
