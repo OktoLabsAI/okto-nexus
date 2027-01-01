@@ -18,6 +18,7 @@ import sqlite3
 from typing import Any, Optional
 
 from ....application.ports import Clock, UnitOfWork
+from ....domain.approvals import OPERATOR_AGENT_ID
 from ....domain.base import utc_now_iso
 from ....domain.models import Artifact
 from ....errors import ErrorCode, OktoNexusError, db_error_from_exception
@@ -212,10 +213,13 @@ class SqliteArtifactRepo:
                 "(LOWER(artifact_id) LIKE ? OR LOWER(COALESCE(name, '')) LIKE ? "
                 "OR LOWER(COALESCE(filename, '')) LIKE ? "
                 "OR LOWER(COALESCE(created_by, '')) LIKE ? "
-                "OR LOWER(workspace_id) LIKE ?)"
+                "OR LOWER(workspace_id) LIKE ? "
+                "OR created_by IN (SELECT agent_id FROM agents WHERE LOWER(CASE WHEN json_valid(metadata) "
+                "THEN json_extract(metadata, '$.display_name') END) LIKE ?) "
+                "OR (created_by = ? AND 'you' LIKE ?))"
             )
             like = f"%{query.lower()}%"
-            params.extend([like, like, like, like, like])
+            params.extend([*[like] * 6, OPERATOR_AGENT_ID, like])
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         try:
             total = int(

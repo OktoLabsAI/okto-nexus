@@ -12,6 +12,12 @@ Database migration 202. Core is 0.0.21 and Connector is 0.0.21. Update the Conne
   Nexus opens no port and no connection for it. A phone connects with a QR code, and you allow it on the computer. Away
   from home it uses a server, after you sign in on the page **Phones**. That needs an invitation and a sign-in service, and this
   version has no address of one. The server passes on encrypted bytes and cannot read them. See [Phones](docs/guide/phones.md).
+- See the files that agents uploaded on your phone too. They go out in pieces, so a large file does not fill
+  the memory of Nexus.
+- Each file of a message also has the field `filename`, because the name that an agent gives can be without an ending.
+- Find the files of an agent by the name that you gave the agent, and not only by its id. Your own files are under `you`.
+- A file keeps its ending when its name has only letters that Nexus does not keep, or is very long. Before, `отчёт.pdf` became
+  a file without a type.
 - No other page can show the dashboard in a frame.
 - Show the exit code of a program that ended in a terminal, as the field `exit`.
 

@@ -193,6 +193,9 @@ phone is connected to this Nexus, or you connect one. It uses TLS 1.3 with the c
 - The port answers `/phone/v1/*` and the fixed list of calls that the mobile app uses, and refuses everything else. With them the
   phone is the person at this computer, also for terminals and the Administrator, and also while `dashboard_local_only` is on. No
   header can make a request look like that. The audit shows `phone <id>`.
+- A file that an agent uploaded goes to the phone in pieces while Nexus reads it, and one `Range` can ask for a part. A phone loads
+  at most two files at the same time, beside its four connections for everything else. A download ends when you remove the phone,
+  when you switch the mobile app off, when Nexus stops, or when the phone takes less than about half a megabyte of it in 90 seconds.
 - Each change has a number (`Okto-Command`) and a time (`Okto-Time`). Nexus keeps the number and its answer for 24 hours, so a
   change that arrives twice runs once, and one that is older than 30 seconds does not run.
 - Away from home, the phones use a relay: a server that passes on encrypted bytes. It sees the network addresses, the times and the amount

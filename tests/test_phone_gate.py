@@ -29,7 +29,7 @@ LIST = """
 GET /stream | WS /consoles/{agent}/stream
 GET /consoles | GET /agents | GET /conversations/peers | GET /operator/unread-count | GET /messages
 POST /consoles/{agent}/ask | POST /meta-harness/send | POST /messages/group | GET /meta-harness/agents/{agent}/workspaces
-POST /meta-harness/artifacts | GET /artifacts/{artifact} | POST /harness/outbox
+POST /meta-harness/artifacts | GET /artifacts/{artifact} | POST /harness/outbox | GET /artifacts | GET /artifacts/{artifact}/content
 POST /consoles | PUT /consoles/{agent}/profile | DELETE /agents/{agent} | POST /consoles/{agent}/open | POST /consoles/{agent}/end
 GET /consoles/machines | GET /consoles/folders | GET /consoles/harnesses/{harness}/models
 GET /administrator | PUT /administrator | POST /administrator/messages | POST /administrator/decisions | POST /administrator/stop
@@ -95,6 +95,9 @@ class Connection:
     def end(self):
         self.ended = True
 
+    def moved(self):
+        return not self.ended
+
     @contextlib.contextmanager
     def call(self, session, kind):
         self.kinds.append((session.phone_id, kind))
@@ -127,7 +130,7 @@ class World:
         async def receive():
             if messages and messages[0] is not ...:
                 return messages.pop(0)
-            return await asyncio.Event().wait()
+            return {"type": "http.disconnect"} if self.connection.ended else await asyncio.Event().wait()
 
         async def send(message):
             sent.append(message)
@@ -165,7 +168,7 @@ def example(path):
 
 
 def test_the_list_is_the_one_of_the_app():
-    assert {(call.method, call.path.removeprefix("/api/v1")) for call in CALLS} == EXPECTED and len(CALLS) == len(EXPECTED) == 37
+    assert {(call.method, call.path.removeprefix("/api/v1")) for call in CALLS} == EXPECTED and len(CALLS) == len(EXPECTED) == 39
 
 
 @pytest.mark.parametrize("method, path", sorted(EXPECTED))
@@ -185,7 +188,7 @@ def test_each_call_of_the_app_passes_as_the_person(nexus, method, path):
     "/api/v1/operator-auth/status", "/api/v1/service/stop", "/api/v1/admin/reset", "/api/v1", "/", "/mcp", "/mcp/", "/v1/agents", "/healthz",
     "/api/v1/Agents", "/API/v1/agents", "/api/v1/agents/", "//api/v1/agents", "/api/v1//agents", "/api/v1/./agents", "/api/v1/../v1/agents",
     "/api/v1/agents\n", "/api/v1/agents\x00", "/api/v1/artifacts/a?b", "/api/v1/artifacts/a#b", "/api/v1/artifacts/a%2Fb", "/api/v1/artifacts/a\\b",
-    "/api/v1/artifacts/..", "/api/v1/artifacts/a/b", "http://x/api/v1/agents", "", "/phone/v1/", "/phone/v1/pair/x", "/phone/v2/pair", "/phone/v1/command",
+    "/api/v1/artifacts/..", "/api/v1/artifacts/a/b", "/api/v1/artifacts/a/content/b", "/api/v1/artifacts//content", "/api/v1/artifacts/../content", "http://x/api/v1/agents", "", "/phone/v1/", "/phone/v1/pair/x", "/phone/v2/pair", "/phone/v1/command",
 ])
 def test_nothing_else_passes(nexus, path):
     for method in ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "WS"):
@@ -196,7 +199,7 @@ def test_nothing_else_passes(nexus, path):
 
 
 @pytest.mark.parametrize("method, path", [
-    ("HEAD", "/agents"), ("OPTIONS", "/agents"), ("POST", "/agents"), ("GET", "/consoles/ana/stream"), ("WS", "/stream"), ("WS", "/consoles"),
+    ("HEAD", "/agents"), ("HEAD", "/artifacts/a/content"), ("POST", "/artifacts"), ("DELETE", "/artifacts/a/content"), ("OPTIONS", "/agents"), ("POST", "/agents"), ("GET", "/consoles/ana/stream"), ("WS", "/stream"), ("WS", "/consoles"),
     ("GET", "/harness/outbox"), ("get", "/agents"), ("PATCH", "/consoles/ana/profile"), ("DELETE", "/consoles/ana"),
 ])
 def test_a_path_passes_only_with_its_method(nexus, method, path):
@@ -220,11 +223,67 @@ def test_headers_that_say_who_somebody_is_do_not_pass(nexus):
     headers = [("Host", "127.0.0.1:8202"), ("Host", "localhost"), ("Origin", "http://127.0.0.1:8202"), ("Cookie", "nexus_operator=x"), ("X-Api-Key", "x"),
                ("X-Forwarded-For", "127.0.0.1"), ("Forwarded", "for=127.0.0.1"), ("X-Real-Ip", "127.0.0.1"), ("X-Okto-Phone", "p2"),
                (PHONE, "p2"), ("X-Nexus-Ui", "1"), ("X-Something-New", "1"), ("Accept", "application/json"), ("Accept", "text/html"),
-               ("Content-Type", "application/json"), ("Last-Event-Id", "4"), ("Accept-Encoding", "gzip")]
+               ("Content-Type", "application/json"), ("Last-Event-Id", "4"), ("Accept-Encoding", "gzip"), ("Range", "bytes=0-9")]
     nexus.send("GET", "/api/v1/agents", headers=headers)
     [(scope, _)] = nexus.app.calls
     assert sorted(scope["headers"]) == [(b"accept", b"application/json"), (b"content-type", b"application/json"), (b"host", b"nexus.invalid"),
                                         (b"last-event-id", b"4")]
+
+
+@pytest.mark.parametrize("given, passes", [
+    (["bytes=0-9"], True), (["bytes=200000000-"], True), (["bytes=0-9", "bytes=20-29"], False), (["bytes=0-9,20-29"], False), (["bytes=-9"], False),
+    (["bytes=0-9\r\nX: 1"], False), (["bytes= 0-9"], False), (["items=0-9"], False), (["bytes=\u0661-\u0662"], False), (["bytes=" + "9" * 5000 + "-"], False), ([], False),
+])
+def test_only_one_plain_range_passes_and_only_for_a_file(nexus, given, passes):
+    headers = [("Range", value) for value in given] + [("If-Range", '"x"'), ("Accept-Encoding", "gzip")]
+    for path in ("/api/v1/artifacts/a/content", "/api/v1/artifacts/a", "/api/v1/artifacts"):
+        assert nexus.send("GET", path, headers=headers).status == 200
+    assert [[value for name, value in scope["headers"] if name not in (b"host",)] for scope, _ in nexus.app.calls] == [[given[0].encode()] if passes else [], [], []]
+
+
+def test_a_file_goes_out_as_it_comes(nexus):
+    """Without gzip, and with its own headers."""
+    nexus.app.answer = json.dumps(["text " * 5] * 1000).encode()
+    found = nexus.send("GET", "/api/v1/artifacts/a/content", headers=[("Accept-Encoding", "gzip")])
+    assert found.body == nexus.app.answer and found.headers == {b"Content-Type": b"application/json"} and not nexus.connection.ended
+    assert [message.get("more_body") for message in found.sent] == [None, True, None] and nexus.connection.kinds == [("p1", "content")]
+
+
+def test_a_file_that_fails_is_never_complete(nexus, caplog):
+    async def fails():
+        raise ValueError("secret detail")
+
+    nexus.app.work = fails
+    found = nexus.send("GET", "/api/v1/artifacts/a/content")
+    assert found.status == 500 and b"secret" not in found.body and not nexus.connection.ended
+
+    async def breaks(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-length", b"9")]})
+        await send({"type": "http.response.body", "body": b"a", "more_body": True})
+        raise OSError("The disk is gone.")
+
+    nexus.gate._app = breaks
+    found = nexus.send("GET", "/api/v1/artifacts/a/content")
+    assert found.status == 200 and found.body == b"a" and found.sent[-1]["more_body"] and nexus.connection.ended
+    assert caplog.text.count("A call of a phone failed.") == 2
+
+
+def test_nexus_does_not_read_a_file_for_nobody(nexus):
+    """Some versions of Starlette read it to its end."""
+    pieces = []
+
+    async def endless(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        while True:
+            pieces.append(1)
+            if len(pieces) == 3:
+                nexus.connection.end()
+            await send({"type": "http.response.body", "body": b"a", "more_body": True})
+            await asyncio.sleep(0)
+
+    nexus.gate._app = endless
+    nexus.send("GET", "/api/v1/artifacts/a/content")
+    assert 3 <= len(pieces) < 6
 
 
 def test_the_query_has_no_key_and_the_events_have_one_view(nexus):

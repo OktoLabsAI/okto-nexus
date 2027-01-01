@@ -24,14 +24,20 @@ from ....errors import ErrorCode, OktoNexusError
 from ..http.local_request import PHONE, PhoneMark
 
 READ, EVENTS, TERMINAL, COMMAND, FILE, DISMISS = "read", "events", "terminal", "command", "file", "dismiss"
+#: A file that the phone loads.
+CONTENT = "content"
 _API = "/api/v1"
 _OWN = "/phone/v1/"
 #: Another header with a meaning, also a new one, does not get through.
 _KEPT = (b"content-type", b"content-length", b"accept", b"last-event-id")
+#: Only for a file. Nexus ignores every other form, and the phone gets the whole file.
+_RANGE = re.compile(r"bytes=[0-9]{1,15}-[0-9]{0,15}")
 _SMALL_BODY, _SMALL_BODY_SECONDS = 8 * 1024, 10
 _MAX_JSON, _MAX_BODY = 1024 * 1024, 26 * 1024 * 1024
 #: A body without any progress for this time ends its connection.
 _QUIET_SECONDS = 30
+#: The same for a file that goes to a phone. Half a megabyte waits on the way, so a slow line stands still for a minute.
+_TAKEN_SECONDS = 90
 #: Another terminal of this phone replaced this one.
 _REPLACED = 4409
 _COMPRESSED_FROM = 2 * 1024
@@ -60,6 +66,8 @@ CALLS = tuple(Call(method, _API + path, kind) for method, path, kind in (
     ("GET", "/meta-harness/agents/{agent}/workspaces", READ),
     ("POST", "/meta-harness/artifacts", FILE),
     ("GET", "/artifacts/{artifact}", READ),
+    ("GET", "/artifacts", READ),
+    ("GET", "/artifacts/{artifact}/content", CONTENT),
     ("POST", "/harness/outbox", DISMISS),
     ("POST", "/consoles", COMMAND),
     ("PUT", "/consoles/{agent}/profile", COMMAND),
@@ -234,6 +242,8 @@ class PhoneGate:
             return await self._terminal(inner, connection, receive, send)
         if call.kind == READ:
             return await self._read(inner, scope, receive, send)
+        if call.kind == CONTENT:
+            return await self._content(inner, connection, scope, receive, send)
         target = scope["path"] + (f"?{urlencode(query)}" if query else "")
         try:
             command = Command.read(session.phone_id, _one(scope["headers"], b"okto-command"), _one(scope["headers"], b"okto-time"),
@@ -340,6 +350,34 @@ class PhoneGate:
             headers = [*headers, (b"content-encoding", b"gzip")]
         await _send_bytes(scope, receive, send, status, body, [pair for pair in headers if pair[0] not in (b"content-type", b"content-length")],
                           kind=kind)
+
+    async def _content(self, inner, connection, scope, receive, send) -> None:
+        """A file goes out while Nexus reads it, and only as fast as the phone takes it. When something ends it, the connection
+        breaks, so that nobody takes a part for the whole."""
+        loop, limit, started = asyncio.get_running_loop(), asyncio.timeout(None), False
+        asked = _one(scope["headers"], b"range") or ""
+        if _RANGE.fullmatch(asked):
+            inner["headers"].append((b"range", asked.encode()))
+
+        async def piece(message) -> None:
+            nonlocal started
+            started = True
+            limit.reschedule(loop.time() + _TAKEN_SECONDS)
+            await send(message)
+            limit.reschedule(None if connection.moved() else loop.time())  # Else it would read the rest for nobody.
+
+        try:
+            async with limit:
+                return await self._app(inner, receive, piece)
+        except Exception:
+            if not limit.expired():
+                _LOG.exception("A call of a phone failed.")
+            if started:
+                connection.end()
+                while (await receive())["type"] != "http.disconnect":  # Before it, uvicorn would log that the answer has no end.
+                    pass
+                return
+        await _send(scope, receive, send, *_FAILED)
 
     async def _answer(self, inner, receive, *, expected: Callable[[], bool] = lambda: False) -> tuple[int, list, bytes]:
         """The complete answer of the application."""

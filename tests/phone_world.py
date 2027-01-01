@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import threading
 import time
+from pathlib import Path
 
 from phone_client import PhoneClient, free_port
 
@@ -45,6 +47,18 @@ class Nexus:
 
     def set(self, **changes):
         return self.go("PATCH", "/settings", changes)["applied"]
+
+    def file(self, name="a.mp4", data=b"x", *, size=None, kind="file", agent=None):
+        """What ``agent`` uploaded: ``(path of its content, the stored file)``. ``size`` fills it with zeros that need no disk."""
+        from okto_nexus.adapters.inbound.mcp.tools.artifacts import build_service
+
+        source, service = self.world.project / name, build_service(self.world.deps)
+        source.write_bytes(data)
+        made = service.artifact_put(project_root=str(self.world.project), artifact_type=kind, name=name, path=str(source), agent_id=agent)
+        stored = Path(service.stored_file_for_operator(workspace_id="all", artifact_id=made["artifact_id"]).local_path)
+        if size is not None:
+            os.truncate(stored, size)
+        return f"/api/v1/artifacts/{made['artifact_id']}/content?workspace={made['workspace_id']}", stored
 
     async def pair(self, phone=None, **more) -> PhoneClient:
         """A phone that shows its code. With a new QR code it can be one that Nexus knows."""

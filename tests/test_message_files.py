@@ -54,10 +54,22 @@ def test_the_harness_gets_the_path_of_a_file_and_the_page_its_name(world):  # no
         assert "report.csv (text/plain, 21 B): " in answer
         assert path_in(answer).read_bytes() == b"port;state\n8202;busy\n"
         row = shown(client, agent)[sent]
-        assert row["files"] == [{"artifact_id": file, "name": "report.csv", "media_type": "text/plain", "size_bytes": 21}]
+        assert row["files"] == [{"artifact_id": file, "name": "report.csv", "filename": "report.csv", "media_type": "text/plain", "size_bytes": 21}]
         # It is a normal entry of Files.
         listed = client.get("/api/v1/artifacts", params={"workspace": row["workspace_id"]}).json()["data"]["items"]
         assert [(entry["artifact_id"], entry["created_by"]) for entry in listed] == [(file, "operator")]
+
+
+def test_a_file_with_a_label_keeps_its_ending(world):  # noqa: F811
+    """An agent can name a file for people. Then only the other name says what it is."""
+    drawing = world.project / "hero_walk.png"
+    drawing.write_bytes(b"\x89PNG")
+    with world.client() as client:
+        agent = world.agent(client, "Reviewer")
+        file = build_files(world.deps).artifact_put(project_root=str(world.project), artifact_type="file", name="Hero, walk cycle", path=str(drawing))["artifact_id"]
+        sent = ask(client, agent, artifact_ids=[file]).json()["data"]["message_id"]
+        [found] = shown(client, agent)[sent]["files"]
+        assert (found["name"], found["filename"]) == ("Hero, walk cycle", "hero_walk.png")
 
 
 def test_an_open_terminal_gets_the_files_too(world):  # noqa: F811

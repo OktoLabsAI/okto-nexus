@@ -108,11 +108,11 @@ def _message_files(conn, named: dict[str, list[str]]) -> dict[tuple[str, str], d
     for start in range(0, len(wanted), 500):
         part = wanted[start:start + 500]
         for row in conn.execute(
-                "SELECT workspace_id, artifact_id, COALESCE(name, filename, artifact_id) AS name, media_type, size_bytes "
+                "SELECT workspace_id, artifact_id, COALESCE(name, filename, artifact_id) AS name, filename, media_type, size_bytes "
                 f"FROM artifacts WHERE artifact_id IN ({','.join('?' * len(part))})", part):
             found[row["workspace_id"], row["artifact_id"]] = {
-                "artifact_id": row["artifact_id"], "name": row["name"], "media_type": row["media_type"],
-                "size_bytes": row["size_bytes"] or 0}
+                "artifact_id": row["artifact_id"], "name": row["name"], "filename": row["filename"],
+                "media_type": row["media_type"], "size_bytes": row["size_bytes"] or 0}
     return found
 
 

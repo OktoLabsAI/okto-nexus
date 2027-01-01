@@ -19,15 +19,15 @@ from uvicorn.server import ServerState
 
 from ....application.phones import Session
 from ..door import Door, shown_address
-from .gate import EVENTS, TERMINAL
+from .gate import CONTENT, EVENTS, TERMINAL
 
 _TLS_SECONDS = 5
 _STRANGER_SECONDS = 15.0
 #: Uvicorn ends a quiet connection after 75 seconds, but not one with a part of a request.
 _QUIET_SECONDS = 90.0
 _LEAVE_SECONDS = 2.0
-#: For each phone: events, terminal, and two for calls.
-_MAX_CONNECTIONS = 4
+#: For each phone: events, terminal, and two for calls. Files have own places, or a call would end a long one.
+_MAX_CONNECTIONS, _MAX_FILES = 4, 2
 _LOG = logging.getLogger(__name__)
 #: Everybody can send a broken request, and the lines of uvicorn have paths with names of agents.
 _QUIET = logging.getLogger("okto_nexus.phones.connections")
@@ -108,8 +108,15 @@ class PhoneConnection:
             yield
         finally:
             self.calls -= 1
-            self.kind = self.replace = None
+            self.replace = None
+            if kind != CONTENT:  # The end of a file can still be on its way, and no call may take its place.
+                self.kind = None
             self._wait()
+
+    def moved(self) -> bool:
+        """The phone took a piece of a file. ``False`` when it is gone."""
+        self.last = asyncio.get_running_loop().time()
+        return self in self._port.connections
 
 
 class _Http(H11Protocol):
@@ -234,8 +241,9 @@ class PhonePort:
             if new.kind in (EVENTS, TERMINAL) and other.kind == new.kind:
                 others.remove(other)
                 other.end_replaced()
-        others.sort(key=lambda other: (other.calls > 0, other.last))
-        for other in others[:max(0, len(others) + 1 - _MAX_CONNECTIONS)]:
+        file = new.kind == CONTENT
+        others = sorted((other for other in others if (other.kind == CONTENT) == file), key=lambda other: (other.calls > 0, other.last))
+        for other in others[:max(0, len(others) + 1 - (_MAX_FILES if file else _MAX_CONNECTIONS))]:
             other.end()
 
     def end(self, session: Session) -> None:

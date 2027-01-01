@@ -16,7 +16,7 @@ from test_agent_console_answers import world  # noqa: F401
 
 import okto_nexus
 from okto_nexus.adapters.inbound.http.local_request import PHONE, PhoneMark
-from okto_nexus.adapters.inbound.phones.gate import CALLS, COMMAND, DISMISS, FILE, READ
+from okto_nexus.adapters.inbound.phones.gate import CALLS, COMMAND, CONTENT, DISMISS, FILE, READ
 from okto_nexus.application.phones import Session
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="Consoles use POSIX processes.")
@@ -39,6 +39,7 @@ def test_each_call_gives_the_phone_what_it_gives_the_person_here(nexus, local_on
     queries = {"/conversations/peers": "?agent=operator", "/messages": "?agent=operator&include_body=true&page_size=50",
                "/operator/unread-count": "?since=2026-01-01T00:00:00Z&limit=100", "/handoffs": "?status=open",
                "/attention": "?category=action_required&state=active&limit=50", "/artifacts/{artifact}": "?workspace=all&include_content=true",
+               "/artifacts": "?workspace=all&q=a&artifact_type=file&agents=ana&page=1&page_size=100", "/artifacts/{artifact}/content": "?workspace=all",
                "/meta-harness/artifacts": "?workspace=ghost&filename=a.txt", "/handoffs/{handoff}/cancel": "?workspace=ghost"}
 
     async def go():
@@ -48,7 +49,7 @@ def test_each_call_gives_the_phone_what_it_gives_the_person_here(nexus, local_on
             path = call.path.removeprefix("/api/v1")
             target = path.replace("{harness}", "claude_code").replace("{", "").replace("}", "") + queries.get(path, "")
             body = {"action": "dismiss"} if call.kind == DISMISS else {}
-            if call.kind == READ:
+            if call.kind in (READ, CONTENT):
                 there = await phone.get("/api/v1" + target, line=line)
                 here = nexus.here.get("/api/v1" + target)
             elif call.kind in (COMMAND, DISMISS, FILE):
