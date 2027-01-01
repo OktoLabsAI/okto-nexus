@@ -63,6 +63,29 @@ def test_each_call_gives_the_phone_what_it_gives_the_person_here(nexus, local_on
     asyncio.run(go())
 
 
+def test_the_phone_answers_a_message_that_was_not_confirmed(nexus):
+    agents = [nexus.world.agent(nexus.here, name, answers_messages=False) for name in ("Reviewer", "Writer")]
+    for agent in agents:
+        nexus.world.send("operator", agent, "Ready?")
+    with nexus.world.deps.connection_factory.unit_of_work() as uow:
+        uow.connection.execute("UPDATE message_deliveries SET status='parked', attempts=5")
+
+    async def go():
+        phone = await nexus.connect()
+        line = await phone.line()
+        waiting = {item["agent_id"]: item for item in (await phone.get("/api/v1/attention?state=active", line=line)).json["data"]["items"]}
+        for agent, action in zip(agents, ("send_again", "dismiss"), strict=True):
+            path, body = f"/attention/{waiting[agent]['attention_id']}/delivery", {"action": action, "source_revision": waiting[agent]["source_revision"]}
+            answer = await phone.command("POST", path, body, line=line)
+            assert answer.status == 200 and answer.json["ok"] and answer.json["agent_id"] == agent, answer.body
+            assert (await phone.command("POST", path, body, line=line)).status == 404
+        line.close()
+
+    asyncio.run(go())
+    with nexus.world.deps.connection_factory.unit_of_work(write=False) as uow:
+        assert dict(uow.connection.execute("SELECT recipient_agent_id, status FROM message_deliveries")) == dict(zip(agents, ("unread", "read"), strict=True))
+
+
 def test_the_audit_names_the_phone(nexus):
     async def go():
         phone = await nexus.connect()

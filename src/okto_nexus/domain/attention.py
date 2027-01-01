@@ -26,6 +26,7 @@ ACTIONS = frozenset({
     'inspect_approval', 'respond_native', 'decide_native', 'inspect_handoff',
     'verify_handoff', 'inspect_operation', 'inspect_recovery', 'review_authority',
     'inspect_executor', 'inspect_result', 'inspect_cleanup', 'inspect_delivery', 'decide_approval',
+    'send_again', 'dismiss_delivery',
     'inspect_external_observation',
 })
 FILTERS = frozenset({'workspace_id', 'agent_id', 'category', 'kind', 'state', 'priority', 'seen'})

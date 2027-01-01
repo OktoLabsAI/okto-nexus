@@ -130,6 +130,23 @@ def queue_outcome(uow, *, message, delivery, handoff_id, kind, agents, handoffs,
     return True
 
 
+def queue_again(uow, *, message, delivery, agents, now, governance=None):
+    """Queue a notice again that its recipient did not confirm. ``False``: the message is no such notice.
+
+    One that the handoff does not need any more stays in the inbox only.
+    """
+    if not uow.connection.execute('SELECT 1 FROM runtime_handoff_notifications WHERE message_id=?', (message.message_id,)).fetchone():
+        return False
+    try:
+        validate(uow, message=message, recipient_id=delivery.recipient_agent_id, agents=agents, now=now, governance=governance)
+        status = 'waiting'
+    except OktoNexusError:
+        status = 'resolved'
+    uow.connection.execute('UPDATE runtime_pending_deliveries SET status=?,attempts=0,reason=NULL WHERE delivery_id=?',
+                           (status, delivery.delivery_id))
+    return True
+
+
 def valid_binding(uow, actor, binding, workspace_id):
     row = uow.connection.execute(
         'SELECT n.actor_guard,n.runtime_route,m.from_agent_id,m.workspace_id FROM runtime_handoff_notifications n '

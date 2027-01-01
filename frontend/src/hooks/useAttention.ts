@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { AttentionController, initialAttentionState, type AttentionContext } from '../attentionController';
-import type { AttentionFilters, AttentionOccurrence } from '../attentionTypes';
+import type { AttentionFilters, AttentionOccurrence, DeliveryAnswer } from '../attentionTypes';
 
 /** Attention owns an invalidation-only channel; it never creates notifications. */
 export function useAttention(options: AttentionContext) {
@@ -64,6 +64,7 @@ export function useAttention(options: AttentionContext) {
   const loadMore = useCallback(() => controller.current?.loadMore(), []);
   const markSeen = useCallback((item: AttentionOccurrence, seen: boolean) => controller.current?.markSeen(item, seen) ?? Promise.resolve(), []);
   const snooze = useCallback((item: AttentionOccurrence, until: string | null) => controller.current?.snooze(item, until) ?? Promise.resolve(), []);
+  const answerDelivery = useCallback((item: AttentionOccurrence, answer: DeliveryAnswer, words?: string) => controller.current?.answerDelivery(item, answer, words) ?? Promise.resolve(), []);
   const clear = useCallback(() => controller.current?.clear(), []);
-  return { state, filters, setFilters, refresh, loadMore, markSeen, snooze, clear };
+  return { state, filters, setFilters, refresh, loadMore, markSeen, snooze, answerDelivery, clear };
 }

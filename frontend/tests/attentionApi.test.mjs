@@ -55,6 +55,17 @@ test('viewing preferences and canonical approvals send their separate revision f
   });
 });
 
+test('an answer to a message without a confirmation names the occurrence and its revision only', async () => {
+  await capture(async requests => {
+    const controller = new AbortController();
+    await api.attentionDelivery('attention/id', {action: 'send_again', source_revision: 'source-revision'}, controller.signal);
+    assert.equal(requests[0].url, '/api/v1/attention/attention%2Fid/delivery');
+    assert.equal(requests[0].init.method, 'POST');
+    assert.equal(requests[0].init.signal, controller.signal);
+    assert.deepEqual(JSON.parse(requests[0].init.body), {action: 'send_again', source_revision: 'source-revision'});
+  });
+});
+
 test('exact operation and cleanup inspection send no productive action', async () => {
   await capture(async requests => {
     await api.runtimeOperationInspection('operation/older');

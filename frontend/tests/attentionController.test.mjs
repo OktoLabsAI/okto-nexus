@@ -7,7 +7,7 @@ const source = await readFile(new URL('../src/attentionController.ts', import.me
 const compiled = ts.transpileModule(source, {compilerOptions: {
   module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,
 }}).outputText;
-const {AttentionController} = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const {AttentionController, deliveryOutcome} = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 const flush = async () => { for (let index = 0; index < 80; index++) await Promise.resolve(); };
 const deferred = () => {
   let resolve, reject;
@@ -73,6 +73,7 @@ function harness() {
     page: () => structuredClone(response.page),
     seen: (_id, body) => ({version: 1, item: item('att_item', body.preference_revision + 1), observed_at: summary().observed_at}),
     snooze: (_id, body) => ({version: 1, item: item('att_item', body.preference_revision + 1), observed_at: summary().observed_at}),
+    delivery: () => ({delivery_id: 'delivery:one'}),
   };
   let active = 0, peak = 0;
   const invoke = async (kind, args, signal) => {
@@ -91,6 +92,7 @@ function harness() {
       attention: (query, signal) => invoke('page', [query], signal),
       attentionSeen: (id, body, signal) => invoke('seen', [id, body], signal),
       attentionSnooze: (id, body, signal) => invoke('snooze', [id, body], signal),
+      attentionDelivery: (id, body, signal) => invoke('delivery', [id, body], signal),
     },
     now: () => clock.time, setTimeout: clock.set, clearTimeout: clock.clear,
     onChange: state => states.push(structuredClone(state)),
@@ -277,7 +279,7 @@ test('network failures retain last authorized page and badge without false zeros
   assert.equal(h.controller.getState().status, 'stale');
   assert.deepEqual(h.controller.getState().page, previous.page);
   assert.deepEqual(h.controller.getState().summary, previous.summary);
-  assert.match(h.controller.getState().error, /Connection/);
+  assert.match(h.controller.getState().error, /^Nexus does not answer\./, 'not the words of the browser');
   h.behavior.summary = () => summary(); h.behavior.page = () => page();
   await h.clock.advance(5000);
   assert.equal(h.controller.getState().status, 'ready');
@@ -480,5 +482,95 @@ test('repeated conflict is bounded and malformed stream controls cannot authoriz
   await flush();
   assert.equal(h.calls.length, count);
   assert.equal(h.controller.getState().page, null);
+  h.controller.dispose();
+});
+
+test('an answer to an unconfirmed message is sent once, keeps the list and says what happened', async () => {
+  for (const [answer, line] of [['send_again', 'Sent again to agent:one: Check the list'], ['dismiss', 'Dismissed: Check the list']]) {
+    const h = harness(), save = deferred();
+    await h.start();
+    h.behavior.delivery = () => save.promise;
+    const row = h.controller.getState().page.items[0];
+    const first = h.controller.answerDelivery(row, answer, 'Check the list'), second = h.controller.answerDelivery(row, answer, 'Check the list');
+    assert.equal(first, second);
+    assert.deepEqual(h.controller.getState().pendingIds, ['att_item']);
+    await flush();
+    h.response.page = page({items: [], total: 0});
+    save.resolve({delivery_id: 'delivery:one'});
+    await first; await flush();
+    const sent = h.calls.filter(call => call.kind === 'delivery');
+    assert.deepEqual(sent.map(call => call.args), [['att_item', {action: answer, source_revision: 'source:att_item'}]]);
+    assert.deepEqual(h.controller.getState().page.items, []);
+    assert.deepEqual(h.controller.getState().pendingIds, []);
+    assert.equal(h.controller.getState().notice, line);
+    h.controller.configure({workspace: 'workspace:one', visible: false, enabled: true});
+    assert.equal(h.controller.getState().notice, null, 'the line does not wait for the next visit');
+    h.controller.dispose();
+  }
+});
+
+test('a matter that is over is read again and said quietly, also when the list does not hold it', async () => {
+  for (const [failure, row] of [[error(404, 'NOT_FOUND'), item()], [error(409, 'CONFLICT'), item()], [error(404, 'NOT_FOUND'), item('att_other')]]) {
+    const h = harness();
+    await h.start();
+    const from = h.states.length;
+    h.behavior.delivery = () => { throw failure; };
+    await h.controller.answerDelivery(row, 'send_again'); await flush();
+    assert.deepEqual(h.calls.map(call => call.kind), ['summary', 'page', 'delivery', 'summary', 'page']);
+    assert.ok(h.states.slice(from).every(state => state.error === null && state.page), 'no error and no empty page in between');
+    assert.equal(h.controller.getState().notice, 'This does not wait any more.');
+    assert.equal(h.controller.getState().noticeIsProblem, false);
+    assert.equal(h.controller.getState().status, 'ready');
+    h.controller.dispose();
+  }
+});
+
+test('an answer without a result stays visible after the refresh, is never repeated, and lost access clears all', async () => {
+  const h = harness();
+  await h.start();
+  h.behavior.delivery = () => { throw error(500, 'INTERNAL_ERROR'); };
+  await h.controller.answerDelivery(item(), 'dismiss'); await flush(); await h.clock.advance(30000);
+  assert.equal(h.calls.filter(call => call.kind === 'delivery').length, 1);
+  assert.equal(h.controller.getState().page.items.length, 1);
+  assert.match(h.controller.getState().notice, /did not say if this worked.*try again/);
+  assert.equal(h.controller.getState().noticeIsProblem, true);
+  h.behavior.delivery = () => { throw error(403, 'PERMISSION_DENIED'); };
+  await h.controller.answerDelivery(item(), 'dismiss'); await flush();
+  assert.equal(h.controller.getState().status, 'forbidden');
+  assert.equal(h.controller.getState().notice, null);
+  h.controller.dispose();
+  assert.doesNotMatch(deliveryOutcome('dismiss', 'reviewer', '', error(409, 'FEATURE_DISABLED')), /wait any more/);
+});
+
+test('a refusal shows the reason of Nexus, and the card stays', async () => {
+  const h = harness();
+  await h.start();
+  h.behavior.delivery = () => { throw Object.assign(error(422, 'VALIDATION_ERROR'), {message: 'This agent is disabled.'}); };
+  await h.controller.answerDelivery(item(), 'send_again'); await flush();
+  const state = h.controller.getState();
+  assert.deepEqual([state.notice, state.noticeIsProblem, state.error, state.page.items.length], ['Not sent again. This agent is disabled.', true, null, 1]);
+  h.controller.dispose();
+});
+
+test('without an answer of Nexus there is one line, and it goes when Nexus is back', async () => {
+  const h = harness();
+  await h.start();
+  h.behavior.delivery = h.behavior.summary = h.behavior.page = () => { throw new TypeError('Failed to fetch'); };
+  await h.controller.answerDelivery(item(), 'send_again'); await flush();
+  const away = h.controller.getState();
+  assert.deepEqual([away.notice, away.error], [null, 'Nexus does not answer. This list comes back when it answers again.']);
+  h.behavior.summary = () => summary(); h.behavior.page = () => page();
+  await h.clock.advance(5000);
+  assert.deepEqual([h.controller.getState().error, h.controller.getState().status], [null, 'ready']);
+  h.controller.dispose();
+});
+
+test('a window that answered leaves no older line on the page', async () => {
+  const h = harness();
+  await h.start();
+  await h.controller.answerDelivery(item(), 'send_again'); await flush();
+  assert.match(h.controller.getState().notice, /^Sent again/);
+  h.controller.refresh(); await flush();
+  assert.equal(h.controller.getState().notice, null);
   h.controller.dispose();
 });

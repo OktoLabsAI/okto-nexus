@@ -37,6 +37,8 @@ execution or cleanup record. Opening a card does not send a decision or repeat
 work. Native permission/question forms and verification controls are shared
 with the existing pages. They retain confirmation and canonical revision or
 claim fences. A conflict reloads the record and requires another review.
+A message that an agent did not confirm has the buttons **Send again** and
+**Dismiss** on its card. A disabled agent leaves only **Dismiss**.
 
 **Mark seen** and **Snooze** only change viewing preferences. Snooze offers
 15 minutes, one hour or one day; select **Viewing state → Snoozed** to inspect
@@ -71,6 +73,7 @@ Responses use the existing `{ok,data}` / `{ok,error}` envelope and `no-store`.
 | `GET /api/v1/attention/summary` | The same filtered relation and authorization, without page items. |
 | `POST /api/v1/attention/{attention_id}/seen` | Body: `source_revision`, `preference_revision`, and boolean `seen` (default true). |
 | `POST /api/v1/attention/{attention_id}/snooze` | Body: both revisions and `until`, an explicit timezone timestamp in the next 30 days, or null to clear. |
+| `POST /api/v1/attention/{attention_id}/delivery` | Only for `delivery_parked`. Body: `action` (`send_again` or `dismiss`) and `source_revision`. Answer: `ok`, `action`, `delivery_id`, `message_id`, `agent_id`, without the `data` envelope. |
 
 Filters are `workspace_id`, `agent_id`, `category`, `kind`, `state`, `priority`
 and `seen`. `category` is `action_required|watch`; priority is 10, 20 or 30,
@@ -91,6 +94,13 @@ new user or agent. Preferences use compare-and-swap: a changed source or
 preference revision returns `409`, and a removed occurrence returns `404`.
 The caller must refresh. Neither action approves work, consumes an inbox
 delivery, verifies a handoff, pauses execution, or changes a productive result.
+
+The `delivery` call is the one command in this API. It acts once: a second call,
+or one after the agent confirmed the message, returns `404`. A changed source
+revision returns `409` with reason `ATTENTION_REVISION_CHANGED`. `send_again` for
+a disabled agent returns `422`. When the managed connection of the agent refuses
+the message, the call returns `422` with the reason `DELIVERY_REFUSED` (`429` for
+a used quota) and the original refusal as `cause`, and the notice stays.
 
 Page size is 1–200, default 50. Ordering is priority descending, first detection
 ascending, then attention ID ascending. Pass the opaque `next_cursor` with the
@@ -145,7 +155,7 @@ Inspection descriptors do not grant command authority.
 | `question_waiting_for_agent` | Native question addressed to another agent, or missing recipient proof. A broken domain link never falls back to borrowing the operator identity. | Inspect only, 10/watch. No human reply on behalf of the agent. Missing proof is unavailable; native resolution/expiry ends the active condition. |
 | `verification_pending` | Handoff in `VERIFYING`, keyed by handoff and claim epoch. | Verify only when the operator is the contracted verifier (30/action); otherwise inspect (20/watch). Leaving `VERIFYING` removes the occurrence. Automatic verification does not invent a human verifier. |
 | `execution_outcome_unknown` | Pending canonical operation with latest receipt `OUTCOME_UNKNOWN` or dispatch `RECONCILING`. | Inspect operation/recovery, 30/action. No generic retry action. Terminal or confirmed-not-sent reconciliation removes it. |
-| `delivery_parked` | Canonical inbox delivery in `parked`. | Inspect delivery, 20/action. Leaving parked removes it; a later entry gets a new episode. Attempt counts alone do not create incidents. |
+| `delivery_parked` | Canonical inbox delivery in `parked`. | Inspect delivery, send again or dismiss, 20/action. An inactive recipient leaves only inspect and dismiss. Leaving parked removes it; a later entry gets a new episode. Attempt counts alone do not create incidents. |
 | `runtime_recovery_attention` | Recorded runtime pending-delivery attention with a still unread, unconsumed delivery and no outbox admission. | Inspect recovery, 30/action. Canonical recovery progress, consumption or admission removes it. Historical recovery failures and normal recovery are insufficient. |
 | `execution_authority_blocking` | Actually pending managed message/handoff delivery, queued canonical execution or live native request, with a current explicit authority denial. Identity, audience, source/initiator/responder, grants, revisions, runtime configuration and correlated relay/notification provenance are revalidated from batched facts. | Inspect/review authority, 30/action. Restored authority or leaving the pending condition removes it. No automatic grant renewal. Ordinary claims, silence, absent inventory, recovery and unapplied lease renewal do not prove revocation. |
 | `executor_disconnected_with_work` | Disconnected executor and relevant pending operation; excludes idle warm one-shot preparation. | Inspect executor/recovery, 20/watch; 30/action after the configured disconnection threshold. Reconnection or terminal work removes it. Offline without work is insufficient. |

@@ -34,7 +34,7 @@ POST /consoles | PUT /consoles/{agent}/profile | DELETE /agents/{agent} | POST /
 GET /consoles/machines | GET /consoles/folders | GET /consoles/harnesses/{harness}/models
 GET /administrator | PUT /administrator | POST /administrator/messages | POST /administrator/decisions | POST /administrator/stop
 POST /administrator/conversation
-GET /attention | GET /approvals/{approval} | POST /approvals/{approval}/decision | POST /runtime-management/runtime/approval-decisions
+GET /attention | POST /attention/{attention}/delivery | GET /approvals/{approval} | POST /approvals/{approval}/decision | POST /runtime-management/runtime/approval-decisions
 GET /team | GET /handoffs | POST /handoffs/{handoff}/cancel | POST /workspaces/{workspace}/handoffs/{handoff}/verify
 """
 EXPECTED = {tuple(line.split()) for row in LIST.strip().splitlines() for line in row.split(" | ")}
@@ -165,7 +165,7 @@ def example(path):
 
 
 def test_the_list_is_the_one_of_the_app():
-    assert {(call.method, call.path.removeprefix("/api/v1")) for call in CALLS} == EXPECTED and len(CALLS) == len(EXPECTED) == 36
+    assert {(call.method, call.path.removeprefix("/api/v1")) for call in CALLS} == EXPECTED and len(CALLS) == len(EXPECTED) == 37
 
 
 @pytest.mark.parametrize("method, path", sorted(EXPECTED))

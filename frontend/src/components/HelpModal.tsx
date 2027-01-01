@@ -473,8 +473,9 @@ okto-nexus-connector proxy show`}</Code>
           </Li>
           <Li>
             <b>parked</b>: the agent got it five times and did not confirm it.
-            Nexus does not send it again. A late inbox_ack still moves it to
-            read.
+            Nexus does not send it again on its own. In <b>Needs attention</b>{" "}
+            you can send it again or dismiss it. A late inbox_ack still moves
+            it to read.
           </Li>
         </ul>
         <H>History</H>

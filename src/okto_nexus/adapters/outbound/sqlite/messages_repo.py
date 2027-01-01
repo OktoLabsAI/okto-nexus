@@ -358,6 +358,14 @@ class SqliteMessageRepo(_ClockBacked):
             raise _db_error("listing messages by id", exc) from exc
         return [self._row_to_message(row) for row in rows]
 
+    def is_final(self, uow: UnitOfWork, *, message: Message) -> bool:
+        # The row does not say it. The event of its creation does, until retention removes that event.
+        return bool(uow.connection.execute(
+            "SELECT EXISTS(SELECT 1 FROM runtime_results WHERE publication_message_id = ?1) OR COALESCE(("
+            "SELECT json_extract(payload, '$.no_reply') FROM events WHERE workspace_id = ?2 AND created_at >= ?3 "
+            "AND type = 'message.created' AND json_extract(payload, '$.message_id') = ?1 ORDER BY created_at LIMIT 1), 0)",
+            (message.message_id, message.workspace_id, message.created_at)).fetchone()[0])
+
     @staticmethod
     def _row_to_message(row: Any) -> Message:
         return Message(
@@ -568,6 +576,18 @@ class SqliteMessageDeliveryRepo(_ClockBacked):
         return uow.connection.execute("UPDATE message_deliveries SET status='read',read_at=?,lease_expires_at=NULL "
             "WHERE delivery_id=(SELECT delivery_id FROM delivery_outbox WHERE operation_id=?) AND status IN ('unread','delivered')",
             (at, operation_id)).rowcount == 1
+
+    def reopen_parked(self, uow, *, delivery_id):
+        """The same delivery starts over, with all its claims. ``None`` when it is not parked."""
+        row = uow.connection.execute("UPDATE message_deliveries SET status='unread',attempts=0,delivered_at=NULL,"
+            "lease_expires_at=NULL,consumer_kind=NULL,consumer_operation_id=NULL WHERE delivery_id=? AND status='parked' "
+            f"RETURNING {self._COLUMNS}", (delivery_id,)).fetchone()
+        return self._row(row) if row is not None else None
+
+    def dismiss_parked(self, uow, *, delivery_id, at):
+        """Close a delivery that its recipient did not confirm. Nobody gets a receipt."""
+        return uow.connection.execute("UPDATE message_deliveries SET status='read',read_at=?,lease_expires_at=NULL "
+            "WHERE delivery_id=? AND status='parked'", (at, delivery_id)).rowcount == 1
 
     def mark_runtime_superseded(self, uow, *, operation_id, at):
         """Consume a superseded push reservation; its text travels in the newer turn (#93).

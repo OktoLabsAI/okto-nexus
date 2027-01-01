@@ -940,13 +940,14 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     app.state.observability = observability
     app.state.search = search_service
     app.state.settings_service = settings_service
+    from ..mcp.tools.messages import build_service as build_messages
     from ....application.attention import AttentionService
     from ...outbound.sqlite.attention import SqliteAttentionQueries
     from ....bootstrap.execution_authority import build_execution_access
     app.state.attention = AttentionService(
         factory=deps.connection_factory, access=build_execution_access(deps),
         queries=SqliteAttentionQueries(decision_registry=deps.approvals.attention_decision_actions),
-        clock=deps.clock, config=deps.config)
+        clock=deps.clock, config=deps.config, messages=build_messages(deps, register_approval_executor=False))
     from ....application.observations import ObservationService
     from ...outbound.sqlite import observation_correlation_projection
     app.state.observations = ObservationService(deps=deps, access=build_execution_access(deps),
@@ -1012,7 +1013,6 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     from ..mcp.tools.artifacts import build_service as build_artifacts
     from ..mcp.tools.handoff import build_service as build_handoffs
     from ..mcp.tools.inbox import build_service as build_inbox
-    from ..mcp.tools.messages import build_service as build_messages
     deps.console_answers = AgentConsoleAnswers(factory=deps.connection_factory,
         repository=SqliteAgentConsoleRepository(), console=app.state.agent_console,
         messages=build_messages(deps, register_approval_executor=False),
