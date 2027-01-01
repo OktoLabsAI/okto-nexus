@@ -1,10 +1,14 @@
 # Current development dependency
 
-Nexus 0.6.2 and Connector 0.0.20 use Core 0.0.21 from `e9e1cbca5754f3e2192fe42ea98882b8912b3d0f`.
-The Connector CI wheel is from `375011024152c685333c44e1ca4843cd5bd3a2de`.
+Nexus 0.7.0 and Connector 0.0.21 use Core 0.0.21 from `e9e1cbca5754f3e2192fe42ea98882b8912b3d0f`.
+The Connector CI wheel is from `ba3a977219ba054eead765f543cd4ad9fde64d22`.
 Both wheel hashes are pinned in `vendor/ci/manifest.json`.
 
 ## Previous development dependency
+
+Nexus 0.6.2 and Connector 0.0.20 use Core 0.0.21 from `e9e1cbca5754f3e2192fe42ea98882b8912b3d0f`.
+The Connector CI wheel is from `375011024152c685333c44e1ca4843cd5bd3a2de`.
+Both wheel hashes are pinned in `vendor/ci/manifest.json`.
 
 Nexus 0.6.1 and Connector 0.0.19 use Core 0.0.20 from `e8f500ab6f1a8e18d9f22a970044cbb87724c37e`.
 The Connector CI wheel is from `013e9f3c63c8c1c1e8f9c2fe2d8a74fdf46f7a57`.

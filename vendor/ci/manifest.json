@@ -5,8 +5,8 @@
       "sha256": "b57d374c7f5ffa57e88341c5ddebe7d563f9fe72f9a2fa94714e4c21ac4896ea"
     },
     {
-      "path": "vendor/ci/okto_nexus_connector-0.0.20-py3-none-any.whl",
-      "sha256": "50483f9062e5c8c12bb52ceefe7a18fd75969a4785edf0896704294527440b27"
+      "path": "vendor/ci/okto_nexus_connector-0.0.21-py3-none-any.whl",
+      "sha256": "0ef8b095244af2ce598bec1ef80271dfd3d944a6852a7f88d64d41c6eb89a393"
     }
   ]
 }
