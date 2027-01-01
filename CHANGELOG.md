@@ -2,9 +2,11 @@
 
 All notable changes to Okto Nexus are documented in this file.
 
-## Unreleased
+## 0.7.0 - 2027-01-01
 
 Database migration 202. Core is 0.0.21 and Connector is 0.0.21. Update the Connector on your other computers too.
+
+**Update:** stop Nexus (`okto-nexus service stop`), run `uv tool upgrade okto-nexus` and start it again.
 
 ### Your phone
 
