@@ -92,6 +92,19 @@ def test_the_list_and_a_file_as_the_person_here_sees_them(nexus):
     asyncio.run(go())
 
 
+def test_the_search_finds_the_name_that_the_person_gave_the_agent(nexus):
+    drawer = nexus.world.agent(nexus.here, "Night shift, 100%")
+    nexus.file("hero.png", agent=drawer)
+    nexus.file("notes.md")
+
+    def found(words):
+        return [item["name"] for item in nexus.here.get("/api/v1/artifacts", params={"workspace": "all", "q": words}).json()["data"]["items"]]
+
+    nexus.file("sketch.png", agent="operator")
+    assert "shift, 100%" not in drawer
+    assert [found("NIGHT SHIFT"), found(drawer), found("day shift"), found("You")] == [["hero.png"], ["hero.png"], [], ["sketch.png"]]
+
+
 def test_what_is_no_file_of_the_store(nexus, tmp_path, caplog):
     """A link that leaves the store, a file that somebody deleted, another project, and a file that was never copied."""
     (tmp_path / "secret").write_text("SECRET")
@@ -222,7 +235,8 @@ def test_files_have_own_places(nexus):
         events = await phone.line()
         await events.send("GET", "/api/v1/stream", headers=[phone.bearer])
         assert (await events.event()).status_code == 200
-        (still, _), (moves, _) = await begin(phone, path), await begin(phone, path)
+        # The one that stands still is also the newer one, so its age does not decide.
+        (moves, _), (still, _) = await begin(phone, path), await begin(phone, path)
         lines = []
         for _ in range(6):
             lines.append(await phone.line())

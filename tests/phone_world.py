@@ -48,13 +48,13 @@ class Nexus:
     def set(self, **changes):
         return self.go("PATCH", "/settings", changes)["applied"]
 
-    def file(self, name="a.mp4", data=b"x", *, size=None, kind="file"):
-        """What an agent uploaded: ``(path of its content, the stored file)``. ``size`` fills it with zeros that need no disk."""
+    def file(self, name="a.mp4", data=b"x", *, size=None, kind="file", agent=None):
+        """What ``agent`` uploaded: ``(path of its content, the stored file)``. ``size`` fills it with zeros that need no disk."""
         from okto_nexus.adapters.inbound.mcp.tools.artifacts import build_service
 
         source, service = self.world.project / name, build_service(self.world.deps)
         source.write_bytes(data)
-        made = service.artifact_put(project_root=str(self.world.project), artifact_type=kind, name=name, path=str(source))
+        made = service.artifact_put(project_root=str(self.world.project), artifact_type=kind, name=name, path=str(source), agent_id=agent)
         stored = Path(service.stored_file_for_operator(workspace_id="all", artifact_id=made["artifact_id"]).local_path)
         if size is not None:
             os.truncate(stored, size)

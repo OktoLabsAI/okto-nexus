@@ -13,6 +13,9 @@ Database migration 202.
 - See the files that agents uploaded on your phone too. They go out in pieces, so a large file does not fill
   the memory of Nexus.
 - Each file of a message also has the field `filename`, because the name that an agent gives can be without an ending.
+- Find the files of an agent by the name that you gave the agent, and not only by its id. Your own files are under `you`.
+- A file keeps its ending when its name has only letters that Nexus does not keep, or is very long. Before, `отчёт.pdf` became
+  a file without a type.
 - No other page can show the dashboard in a frame.
 - Show the exit code of a program that ended in a terminal, as the field `exit`.
 

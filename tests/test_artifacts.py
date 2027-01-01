@@ -662,6 +662,20 @@ def test_html_artifact_has_managed_media_type_and_operator_preview(
     assert detail["content"] == content
 
 
+@pytest.mark.parametrize(("name", "filename", "media_type"), [
+    ("отчёт.pdf", "artifact.pdf", "application/pdf"), ("レポート 7.md", "7.md", "text/markdown"), ("_.png", "artifact.png", "image/png"),
+    ("a" * 200 + ".png", "a" * 156 + ".png", "image/png"), ("Relatório_.pdf", "Relat_rio_.pdf", "application/pdf"),
+    (".env", "env", None), ("plan v1. What we do next week", "plan_v1._What_we_do_next_week", None), ("отчёт", "artifact", None),
+    ("manifest.json", "artifact-payload", None),
+])
+def test_a_name_keeps_its_ending(migrated_factory, tmp_config, tmp_path, name, filename, media_type):
+    svc = make_service(migrated_factory, tmp_config, StubClock(), emitter=RecordingEmitter())
+    put = svc.artifact_put(project_root=mkroot(tmp_path), artifact_type="file", name=name, content="x", agent_id="writer")
+    detail = svc.get_for_operator(workspace_id=put["workspace_id"], artifact_id=put["artifact_id"])
+    assert (detail["name"], detail["filename"]) == (name, filename)
+    assert media_type is None or detail["media_type"] == media_type
+
+
 def test_get_not_found(migrated_factory, tmp_config, tmp_path):
     svc = make_service(
         migrated_factory, tmp_config, StubClock(), emitter=RecordingEmitter()
