@@ -363,9 +363,10 @@ claims wait for the lease. A claim made with an agent key has no session and als
 waits for the lease.
 
 With `feature_verification=true`, creation may include
-`acceptance_criteria` and `verify_by`. The executor cannot verify its own
-result. A failed verdict persists feedback, returns the handoff to `CLAIMED`,
-and renews the lease.
+`acceptance_criteria` and `verify_by`. The verifier may read the handoff, also
+when it is private. In the dashboard, the operator can decide in place of the
+verifier. The executor cannot verify its own result. A failed verdict persists
+feedback, returns the handoff to `CLAIMED`, and renews the lease.
 
 With `feature_dag=true`, creation may include `depends_on`. The persisted
 status remains `OPEN`, but blockedness is derived. Blocked items are excluded
@@ -721,6 +722,7 @@ The dashboard does not change these. Restart Nexus to apply them.
 | Command | Purpose |
 |---|---|
 | `okto-nexus` | Show CLI help |
+| `okto-nexus --version` | Show the installed version |
 | `okto-nexus serve` | Start MCP HTTP, REST, SSE, and dashboard |
 | `okto-nexus service <action>` | [Manage the local Server: status, logs, start, stop, install and upgrade](service-lifecycle.md) |
 | `okto-nexus connect` | [Review a local project connection with a new or existing identity](terminal-connect.md) |

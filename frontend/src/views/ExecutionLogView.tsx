@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type ExecutionLogEntry } from "../api";
 import { PageContainer } from "../components/PageContainer";
+import { rangeEnd } from "../timeFormat";
 
 const control = "rounded-lg border border-surface-300 dark:border-surface-600 bg-transparent px-3 py-2 text-sm disabled:opacity-50";
 const initial = { severity: "", agent_id: "", adapter_id: "", since: "", until: "" };
@@ -20,7 +21,7 @@ export function ExecutionLogView({ workspace }: { workspace: string }) {
     const params = new URLSearchParams({ offset: String(offset), limit: "100" });
     if (workspace && workspace !== "all") params.set("workspace_id", workspace);
     Object.entries(filters).forEach(([key, value]) => {
-      if (value.trim()) params.set(key, ["since", "until"].includes(key) ? new Date(value).toISOString() : value.trim());
+      if (value.trim()) params.set(key, key === "until" ? rangeEnd(value)! : key === "since" ? new Date(value).toISOString() : value.trim());
     });
     setBusy(true); setError(""); setItems([]); setMore(false);
     api.executionLog(params).then(result => {

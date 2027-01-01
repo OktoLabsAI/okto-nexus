@@ -2,6 +2,7 @@
 // scrollable content on the right, Nexus-specific topics.
 
 import { type ReactNode, useState } from "react";
+import { useEscape } from "../hooks/useEscape";
 import { MCPCredentialsHelp } from './MCPCredentialsHelp';
 import {
   House,
@@ -264,8 +265,15 @@ const SECTIONS: Section[] = [
     icon: <TerminalSquare size={14} />,
     content: (
       <>
-        <H>Run agents on another computer</H>
+        <H>The simple way needs no key</H>
         <P>
+          For your own computers, select <b>Agents → Connect a computer</b>.
+          It is one command and a code. The topic <b>Other computers</b>{" "}
+          explains it.
+        </P>
+        <H>Run one agent with its own key</H>
+        <P>
+          The steps below are for <b>Advanced → Managed connections</b>.
           Install a compatible okto-nexus-connector CLI and the desired harness
           on the execution computer. Sign in to the harness there. Nexus keeps
           agent identities, routing and approvals; the Connector daemon uses
@@ -273,15 +281,18 @@ const SECTIONS: Section[] = [
           and login paths refer to that computer, not the Server.
         </P>
         <H>1. Check the Server address</H>
-        <Code>{`okto-nexus-connector reach --server https://nexus.example.com`}</Code>
+        <Code>{`okto-nexus-connector reach --server http://192.168.1.10:8202`}</Code>
         <P>
-          Use an HTTPS address reachable from the Connector. Localhost refers
-          to the Connector computer itself. reach needs no agent key and reports
+          Use the address of the Nexus computer in your network, with
+          <code> http://</code> and the port. Nexus has no HTTPS, so the key
+          travels without encryption: do this only in a network that you trust,
+          a VPN or an SSH tunnel. Localhost refers to the Connector computer
+          itself, or to its tunnel. reach needs no agent key and reports
           the Server version, Server Core version and minimum CLI version.
           It checks reachability, not runtime readiness or authentication.
         </P>
         <H>2. Import the agent identity</H>
-        <Code>{`okto-nexus-connector identity add --server https://nexus.example.com --alias research
+        <Code>{`okto-nexus-connector identity add --server http://192.168.1.10:8202 --alias research
 okto-nexus-connector identity list`}</Code>
         <P>
           Enter the existing Nexus agent API key at the hidden prompt. The key
@@ -465,9 +476,15 @@ okto-nexus-connector proxy show`}</Code>
         </P>
         <H>The kanban</H>
         <P>
-          Columns Open → Claimed → Completed / Rejected / Cancelled. The
-          operator can cancel Open/Claimed handoffs (confirm-guarded) — they
-          leave the pool immediately.
+          Columns Open → Claimed → Verifying → Completed / Rejected /
+          Cancelled. The operator can cancel Open/Claimed handoffs
+          (confirm-guarded) — they leave the pool immediately.
+        </P>
+        <P>
+          Only work with acceptance criteria stops in Verifying. The verifier
+          that its creator chose decides, or you: <b>Pass</b> completes it, and
+          <b> Fail…</b> sends it back with your feedback. Nobody can verify an
+          own delivery.
         </P>
         <H>Results in context</H>
         <P>
@@ -807,6 +824,7 @@ okto-nexus --help           # command reference; MCP uses HTTP /mcp`}</Code>
 
 export function HelpModal({ onClose }: { onClose: () => void }) {
   const [active, setActive] = useState("quickstart");
+  useEscape(onClose);
   const section = SECTIONS.find((s) => s.id === active) ?? SECTIONS[0];
 
   return (

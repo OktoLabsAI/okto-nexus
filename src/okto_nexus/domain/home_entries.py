@@ -117,7 +117,9 @@ class EntryRelations:
 
     @property
     def total_is_exact(self):
-        return all(value == 'ready' for value in self.source_status.values())
+        # Observations are off by default. A source that is turned off holds nothing back.
+        return all(value == 'ready' or (name, value) == ('external', 'disabled')
+                   for name, value in self.source_status.items())
 
     @property
     def total(self):

@@ -24,16 +24,16 @@ const GROUP_LABELS: Record<string, string> = {
 };
 
 const GROUP_COLORS: Record<string, string> = {
-  messages: "text-sky-600 dark:text-sky-400",
+  messages: "text-sky-700 dark:text-sky-400",
   handoffs: "text-fuchsia-600 dark:text-fuchsia-400",
   channels: "text-emerald-600 dark:text-emerald-400",
   artifacts: "text-amber-600 dark:text-amber-400",
   events: "text-violet-600 dark:text-violet-400",
   identity: "text-blue-600 dark:text-blue-400",
-  workspaces: "text-cyan-600 dark:text-cyan-400",
+  workspaces: "text-cyan-700 dark:text-cyan-400",
   shared_md: "text-lime-700 dark:text-lime-300",
-  health: "text-rose-600 dark:text-rose-400",
-  experimental: "text-orange-600 dark:text-orange-400",
+  health: "text-rose-700 dark:text-rose-400",
+  experimental: "text-orange-700 dark:text-orange-400",
   limits: "text-surface-500 dark:text-surface-400",
 };
 
@@ -173,7 +173,7 @@ export function PermissionFlagsEditor({
                     on === bools.length
                       ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300"
                       : on === 0
-                        ? "bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-300"
+                        ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
                         : "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
                   }`}
                 >

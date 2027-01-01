@@ -108,6 +108,18 @@ def test_disabled_external_and_failed_work_are_not_empty_success(service, monkey
     assert value['results']['status'] == 'ready'
 
 
+def test_observations_that_are_off_do_not_make_the_other_totals_unknown():
+    """They are off by default, so a new Nexus said that everything was incomplete."""
+    from okto_nexus.domain.home_entries import EntryRelations
+
+    names = ('work', 'results', 'attention', 'connections', 'sessions', 'correlations')
+    def relations(**status):
+        return EntryRelations([], [], dict.fromkeys(names, 'ready') | status)
+    assert relations(external='disabled').total == 0
+    assert relations(external='unavailable').total is None
+    assert relations(external='disabled', attention='disabled').total is None
+
+
 def test_exact_target_server_workspace_and_session(service):
     item = service.read(context=OPERATOR, section='results')['items'][0]
     target = item['detail_target']

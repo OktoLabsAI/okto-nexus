@@ -103,6 +103,7 @@ def test_path_gating_off_then_on(ctx):
     off = client.get("/api/v1/workspaces").json()["data"]["workspaces"][0]
     assert off["root_realpath"] is None
     assert off["path_redacted"] is True
+    assert off["display_name"] == "alpha"  # its folder, because nobody gave it a name
 
     # Flip the live setting on (the route reads it per request).
     deps.config.expose_workspace_path = True

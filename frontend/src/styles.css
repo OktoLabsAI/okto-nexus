@@ -7,12 +7,24 @@
 :root {
   --glass-bg: rgba(255, 255, 255, 0.7);
   --glass-border: rgba(255, 255, 255, 0.2);
+  --text-surface-400: 89 104 128;
+  --text-surface-500: 82 96 117;
+  --text-surface-600: 71 85 105;
+  --text-red-500: 200 30 30;
+  --text-amber-600: 180 83 9;
+  --text-emerald-600: 4 120 87;
 }
 
 html.dark {
   color-scheme: dark;
   --glass-bg: rgba(15, 23, 42, 0.75);
   --glass-border: rgba(255, 255, 255, 0.06);
+  --text-surface-400: 160 174 193;
+  --text-surface-500: 143 157 179;
+  --text-surface-600: 143 157 179;
+  --text-red-500: 248 113 113;
+  --text-amber-600: 245 158 11;
+  --text-emerald-600: 52 211 153;
 }
 
 html,
@@ -32,6 +44,11 @@ body {
 
 .dark body {
   @apply bg-surface-950 text-surface-100;
+}
+
+input::placeholder,
+textarea::placeholder {
+  @apply text-surface-400;
 }
 
 /* ------------------------------------------------------------------ */

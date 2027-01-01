@@ -45,6 +45,22 @@ def test_current_revision_is_read_only_on_both_http_adapters_and_refuses_partici
     assert snapshot(t[0]) == before
 
 
+def test_a_project_without_a_name_has_the_name_of_its_folder_in_each_view(local_setup, monkeypatch):
+    # An agent of the dashboard makes such a project. The review ended with an internal error.
+    t = local_setup
+    context, _, result, _ = existing(t)
+    with t[0].connection_factory.unit_of_work() as uow:
+        uow.connection.execute('UPDATE workspaces SET display_name=NULL')
+    revision_two(monkeypatch)
+    review = prepare_preset_update(t[0], context, 'subject', result['binding']['binding_id'])
+    assert review['request']['configuration']['workspace_label'] == 'workspace'
+    assert [row['workspace_label'] for row in review['authority_changes']['connections']] == ['workspace']
+    catalog = t[2].get('/api/v1/runtime-management/connections/catalog', headers=t[3]['operator'])
+    assert [row['workspace_label'] for row in catalog.json()['items']] == ['workspace']
+    home = t[2].get('/api/v1/home/entries', headers=t[3]['operator'])
+    assert '"workspace_label":"workspace"' in home.text and '"workspace_label":null' not in home.text
+
+
 def test_review_advances_only_unchanged_defaults_and_finish_recovers_once(local_setup, monkeypatch):
     t = local_setup
     context, original, result, verified = existing(t)

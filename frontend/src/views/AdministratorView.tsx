@@ -7,6 +7,7 @@ import {HarnessIcon} from '../components/AgentAvatar';
 import {CopyMessageButton} from '../components/CopyMessageButton';
 import {Markdown} from '../components/Markdown';
 import {ModelChoice} from '../components/ModelChoice';
+import {OpenAtNexus} from '../components/OpenAtNexus';
 import {useFollowEnd} from '../hooks/useFollowEnd';
 
 const IDEAS = ['Create an agent that reviews code.', 'Show me what each agent may do.', 'No agent may write to all the others at once.'];
@@ -35,8 +36,7 @@ export function AdministratorView() {
   };
   if (!chat) return <p role={error ? 'alert' : undefined} className="p-6 text-sm text-surface-500">{error ?? 'Loading…'}</p>;
   if (!chat.allowed) return <div className="p-6" data-testid="administrator-view"><p className="panel mx-auto mt-10 max-w-md p-6 text-sm">
-    The Administrator can change everything in Nexus, so its chat opens only on the computer of Nexus. If you are there,
-    open <code>http://127.0.0.1:{location.port || '80'}</code>. From another computer, use an SSH tunnel.</p></div>;
+    The Administrator can change everything in Nexus, so its chat opens only on the computer of Nexus. <OpenAtNexus/></p></div>;
   const chosen = chat.administrator;
   if (!chosen || choosing) return <Choice chat={chat} busy={busy} error={error} onClose={chosen ? () => {setChoosing(false); setError(null);} : null}
     onChoose={(harness, model) => void act(administratorApi.choose(harness, model)).then(saved => {if (saved) setChoosing(false);})}/>;

@@ -3654,12 +3654,11 @@ def build_router() -> APIRouter:
     ) -> JSONResponse:
         """Verdict on a VERIFYING handoff (spec c692da7e, contract api_dd9afb33).
 
-        VERIFIER-only, deliberately NOT operator-only (br_15bf60e6/D5): the
-        authenticated key IS the caller (loopback + ``local_open``, where the
-        middleware binds no agent, acts as the ``operator``) and authorization
-        is the SAME domain rule the MCP verify applies - dynamic verifier
-        resolution + the anti-self-verification ban. There is no privileged
-        path: the operator passes only when it is the eligible verifier.
+        The authenticated key IS the caller. An agent passes the SAME domain
+        rule that the MCP verify applies: dynamic verifier resolution + the
+        anti-self-verification ban. The person of this Nexus (loopback +
+        ``local_open`` or a session, both ``operator``) owns every handoff and
+        can decide in place of its verifier, but not on an own delivery.
         """
         deps = request.app.state.deps
         agent = get_authenticated_agent()
@@ -3682,6 +3681,7 @@ def build_router() -> APIRouter:
                 verdict=body.verdict,
                 feedback=body.feedback,
                 claim_epoch=body.claim_epoch,
+                owner=caller == OPERATOR_AGENT_ID,
             )
 
         try:

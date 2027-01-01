@@ -108,11 +108,11 @@ def test_read_is_metadata_only_and_changes_no_table(db):
 @pytest.mark.parametrize("creator,claimant,target,verifier,can_act", [
     ("operator", "worker", {"strategy": "direct", "agent_id": "worker"}, {"kind": "creator"}, True),
     ("operator", "operator", {"strategy": "broadcast"}, {"kind": "creator"}, False),
-    ("creator", "worker", {"strategy": "direct", "agent_id": "worker"}, {"kind": "agent", "agent_id": "operator"}, False),
+    ("creator", "worker", {"strategy": "direct", "agent_id": "worker"}, {"kind": "agent", "agent_id": "operator"}, True),
     ("creator", "worker", {"strategy": "broadcast"}, {"kind": "agent", "agent_id": "operator"}, True),
     ("creator", "worker", {"strategy": "broadcast"}, {"kind": "capability", "capability": "review"}, False),
 ])
-def test_verification_uses_actual_verifier_visibility_and_anti_self(db, creator, claimant, target, verifier, can_act):
+def test_verification_uses_the_contracted_verifier_and_anti_self(db, creator, claimant, target, verifier, can_act):
     handoff(db, creator=creator, claimant=claimant, target=target, verifier=verifier)
     item = only(db, "verification_pending")[0]
     assert ("verify_handoff" in item["allowed_actions"]) is can_act

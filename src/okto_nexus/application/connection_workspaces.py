@@ -4,6 +4,7 @@ import hashlib
 import json
 
 from ..bootstrap.execution_authority import build_execution_access
+from ..domain.ids import project_label
 from ..errors import ErrorCode, OktoNexusError
 from .permissions import permission_set_for
 from .connection_catalog import _object
@@ -26,8 +27,8 @@ def list_connection_workspaces(deps, context, *, limit=100, after_workspace_id=N
         scope = {}
         fence = hashlib.sha256(json.dumps([server[0], context.authentication_source, context.actor_agent_id,
             context.credential_binding, principal, scope], sort_keys=True).encode()).hexdigest()
-        material = uow.connection.execute('SELECT COUNT(*),json_group_array(json_array(workspace_id,display_name)) '
-            'FROM (SELECT workspace_id,display_name FROM workspaces ORDER BY workspace_id)').fetchone()
+        material = uow.connection.execute('SELECT COUNT(*),json_group_array(json_array(workspace_id,display_name,root_realpath)) '
+            'FROM (SELECT workspace_id,display_name,root_realpath FROM workspaces ORDER BY workspace_id)').fetchone()
         revision = hashlib.sha256(material[1].encode()).hexdigest()
         if cursor is not None:
             try:
@@ -45,9 +46,10 @@ def list_connection_workspaces(deps, context, *, limit=100, after_workspace_id=N
                 after_workspace_id = saved['after']
             except (ValueError, TypeError, KeyError, UnicodeError):
                 raise OktoNexusError(ErrorCode.VALIDATION_ERROR, 'Invalid workspace listing cursor.', {}) from None
-        rows = uow.connection.execute('SELECT workspace_id,display_name FROM workspaces '
+        rows = uow.connection.execute('SELECT workspace_id,display_name,root_realpath FROM workspaces '
             'WHERE workspace_id>? ORDER BY workspace_id LIMIT ?', (after_workspace_id or '', limit + 1)).fetchall()
-        items = [dict(r) for r in rows[:limit]]
+        items = [dict(workspace_id=r['workspace_id'], display_name=project_label(r['display_name'], r['root_realpath']))
+                 for r in rows[:limit]]
     more = len(rows) > limit
     following = None
     if more:

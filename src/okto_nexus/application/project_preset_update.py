@@ -63,7 +63,7 @@ def authorization_effects(conn, agent_id, endpoint_id, current, configuration):
     predicate = 'e.agent_id=? AND (? OR e.endpoint_id=?)'
     connections = [dict(row) for row in conn.execute(
         "SELECT e.endpoint_id,b.binding_id,e.workspace_id,json_extract(e.public_config,'$.alias') AS alias,"
-        'w.display_name AS workspace_label FROM agent_endpoints e '
+        'project_label(w.display_name,w.root_realpath) AS workspace_label FROM agent_endpoints e '
         'LEFT JOIN execution_bindings b ON b.endpoint_id=e.endpoint_id '
         'LEFT JOIN workspaces w ON w.workspace_id=e.workspace_id WHERE ' + predicate + ' ORDER BY e.endpoint_id', args)]
     grants = [dict(row) for row in conn.execute('SELECT g.* FROM runtime_execution_grants g '
@@ -99,11 +99,11 @@ def review_in_uow(deps, context, uow, agent_id, binding_id):
                                origin['revision'] > project_preset.ORIGIN['revision']):
         raise conflict('This connection records a newer preset. Use compatible Server software; no downgrade was proposed.')
     public = current['public_config']
-    workspace = uow.connection.execute('SELECT display_name FROM workspaces WHERE workspace_id=?',
+    workspace = uow.connection.execute('SELECT project_label(display_name,root_realpath) AS label FROM workspaces WHERE workspace_id=?',
         (binding['workspace_id'],)).fetchone()
     folders = current.get('folders', {})
     configuration = project_preset.configuration(adapter_id=binding['adapter_id'],
-        project=folders.get('workspace_root', ''), label=workspace['display_name'],
+        project=folders.get('workspace_root', ''), label=workspace['label'] or binding['workspace_id'],
         provider_home=folders.get('provider_home'))
     configuration.update(execution_location=binding['execution_location'],
         runtime_enabled=current['runtime_policy']['runtime_enabled'],

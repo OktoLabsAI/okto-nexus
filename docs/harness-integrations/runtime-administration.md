@@ -498,9 +498,11 @@ policy before preparing the selected folders. The workspace mapping remains
 separate from agent identity.
 
 Remote and All also show a copyable `okto-nexus-connector connect --server=…
---agent=…` command. Supply the Server's HTTPS address reachable from the remote
-computer. The Connector prompts for the existing agent key and runtime choice;
-the copied command contains no credentials and does not request a runtime start.
+--agent=…` command. Supply the Server address that the remote computer reaches,
+for example `http://192.168.1.10:8202`. `okto-nexus serve` has no HTTPS, so use a
+network that you trust, a VPN or an SSH tunnel. The Connector prompts for the
+existing agent key and runtime choice; the copied command contains no credentials
+and does not request a runtime start.
 
 The keyless loopback dashboard uses `/api/v1/runtime-management` adapters for
 the canonical services, under existing local operator and origin checks. Public

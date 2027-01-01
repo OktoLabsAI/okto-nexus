@@ -38,3 +38,9 @@ export function formatRemaining(ms: number): string {
   if (totalMinutes > 0) return `${totalMinutes}m left`;
   return `${Math.max(1, Math.ceil(ms / 1000))}s left`;
 }
+
+/** The end of a range that a person chose in a field with minutes. Empty means that it stays open. */
+export function rangeEnd(value: string): string | null {
+  const minute = new Date(value).getTime();
+  return Number.isNaN(minute) ? null : new Date(minute + 59_999).toISOString();
+}

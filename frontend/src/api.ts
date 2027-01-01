@@ -905,6 +905,8 @@ export interface WorkspaceListItem {
 
 export interface OperatorStatus {
   configured: boolean; local: boolean; authenticated: boolean; username: string | null;
+  /** Where the person at the computer of Nexus opens it. Null: Nexus listens only on a network address. */
+  local_address: string | null;
 }
 
 export interface RuntimeUpdatePolicy {

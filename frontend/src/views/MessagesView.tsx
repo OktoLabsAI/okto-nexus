@@ -218,7 +218,7 @@ export function MessagesView({
         setHits(null);
         if (exc instanceof ApiError && exc.code === "EMBEDDINGS_UNAVAILABLE") {
           setSearchNote(
-            "Semantic search is unavailable: enable embedding_mode (stub/local) in Settings.",
+            "To search here, turn on “Search messages by meaning” in Advanced → System settings.",
           );
         } else {
           setSearchNote((exc as Error).message);

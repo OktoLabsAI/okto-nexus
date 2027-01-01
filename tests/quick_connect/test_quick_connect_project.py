@@ -240,6 +240,13 @@ def test_invalid_or_duplicate_directory_metadata_fails_closed(items):
         lambda *_: directory(items), 'server-a'))
 
 
+def test_project_without_a_name_does_not_hide_the_others(tmp_path):
+    # An agent of the dashboard makes such a project.
+    call = CanonicalReads(tmp_path, [workspace('w-a', 'app'), workspace('w-b', None)])
+    assert resolve(call, tmp_path, project_name='app')['workspace_id'] == 'w-a'
+    assert resolve(call, tmp_path, workspace_id='w-b')['label'] == 'w-b'
+
+
 def test_pagination_complete_and_revision_drift(tmp_path):
     pages = iter([directory([workspace('a', 'A')], more=True, cursor='page2', total=2),
                   directory([workspace('b', 'B')], total=2)])

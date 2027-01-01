@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 
 from ..errors import ErrorCode, OktoNexusError
 
@@ -53,3 +54,11 @@ def resolve_workspace_id(project_root: str) -> str:
     real = resolve_realpath(project_root)
     digest = hashlib.sha256(real.encode("utf-8")).hexdigest()
     return digest.lower()
+
+
+def project_label(display_name: str | None, root: str | None) -> str | None:
+    """The name that a person sees. Without an own one, it is the last part of the folder, never the path."""
+    if display_name:
+        return display_name
+    folder = re.split(r"[\\/]", (root or "").rstrip("\\/"))[-1][:120].strip()
+    return folder if folder and folder.isprintable() else None

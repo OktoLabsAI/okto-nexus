@@ -49,6 +49,9 @@ def project_directory(call, server_id):
             raise ConnectionError('PROJECT_CATALOG_UNCONFIRMED', 'The project directory changed; resolve it again.')
         revision, total = page['revision'], page['total']
         for row in page['items']:
+            if type(row) is dict and row.get('display_name') is None:
+                # Nexus knows no name and no folder for it. One such project must not hide the others.
+                row = row | {'display_name': row.get('workspace_id')}
             if (type(row) is not dict or type(row.get('workspace_id')) is not str
                     or not 1 <= len(row['workspace_id']) <= 160 or not row['workspace_id'].isprintable()
                     or row['workspace_id'] in seen or type(row.get('display_name')) is not str

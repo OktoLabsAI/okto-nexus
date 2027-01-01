@@ -33,6 +33,19 @@ def test_catalog_paginates_other_workspaces_and_enforces_discovery_permission(lo
     assert client.get('/v1/connections/workspaces',headers={'Authorization':'Bearer invalid'}).status_code in (401,403)
 
 
+def test_project_without_a_name_has_the_name_of_its_folder(local_setup):
+    deps, _, client, headers, *_ = local_setup
+    with deps.connection_factory.unit_of_work() as uow:
+        for identity, name, path in [('ws_a', None, '/server/private/shop'), ('ws_b', None, 'C:\\private\\blog\\'),
+                                     ('ws_c', 'Mine', '/server/private/other'), ('ws_d', None, None),
+                                     ('ws_e', None, '/'), ('ws_f', None, '/server/private/a\x1bb')]:
+            deps.repos.workspaces.upsert(uow, workspace_id=identity, display_name=name, root_realpath=path)
+    reply = client.get('/v1/connections/workspaces', headers=headers['operator'])
+    assert 'private' not in reply.text
+    assert {row['workspace_id']: row['display_name'] for row in reply.json()['items']} == dict(
+        ws_a='shop', ws_b='blog', ws_c='Mine', ws_d=None, ws_e=None, ws_f=None)
+
+
 def test_existing_workspace_keeps_identity_with_independent_connection_folder(local_setup):
     deps, _, _, _, _, _, root = local_setup
     with deps.connection_factory.unit_of_work() as uow:

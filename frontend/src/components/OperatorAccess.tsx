@@ -2,6 +2,11 @@ import { useSettingsDraft } from './SettingsDrafts';
 import { useEffect, useState } from "react";
 import { api, type OperatorStatus } from "../api";
 
+/** A new password signs out the remote sessions. The person at this computer keeps the access. */
+export function accountSaved(status: {authenticated: boolean}): string {
+  return status.authenticated ? "nexus-operator-login" : "nexus-auth-expired";
+}
+
 export function OperatorAccess({localOnly, fixed}: {localOnly: boolean; fixed: boolean}) {
   const [status, setStatus] = useState<OperatorStatus | null>(null);
   const [username, setUsername] = useState("");
@@ -25,8 +30,9 @@ export function OperatorAccess({localOnly, fixed}: {localOnly: boolean; fixed: b
         setPassword(""); setConfirm(""); setCurrent("");
         setUsername(username.trim()); setSaved(username.trim());
         setMessage("Operator access saved. Existing remote sessions have been signed out.");
-        setStatus(await api.operatorStatus());
-        window.dispatchEvent(new Event("nexus-auth-expired"));
+        const next = await api.operatorStatus();
+        setStatus(next);
+        window.dispatchEvent(new Event(accountSaved(next)));
         return true;
       } catch (exc) { setMessage((exc as Error).message); return false; }
       finally { setBusy(false); }

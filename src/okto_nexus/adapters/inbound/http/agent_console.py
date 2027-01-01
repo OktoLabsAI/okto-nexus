@@ -33,7 +33,6 @@ from .routes import (
     _run,
 )
 
-_RECHECK_SECONDS = 15.0
 _MAX_FRAME = 1024 * 1024
 _IDENTITY = {"name", "color", "avatar"}
 
@@ -142,8 +141,9 @@ async def _receive_input(ws: WebSocket, viewer) -> None:
 
 
 async def _watch_access(ws: WebSocket, _viewer) -> None:
+    """End as fast as the other streams of the dashboard."""
     while await _allowed(ws):
-        await anyio.sleep(_RECHECK_SECONDS)
+        await anyio.sleep(ws.app.state.sse_poll_seconds)
 
 
 def build_router() -> APIRouter:

@@ -219,6 +219,11 @@ def test_ns05_02(tmp_path):
         assert client.post(route, json={**body, "client_intent_id": "wrong-executor",
                                         "executor_id": "other"},
                            headers={"Authorization": f"Bearer {key}"}).status_code == 404
+        with deps.connection_factory.unit_of_work() as uow:
+            uow.connection.execute("UPDATE workspaces SET display_name=NULL,root_realpath='/private/shop'")
+        unnamed = client.post(route, json={**body, "client_intent_id": "unnamed"},
+                              headers={"Authorization": f"Bearer {key}"})
+        assert " for shop as assistant-alpha." in unnamed.json()["diff"]["summary"], unnamed.text
         with deps.connection_factory.unit_of_work(write=False) as uow:
             conn = uow.connection
             assert conn.execute("SELECT COUNT(*) FROM execution_bindings").fetchone()[0] == 0

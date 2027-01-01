@@ -56,7 +56,7 @@ WHERE o.server_id=:server_id AND o.action='turn.submit'
 CONNECTIONS = '''
 SELECT b.server_id,b.executor_id,b.binding_id,b.workspace_binding_id,
  w.workspace_id,e.agent_id,e.adapter_id AS harness_id,
- p.display_name AS workspace_label,x.label AS host_label,public.connect_id,
+ project_label(p.display_name,p.root_realpath) AS workspace_label,x.label AS host_label,public.connect_id,
  CASE WHEN json_valid(a.metadata) THEN CASE WHEN json_type(a.metadata,'$.display_name')='text'
    THEN json_extract(a.metadata,'$.display_name') END END AS agent_label
 FROM execution_bindings b

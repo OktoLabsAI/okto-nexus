@@ -179,7 +179,7 @@ def prepare_execution_binding(
         realization = conn.execute(
             "SELECT r.*,w.workspace_id,w.revision AS workspace_revision,"
             "w.status AS workspace_status,w.realization_handle,"
-            "s.display_name FROM execution_realizations r "
+            "project_label(s.display_name,s.root_realpath) AS display_name FROM execution_realizations r "
             "JOIN execution_workspace_bindings w ON w.server_id=r.server_id "
             "AND w.executor_id=r.executor_id AND "
             "w.workspace_binding_id=r.workspace_binding_id "

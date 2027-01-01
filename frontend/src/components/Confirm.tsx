@@ -4,6 +4,7 @@
 
 import { type ReactNode, useState } from "react";
 import { AgentActionModal, AgentModalFooter } from './AgentActionModal';
+import { useEscape } from '../hooks/useEscape';
 
 interface ConfirmState {
   title: string;
@@ -15,6 +16,7 @@ export function useConfirm({agentModal = false}: {agentModal?: boolean} = {}) {
   const [state, setState] = useState<ConfirmState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useEscape(state && !agentModal && !busy ? () => setState(null) : null);
 
   const dialog = state && agentModal ? <AgentActionModal title={state.title} onClose={() => setState(null)} guardChanges={false} busy={busy} compact testId="confirm-dialog">
     <div className="text-sm leading-relaxed">{state.body}</div>
