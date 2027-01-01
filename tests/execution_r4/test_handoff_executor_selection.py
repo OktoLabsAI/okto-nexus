@@ -130,7 +130,7 @@ def second_remote(onboarding, tmp_path, workspace_id):
 
 
 @asynccontextmanager
-async def running_pair(onboarding, records, tmp_path, *, managed_native=False):
+async def running_pair(onboarding, records, tmp_path, *, managed_native=False, slow=None):
     import nexus_connector_core
     import okto_nexus_connector
     from okto_nexus_connector.services.execution_selection import acknowledge_execution_binding
@@ -209,7 +209,7 @@ async def running_pair(onboarding, records, tmp_path, *, managed_native=False):
                 connector_id=connector_id, register_intent=intent,
                 credential_epoch=revisions.credential_epoch, agent_key=headers['subject']['Authorization'].removeprefix('Bearer '),
                 binary=str(binary), workspace_root=str(workspace_root),
-                real_native_child=managed_native,
+                real_native_child=managed_native, slow=slow or {},
                 source_roots=[str(Path(module.__file__).resolve().parents[1])
                     for module in (nexus_connector_core, okto_nexus_connector)] + site.getsitepackages() + [site.getusersitepackages()])
             configs.append(config)

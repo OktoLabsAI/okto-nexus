@@ -14,11 +14,13 @@ from .runtime_endpoint_selection import select_runtime_endpoint
 
 
 class RuntimeDeliveryPlanner:
-    def __init__(self, *, endpoints, outbox, agents, registry, config, observations=None, canonical_admit=None, capabilities=None):
+    def __init__(self, *, endpoints, outbox, agents, registry, config, observations=None, canonical_admit=None, capabilities=None,
+                 receives_inventory=lambda: True):
         self.endpoints, self.outbox, self.agents = endpoints, outbox, agents
         self.registry, self.config = registry, config
         self.observations = observations
         self.canonical_admit = canonical_admit
+        self.receives_inventory = receives_inventory
         self.capabilities = capabilities
         self.causality = RuntimeCausalityService(config=config, agents=agents, capabilities=capabilities)
 
@@ -195,6 +197,35 @@ class RuntimeDeliveryPlanner:
             texts.append({"message_id": row["message_id"], "subject": row["message_subject"], "body": row["message_body"]})
         return texts
 
+    @staticmethod
+    def _wait_for_earlier(uow, *, message, recipient_agent_id):
+        """A message must not pass an earlier one of the same conversation that still waits."""
+        from .runtime_policy import defaults, effective
+        policy = effective(uow.connection, recipient_agent_id)['session_policy']
+        if policy == 'one_shot' or not defaults(uow.connection)['automatic_recovery']:
+            return
+        if uow.connection.execute("SELECT 1 FROM runtime_pending_deliveries p JOIN message_deliveries d USING(delivery_id) "
+                "JOIN messages m USING(message_id) LEFT JOIN execution_message_origins origin USING(message_id) "
+                "WHERE p.status='waiting' AND d.recipient_agent_id=? AND m.from_agent_id=? AND m.workspace_id=? "
+                "AND m.created_at<? AND d.status='unread' AND d.consumer_kind IS NULL "
+                "AND (?<>'per_sender_session' OR COALESCE(origin.source_session_key,'')=?) "
+                "AND NOT EXISTS (SELECT 1 FROM runtime_handoff_notifications n WHERE n.message_id=m.message_id) LIMIT 1",
+                (recipient_agent_id, message.from_agent_id, message.workspace_id, message.created_at,
+                 policy, for_message(uow.connection, message.message_id))).fetchone():
+            raise OktoNexusError(ErrorCode.CONFLICT, "An earlier message to this agent still waits.",
+                                 {'blockers': ['earlier_message_waits']})
+
+    @staticmethod
+    def _hold(uow, error, *, context, delivery, now, authorization_revision, result_source):
+        """Keep the delivery until the computer is back. Every other refusal stays a refusal."""
+        from dataclasses import asdict
+        from .runtime_policy import defaults
+        from .runtime_recovery import short_interruption
+        if not short_interruption(error) or not defaults(uow.connection)['automatic_recovery']:
+            raise error
+        uow.connection.execute('INSERT OR IGNORE INTO runtime_pending_deliveries(delivery_id,context_json,authorization_revision,created_at,result_source_json) VALUES(?,?,?,?,?)',
+            (delivery.delivery_id,json.dumps(asdict(context)),authorization_revision,now,json.dumps(result_source) if result_source else None))
+
     def enqueue(self, uow, *, context, message, delivery, now, authorization_revision, result_source=None):
         # Legacy cooperative-trust messages still reach the logical inbox, but
         # cannot acquire execution authority from a sender ID in the payload.
@@ -227,17 +258,15 @@ class RuntimeDeliveryPlanner:
             candidates = self.candidates(uow, agent_id=delivery.recipient_agent_id, workspace_id=message.workspace_id,
                                          sender_agent_id=message.from_agent_id,
                                          source_session_key=for_message(uow.connection, message.message_id))
+            if candidates:
+                self._wait_for_earlier(uow, message=message, recipient_agent_id=delivery.recipient_agent_id)
         except OktoNexusError as error:
-            from .runtime_policy import defaults
-            if error.message != 'Delivery session requires reconciliation.' or not defaults(uow.connection)['automatic_recovery']:
-                raise
-            from dataclasses import asdict
-            uow.connection.execute('INSERT OR IGNORE INTO runtime_pending_deliveries(delivery_id,context_json,authorization_revision,created_at,result_source_json) VALUES(?,?,?,?,?)',
-                (delivery.delivery_id,json.dumps(asdict(context)),authorization_revision,now,json.dumps(result_source) if result_source else None))
-            return None
+            return self._hold(uow, error, context=context, delivery=delivery, now=now,
+                              authorization_revision=authorization_revision, result_source=result_source)
         if not candidates:
             return None
         endpoint, profile, session = select_runtime_endpoint(candidates)
+        uow.connection.execute('SAVEPOINT delivery_admission')
         if result_source:
             self.causality.admit_result_relay(uow, message_id=message.message_id,
                 source_result_id=result_source["result_id"], now=now)
@@ -268,7 +297,17 @@ class RuntimeDeliveryPlanner:
         if endpoint["protocol"] == "nxl-r4":
             if self.canonical_admit is None:
                 raise OktoNexusError(ErrorCode.CONFLICT, "Canonical delivery admission is unavailable.", {})
-            self.canonical_admit(uow, operation_id)
+            try:
+                self.canonical_admit(uow, operation_id)
+            except OktoNexusError as error:
+                # Another process on this store cannot know what is fresh.
+                if not self.receives_inventory():
+                    raise
+                uow.connection.execute('ROLLBACK TO delivery_admission')
+                uow.connection.execute('RELEASE delivery_admission')
+                return self._hold(uow, error, context=context, delivery=delivery, now=now,
+                                  authorization_revision=authorization_revision, result_source=result_source)
+        uow.connection.execute('RELEASE delivery_admission')
         if self.observations:
             for observer, observer_profile, observer_session in self.observer_candidates(uow,
                     agent_id=delivery.recipient_agent_id, workspace_id=message.workspace_id):

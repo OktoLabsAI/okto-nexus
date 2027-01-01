@@ -54,6 +54,7 @@ class DispatchReservation:
     owner_connection_generation: int | None = None
     session_input: bool = False
     session_control: bool = False
+    binding_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +99,8 @@ def reserve_execution_dispatch(
     opening_items: int = 28, opening_bytes: int = 256 * 1024,
     channel: ExecutionChannel | None = None,
     retained_operations: tuple[str, ...] = (),
+    attached_only: bool = False,
+    waiting_bindings: tuple[str, ...] = (),
 ) -> DispatchReservation | None:
     """Reserve one exact row/byte cost before a dispatcher starts a task.
 
@@ -201,7 +204,7 @@ def reserve_execution_dispatch(
                 if count >= max(1, max_items - 1)]
             placeholders = ",".join("?" for _ in actions)
             row = conn.execute(
-                "SELECT o.operation_id,o.attempt_no,"
+                "SELECT o.operation_id,o.attempt_no,p.binding_id,"
                 "length(CAST(p.semantic_payload AS BLOB)) AS byte_cost "
                 "FROM execution_dispatch_outbox o JOIN execution_operations p "
                 "ON p.server_id=o.server_id AND p.executor_id=o.executor_id "
@@ -243,6 +246,18 @@ def reserve_execution_dispatch(
                 "AND NOT EXISTS (SELECT 1 FROM execution_agent_recovery r JOIN execution_executors e USING(server_id,executor_id) "
                 "WHERE r.server_id=p.server_id AND r.executor_id=p.executor_id AND r.agent_id=p.subject_agent_id "
                 "AND (r.state<>'READY' OR r.generation<>e.generation)) "
+                # A computer attaches its agents one by one after it is back.
+                # Until then the work waits, as it does for an offline computer.
+                "AND (? OR NOT EXISTS (SELECT 1 FROM execution_executors host "
+                "JOIN execution_bindings b USING(server_id,executor_id) "
+                "JOIN agent_endpoints ep ON ep.endpoint_id=b.endpoint_id "
+                "WHERE host.server_id=p.server_id AND host.executor_id=p.executor_id AND host.kind='remote' "
+                "AND b.binding_id=p.binding_id AND ep.enabled=1 AND ep.activation_state='approved' "
+                "AND NOT EXISTS (SELECT 1 FROM execution_control_lanes attached "
+                "WHERE attached.server_id=b.server_id AND attached.executor_id=b.executor_id "
+                "AND attached.binding_id=b.binding_id AND attached.connection_id=host.owner_instance_id "
+                "AND attached.connection_generation=host.generation))) "
+                "AND (?='control' OR p.binding_id NOT IN (SELECT value FROM json_each(?))) "
                 "AND p.action IN (" + placeholders + ") "
                 + ("AND (" + pool_open + ") " if lane == 'opening' else
                    "AND NOT (" + pool_open + ") " if lane == 'regular' else "") +
@@ -292,7 +307,7 @@ def reserve_execution_dispatch(
                 "AND earlier.status NOT IN ('REJECTED','CANCELLED','FAILED_FINAL')) "
                 "ORDER BY p.created_at,p.operation_id LIMIT 1",
                 (server_id, executor_id, utc_now_iso(), json.dumps(capped_agents), lane, retained,
-                 *actions, remaining),
+                 lane == 'control' or not attached_only, lane, json.dumps(waiting_bindings), *actions, remaining),
             ).fetchone()
             if row is None:
                 continue
@@ -323,7 +338,7 @@ def reserve_execution_dispatch(
                 row["attempt_no"] + 1, reservation_class, cost,
                 channel.connection_id if channel else None,
                 channel.connection_generation if channel else None,
-                linked_input is not None, linked_control is not None)
+                linked_input is not None, linked_control is not None, row["binding_id"])
     return None
 
 

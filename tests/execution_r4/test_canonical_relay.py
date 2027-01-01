@@ -119,8 +119,10 @@ def test_relay_stops_at_persistent_budget_without_losing_output(relay_pair, monk
     assert sum(len(peer.sent) for peer in peers) == expected
 
 
+@pytest.mark.parametrize('stage', ['selection', 'admission'])
 @pytest.mark.parametrize('expired', [False, True])
-def test_a_relay_that_waited_for_its_recipient_records_its_outcome(relay_pair, monkeypatch, expired):
+def test_a_relay_that_waited_for_its_recipient_records_its_outcome(relay_pair, monkeypatch, expired, stage):
+    from okto_nexus.application import execution_domain_delivery
     from okto_nexus.application.runtime_delivery import RuntimeDeliveryPlanner
     from okto_nexus.errors import ErrorCode, OktoNexusError
     from test_agent_recovery_isolation import eventually
@@ -131,7 +133,17 @@ def test_a_relay_that_waited_for_its_recipient_records_its_outcome(relay_pair, m
         if recovering[0] and agent_id == 'caller':
             raise OktoNexusError(ErrorCode.CONFLICT, 'Delivery session requires reconciliation.', {})
         return candidates(self, uow, agent_id=agent_id, **kwargs)
-    monkeypatch.setattr(RuntimeDeliveryPlanner, 'candidates', select)
+    admission = execution_domain_delivery.admit_domain_delivery
+    def admit(uow, *, operation_id, **kwargs):
+        if recovering[0] and uow.connection.execute('SELECT ep.agent_id FROM delivery_outbox o JOIN agent_endpoints ep '
+                'USING(endpoint_id) WHERE o.operation_id=?', (operation_id,)).fetchone()[0] == 'caller':
+            raise OktoNexusError(ErrorCode.CONFLICT, 'The host must publish a fresh inventory.',
+                                 {'blockers': ['inventory_not_fresh']})
+        return admission(uow, operation_id=operation_id, **kwargs)
+    if stage == 'selection':
+        monkeypatch.setattr(RuntimeDeliveryPlanner, 'candidates', select)
+    else:
+        monkeypatch.setattr(execution_domain_delivery, 'admit_domain_delivery', admit)
 
     def relay():
         with setup[0].connection_factory.unit_of_work(write=False) as uow:
