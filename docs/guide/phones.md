@@ -25,8 +25,9 @@ You can connect up to 20 phones. **Phones** shows when each one was connected, a
 
 ## Use it away from home
 
-A server connects the phone and your computer. At first, only invited e-mail addresses can use it. If **Phones** shows no
-**Sign in**, this Nexus knows no sign-in service.
+A server connects the phone and your computer. This part is still in beta: only invited e-mail addresses can use it, and we
+let more people in step by step. To take part, ask for access at oktolabsai@gmail.com. If **Phones** shows no **Sign in**,
+this Nexus knows no sign-in service.
 
 1. On the computer that runs Nexus, open **Phones** and select **Sign in**. Use the Google account or the e-mail address and
    password of your invitation.

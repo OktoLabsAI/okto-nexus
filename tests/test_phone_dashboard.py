@@ -126,7 +126,7 @@ def test_a_person_signs_in_and_out(world, tmp_path):  # noqa: F811
                 expect(box).to_contain_text("Signed in as ana@example.com. Connect a phone, and the app also works away from home.")
                 assert page.url == address.replace("127.0.0.1", host) + "/"  # No code, and a reload does not come back to this page.
                 box.get_by_role("button", name="Sign out").click()
-                expect(box).to_contain_text("With an invitation you can also use the app away from home. " + LOCAL_ONLY)
+                expect(box).to_contain_text("Using the app away from home is still in beta, for invited people. " + LOCAL_ONLY)
             # An answer of the service that is an attack.
             page.route("**/phones/sign-in", lambda route: route.fulfill(json={"data": {"address": "javascript:document.title='run'"}}))
             box.get_by_role("button", name="Sign in").click()

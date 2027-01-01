@@ -30,8 +30,10 @@ _LOG = logging.getLogger(__name__)
 
 #: What the page says after a try, before ``LOCAL_ONLY``. The second sentence needs the contact of the service.
 _NOT_SIGNED_IN = {
-    "": ("With an invitation you can also use the app away from home.",),
-    "not_invited": ("{who} is not invited yet. Use exactly the address of your invitation.", "No invitation? Write to {contact}."),
+    "": ("Using the app away from home is still in beta, for invited people.",),
+    "not_invited": ("{who} has no access yet. Using the app away from your Wi-Fi is still in beta, and we let more people in step by step. "
+                    "If we invited you, sign in with exactly that address.",
+                    "Would you like to take part? Ask for access at {contact}, and we will review your request."),
     "not_confirmed": ("{who} is not confirmed, so it cannot be used here.", "To ask why, write to {contact}."),
     "too_many": ("This account signed in too often. Try again in a few days.",),
     "no_answer": ("The server does not answer now. Try again later.",),
