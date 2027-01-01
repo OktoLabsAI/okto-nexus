@@ -41,6 +41,16 @@ _MEDIA_TYPES = {
     "text": "text/plain",
     "html": "text/html",
 }
+#: The list of the system differs: Windows with Python 3.11 knows no Markdown, and Excel renames CSV there.
+_MEDIA_TYPES_BY_EXTENSION = {
+    ".md": "text/markdown",
+    ".markdown": "text/markdown",
+    ".csv": "text/csv",
+    ".webp": "image/webp",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
 
 
 def _segment(value: str, *, fallback: str) -> str:
@@ -161,6 +171,7 @@ class LocalArtifactStore:
             size_bytes = temp_payload.stat().st_size
             media_type = (
                 _MEDIA_TYPES.get(artifact_type)
+                or _MEDIA_TYPES_BY_EXTENSION.get(Path(filename).suffix.lower())
                 or mimetypes.guess_type(filename)[0]
                 or "application/octet-stream"
             )

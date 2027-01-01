@@ -20,6 +20,8 @@ Database migration 202. Core is 0.0.21 and Connector is 0.0.21. Update the Conne
 - Find the files of an agent by the name that you gave the agent, and not only by its id. Your own files are under `you`.
 - A file keeps its ending when its name has only letters that Nexus does not keep, or is very long. Before, `отчёт.pdf` became
   a file without a type.
+- Give Markdown, CSV, WebP and Office files their type on every system. On Windows with Python 3.11, a Markdown
+  file had none.
 - No other page can show the dashboard in a frame.
 - Show the exit code of a program that ended in a terminal, as the field `exit`.
 

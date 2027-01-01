@@ -676,6 +676,17 @@ def test_a_name_keeps_its_ending(migrated_factory, tmp_config, tmp_path, name, f
     assert media_type is None or detail["media_type"] == media_type
 
 
+@pytest.mark.parametrize(("name", "media_type"), [
+    ("plan.md", "text/markdown"), ("PLAN.MD", "text/markdown"), ("sales.csv", "text/csv"), ("bag.webp", "image/webp"),
+    ("sales.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), ("notes.unknown", "application/octet-stream"),
+])
+def test_a_usual_file_has_its_type_on_a_system_that_does_not_know_it(migrated_factory, tmp_config, tmp_path, monkeypatch, name, media_type):
+    monkeypatch.setattr("mimetypes.guess_type", lambda *_args, **_options: (None, None))
+    svc = make_service(migrated_factory, tmp_config, StubClock(), emitter=RecordingEmitter())
+    put = svc.artifact_put(project_root=mkroot(tmp_path), artifact_type="file", name=name, content="x", agent_id="writer")
+    assert svc.get_for_operator(workspace_id=put["workspace_id"], artifact_id=put["artifact_id"])["media_type"] == media_type
+
+
 def test_get_not_found(migrated_factory, tmp_config, tmp_path):
     svc = make_service(
         migrated_factory, tmp_config, StubClock(), emitter=RecordingEmitter()
