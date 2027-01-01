@@ -10,7 +10,7 @@
     "62028": "node /Users/maheidem/Documents/dev/claude-code-management/plugin-development/maheidem-plugins/plugins/pi-delegate/scripts/pi-mcp-server.mjs",
     "62044": "node /opt/homebrew/bin/reddit-mcp",
     "62130": "npm exec @marcos-heidemann/waha-mcp-server",
-    "62166": "/usr/local/bin/portainer-mcp -server 192.168.31.154:9443 -token ptr_R4wEUwgp2eoH6AF5cVf7FNEhUJioqw091P+DvvWJsKc= -disable-version-check -tools /Users/maheidem/.config/portainer-mcp/tools.yaml",
+    "62166": "/usr/local/bin/portainer-mcp -server 192.168.31.154:9443 -token [removed] -disable-version-check -tools /Users/maheidem/.config/portainer-mcp/tools.yaml",
     "62168": "node /opt/homebrew/bin/codegraph serve --mcp",
     "62165": "node /Users/maheidem/.npm/_npx/cfb3e7bc14683d46/node_modules/.bin/linkedin-mcp-server",
     "62212": "node /Users/maheidem/.npm/_npx/5dee8ab85cb8f2ba/node_modules/.bin/nanobanana-mcp",
