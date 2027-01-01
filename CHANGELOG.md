@@ -12,6 +12,7 @@ Database migration 202.
   version has no address of one. The server passes on encrypted bytes and cannot read them. See [Phones](docs/guide/phones.md).
 - See the files that agents uploaded on your phone too. They go out in pieces, so a large file does not fill
   the memory of Nexus.
+- Each file of a message also has the field `filename`, because the name that an agent gives can be without an ending.
 - No other page can show the dashboard in a frame.
 - Show the exit code of a program that ended in a terminal, as the field `exit`.
 
