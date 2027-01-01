@@ -4,8 +4,8 @@
 With the mobile app you see your agents, write to them, open their terminals and answer what waits for you.
 The agents stay on your computer.
 
-Without a server address, the app works only in your local network. To use it
-[away from home](#use-it-away-from-home), you need the address of a server.
+Without the sign-in, the app works only in your local network. To use it
+[away from home](#use-it-away-from-home) too, you need an invitation.
 
 ## Switch it on
 
@@ -25,20 +25,30 @@ You can connect up to 20 phones. **Phones** shows when each one was connected, a
 
 ## Use it away from home
 
-A server connects the phone and your computer:
+A server connects the phone and your computer. At first, only invited e-mail addresses can use it. If **Phones** shows no
+**Sign in**, this Nexus knows no sign-in service.
 
-1. In **System settings**, enter the **Server address** that you received, for example `relay1.example.com`.
-2. **Phones** shows if Nexus is connected. If the server does not know this computer yet, select **Copy number** there and send
-   the number to the person who runs the server. When the server knows it, select **Try again**.
-3. Open the app once at home. The phone then learns the server. A new QR code has it already.
+1. On the computer that runs Nexus, open **Phones** and select **Sign in**. Use the Google account or the e-mail address and
+   password of your invitation.
+2. Open the app once at home. The phone then learns the server. A new QR code has it already.
 
-The server passes on encrypted data and cannot read it. It sees when your phone and your computer are connected, their
-network addresses and how much they send. Your computer opens no port to the internet.
+The sign-in counts for this computer and all its phones. Nobody signs in on a phone. **Phones** shows if the app works away
+from home, or why not.
+
+Nexus saves no password and no token of your account. Before you select **Sign in**, it contacts neither the sign-in service
+nor the server. The server passes on encrypted data and cannot read it. It sees when your phone and your computer are
+connected, their network addresses and how much they send. Your computer opens no port to the internet.
+
+**Sign out** on the same page ends the use away from home at once, for all phones of this computer. At home, they stay connected.
+
+Is Nexus on a computer without a screen? [Open it through an SSH tunnel](settings.md#use-everything-also-from-another-network),
+and sign in there. To use a server of your own, see `OKTO_NEXUS_MOBILE_SERVER_ADDRESS` in the
+[technical reference](https://github.com/OktoLabsAI/okto-nexus/blob/main/docs/reference.md#serve-only-and-transport-specific-settings).
 
 ## What a phone may do
 
 A phone that you allowed is like you at the computer: it can use terminals and the Administrator, and also delete
-agents. So allow only your own phones, with a screen lock. A phone cannot change the two settings of the mobile app.
+agents. So allow only your own phones, with a screen lock. A phone cannot switch the mobile app on or off, and it cannot sign in or out.
 
 ## A lost phone
 
@@ -52,7 +62,10 @@ If you switch the mobile app off, all phones lose the connection. They stay in t
 - At home, phone and computer must be in the same network. A guest network often separates them.
 - A firewall on the computer must allow port 8211. If another program uses that port, **Phones** says so. Close that program,
   or start Nexus with `--mobile-port` and another number, and connect the phone again.
-- Away from home, look at **Phones**. It says if the server answers. **Try again** starts at once.
-- You can connect and remove phones only on the computer that runs Nexus.
+- Away from home, the app needs the [sign-in](#use-it-away-from-home). Look at **Phones**: it says if the server answers.
+  **Try again** starts at once.
+- **Phones** says that another computer has a copy of this Nexus: you copied its data folder. Select **Use this computer too**
+  and sign in, and then open the app once at home. If you do not know that computer, sign out and sign in again.
+- You can connect and remove phones, sign in and sign out only on the computer that runs Nexus.
 - If the app says that this is another computer, the certificate of Nexus is new, for example after you deleted its folder.
   Connect the phone again.

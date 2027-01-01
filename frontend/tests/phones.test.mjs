@@ -34,53 +34,54 @@ const html = (component, props) => renderToStaticMarkup(React.createElement(comp
 const words = markup => markup.replace(/<[^>]+>/g, '').replaceAll('&#x27;', "'").replaceAll('&quot;', '"');
 const none = () => {};
 
-// The four texts of the section "On and off" of phone-port.md that Nexus shows. The owner decided them.
-const FIELD_EMPTY = 'Without a server address, the app works only in your local network.';
-const FIELD_SET = 'The app also works away from home, through this server.';
-const PAGE = 'The app works only in your local network. To use it away from home, enter a server address in System settings.';
+// Nexus writes the sentence. The owner wants it on the page without a click while nobody is signed in.
+const LOCAL = 'The app works only in your local network.';
+const HOME = 'The app works in your local network.', AWAY = ' To use it away from home too, sign in on the page Phones.';
 
 const server = (state, patch = {}) => ({state, address: 'relay1.example.com', computer: 'm3dzx6qzbbxcgkdjrozwdszhh4', reason: null, text: `About ${state}.`, ...patch});
-const off = server('off', {address: null, computer: null, text: PAGE});
-const list = (patch = {}) => ({enabled: true, phones: [], pending: null, expects_seconds: 0, port: 8211, problem: null, server: off, ...patch});
-const phone = (patch = {}) => ({id: 'a', name: "Ana's phone", model: 'Pixel 9', app_version: '0.1.0', created_at: '2026-12-31T10:00:00Z', last_seen_at: null, online: false, ...patch});
-const page = (data, patch = {}) => html(PhonesPage, {data, error: null, connecting: false, onLoad: none, onSettings: none, onConnect: none, onTryServer: none, onPhone: none, ...patch});
+const account = (state, patch = {}) => ({state, email: state === 'in' ? 'ana@example.com' : null, connection: state === 'in' ? 'connected' : null, text: state === 'in' ? 'Signed in as ana@example.com. About it.' : LOCAL,
+  works: state === 'in', problem: false, button: null, failed: null, ...patch});
+const list = (patch = {}) => ({enabled: true, phones: [], pending: null, expects_seconds: 0, port: 8211, problem: null, way: 'sign_in', server: null, sign_in: account('out'), ...patch});
+const phone = (patch = {}) => ({id: 'a', name: "Ana's phone", model: 'Pixel 9', app_version: '0.1.0', created_at: '2026-12-31T10:00:00Z', last_seen_at: null, online: false, open_at_home: false, ...patch});
+const page = (data, patch = {}) => html(PhonesPage, {data, error: null, connecting: false, onLoad: none, onSettings: none, onConnect: none, onTryServer: none, onSignIn: none, onSignOut: none, onPhone: none, ...patch});
 const steps = (step, patch = {}) => html(ConnectSteps, {step, list: list(), qr: 'okto-nexus-phone:1?f=x', busy: false, failure: null, onDecide: none, onNewCode: none, ...patch});
 
-test('without a server address, the settings, the page and the window with the QR code say that the app works only at home', () => {
-  const field = value => words(html(SettingField, {item: {key: 'mobile_server_address', type: 'text', value, default: '', editable: true}, draft: undefined, onChange: none}));
-  assert.ok(field('').includes(FIELD_EMPTY)); assert.ok(!field('').includes(FIELD_SET));
-  assert.ok(field('relay1.example.com').includes(FIELD_SET)); assert.ok(!field('relay1.example.com').includes(FIELD_EMPTY));
-  assert.equal(layout.serverAddressHelp('  '), FIELD_EMPTY);
-  // Above the list and before the QR code, with and without phones.
-  for (const data of [list(), list({phones: [phone()]})]) assert.ok(words(page(data)).includes(PAGE));
-  const listed = page(list({phones: [phone()]})), shown = steps('scan');
-  assert.ok(words(listed.slice(0, listed.indexOf('phone-list'))).includes(PAGE));
-  assert.ok(words(shown.slice(0, shown.indexOf('qr-picture'))).includes(PAGE));
-  for (const state of ['waiting', 'connecting', 'connected', 'no_answer', 'unknown', 'refused']) {
-    const other = list({server: server(state), phones: [phone()]});
-    for (const markup of [page(other), steps('scan', {list: other})]) assert.doesNotMatch(words(markup), /only in your local network/);
+test('without a sign-in, the page and the window with the QR code say that the app works only at home', () => {
+  // Above the list and before the QR code, with and without phones, and without a click.
+  for (const state of ['none', 'out', 'ended']) for (const mine of [[], [phone()]]) {
+    const data = list({phones: mine, sign_in: account(state)}), listed = page(data), shown = steps('scan', {list: data});
+    assert.ok(words(mine.length ? listed.slice(0, listed.indexOf('phone-list')) : listed).includes(LOCAL));
+    assert.ok(words(shown.slice(0, shown.indexOf('qr-picture'))).includes(LOCAL));
+    assert.equal(/>Sign in</.test(listed), state !== 'none'); assert.doesNotMatch(listed, /Sign out/);
   }
-  // The text of the page comes from the Server.
-  assert.ok(readFileSync(new URL('../../src/okto_nexus/adapters/outbound/phone_relay.py', import.meta.url), 'utf8').includes(PAGE));
+  for (const other of [list({sign_in: account('in'), phones: [phone()]}), list({way: 'own', server: server('connected'), sign_in: null, phones: [phone()]})])
+    for (const markup of [page(other), steps('scan', {list: other})]) assert.ok(!words(markup).includes(LOCAL));
+  assert.ok(readFileSync(new URL('../../src/okto_nexus/application/phone_account.py', import.meta.url), 'utf8').includes(`LOCAL_ONLY = "${LOCAL}"`));
 });
 
-test('the settings show the address only while the app is on, and never in the expert view', () => {
-  const items = on => [{key: 'mobile_app_enabled', group: 'mobile', value: on}, {key: 'mobile_server_address', group: 'mobile', value: ''}];
-  const keys = (on, drafts) => layout.mobileItems(items(on), drafts).map(item => item.key);
-  assert.deepEqual(keys(false), ['mobile_app_enabled']);
-  assert.deepEqual(keys(false, {mobile_app_enabled: true}), ['mobile_app_enabled', 'mobile_server_address']);
-  assert.deepEqual(keys(true, {mobile_app_enabled: false}), ['mobile_app_enabled']);
-  assert.deepEqual(layout.mobileItems([]), []);
-  for (const item of items(true)) assert.equal(layout.expertTab(item), null);
+test('the page of the sign-in has the text of Nexus and the buttons for it', () => {
+  const box = patch => page(list({sign_in: account('in', patch)})), buttons = markup => [...markup.slice(markup.indexOf('phone-sign-in')).split('</section>')[0].matchAll(/<button[^>]*>([^<]*)</g)].map(found => found[1]);
+  assert.deepEqual(buttons(box()), ['Sign out']); assert.match(words(box()), /Signed in as ana@example\.com\. About it\./);
+  assert.deepEqual(buttons(box({connection: 'trying', problem: true, button: 'try_again'})), ['Try again', 'Sign out']);
+  assert.deepEqual(buttons(box({connection: 'trying', problem: true, button: 'use_here'})), ['Use this computer too', 'Sign out']);
+  assert.deepEqual(buttons(box({connection: 'trying', problem: true})), ['Sign out']);
+  assert.match(box({failed: 'The sign-in did not finish.'}), /role="alert"[^>]*>The sign-in did not finish\.</);
+  assert.match(box({text: '<img src=x>'}), /&lt;img src=x&gt;/);
+  const away = 'Open the app once at home, so that it also works away from home.';
+  assert.ok(words(page(list({sign_in: account('in'), phones: [phone({open_at_home: true})]}))).includes(away));
+  assert.ok(!words(page(list({sign_in: account('in'), phones: [phone()]}))).includes(away));
 });
 
-test('the address is a text field, and the reason of a refusal belongs to it', () => {
-  const field = patch => html(SettingField, {item: {key: 'mobile_server_address', type: 'text', value: '', default: '', editable: true}, draft: 'http://x', onChange: none, ...patch});
-  assert.match(field(), /type="text"[^>]*value="http:\/\/x"/); assert.match(field(), /<label for="setting-input-mobile_server_address"[^>]*>Server address/);
-  const wrong = field({problem: 'Enter only the name.'});
-  assert.match(wrong, /aria-invalid="true" aria-describedby="setting-input-mobile_server_address-problem"/);
-  assert.match(wrong, /id="setting-input-mobile_server_address-problem"[^>]*>Enter only the name\./);
-  assert.ok(!words(wrong).includes(FIELD_SET));
+test('the dashboard goes only to a login page with https', () => {
+  assert.ok(phones.isLoginPage('https://login.example.com/oauth2/authorize?x'));
+  for (const wrong of ['javascript:alert(1)', 'http://login.example.com', ' https://x', '//x', '', 'data:text/html,x', 'HTTPS://x']) assert.ok(!phones.isLoginPage(wrong), wrong);
+});
+
+test('the settings have only the switch, and say how to use the app away from home when Nexus knows a service', () => {
+  const field = more => words(html(SettingField, {item: {key: 'mobile_app_enabled', type: 'bool', value: false, default: false, editable: true}, draft: undefined, onChange: none, more}));
+  assert.equal(field(), 'Enable the mobile app' + HOME); assert.equal(field(layout.SIGN_IN_HELP), 'Enable the mobile app' + HOME + AWAY);
+  assert.deepEqual(Object.keys(layout.MOBILE), ['mobile_app_enabled']);
+  assert.equal(layout.expertTab({key: 'mobile_app_enabled', group: 'mobile', value: true}), null);
 });
 
 test('a page without phones has one button, and a page with phones shows each one', () => {
@@ -95,24 +96,26 @@ test('a page without phones has one button, and a page with phones shows each on
 });
 
 test('each problem says what it is and what to do', () => {
-  assert.match(words(page(list({enabled: false, server: null}))), /The mobile app is off\. To use it, enable it in System settings\./);
-  assert.doesNotMatch(page(list({enabled: false, server: null})), /Connect a phone/);
+  assert.match(words(page(list({enabled: false, sign_in: null}))), /The mobile app is off\. To use it, enable it in System settings\./);
+  assert.doesNotMatch(page(list({enabled: false, sign_in: null})), /Connect a phone/);
   assert.match(page(list({problem: 'Another program uses port 8211.'})), /role="alert"[^>]*>Another program uses port 8211\. Nexus tries again by itself\./);
   assert.match(page(null, {error: phones.saidWhy(new TypeError('Failed to fetch'))}), /role="alert"[^>]*>Nexus does not answer\..*Try again/);
   assert.equal(phones.saidWhy(new ApiError(409, 'CONFLICT', 'The mobile app is off.')), 'The mobile app is off.');
   assert.match(page(list({pending: {id: 'p', name: 'Pixel 9', model: '', code: 'A6Q-6VR'}})), /role="status".*Pixel 9<\/b> wants to connect.*Review/);
   assert.doesNotMatch(page(list({pending: {id: 'p', name: 'Pixel 9', model: '', code: 'A6Q-6VR'}}), {connecting: true}), /Review/);
-  const before = globalThis.location; globalThis.location = {port: '8202'};
-  try {assert.match(words(html(PhonesElsewhere, {})), /only on the computer of Nexus.*http:\/\/127\.0\.0\.1:8202/s);} finally {globalThis.location = before;}
+  const elsewhere = html(PhonesElsewhere, {});
+  assert.match(words(elsewhere).replace(/\s+/g, ' '), /Phones and the sign-in are only available on the computer of Nexus\. Is it somewhere else\? See how to open it from here\./);
+  const [, file, place] = elsewhere.match(/href="https:\/\/github\.com\/OktoLabsAI\/okto-nexus\/blob\/main\/([^#"]+)#([^"]+)"/);
+  const titles = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8').match(/^#+ .*$/gm).map(title => title.replace(/^#+ /, '').toLowerCase().replace(/[^a-z0-9 -]/g, '').replaceAll(' ', '-'));
+  assert.ok(titles.includes(place), place);
 });
 
 test('the server box shows the number of the computer, and a way to try again only when that can help', () => {
-  const box = (state, patch) => page(list({server: server(state, patch)}));
+  const box = (state, patch) => page(list({way: 'own', sign_in: null, server: server(state, patch)}));
   for (const state of ['no_answer', 'unknown', 'refused']) {
     assert.match(box(state), /Try again/); assert.match(box(state), /aria-label="Copy number"/); assert.match(box(state), /At home, the app works without this server\./);
   }
   for (const state of ['waiting', 'connecting', 'connected']) {assert.doesNotMatch(box(state), /Try again/); assert.match(box(state), /m3dzx6qzbbxcgkdjrozwdszhh4/);}
-  assert.doesNotMatch(box('off', {address: null, computer: null, text: PAGE}), /Copy number|Try again/);
   assert.match(box('no_answer', {reason: 'There was no answer in time.'}), /There was no answer in time\./);
   assert.doesNotMatch(box('refused', {reason: 'blocked'}), /blocked/);
 });
@@ -136,8 +139,10 @@ test('the code is easy to compare, also for a screen reader, and both answers ar
 });
 
 test('the phone must be at home, unless the server works', () => {
-  assert.match(phones.phonePlace(off), /^The phone must be in the same network/); assert.equal(phones.phonePlace(server('connected')), null);
-  for (const state of ['no_answer', 'unknown', 'refused']) assert.match(phones.phonePlace(server(state)), /^The server does not work now, so the phone must/);
+  const own = state => phones.phonePlace({server: server(state), sign_in: null}), signedIn = connection => phones.phonePlace({server: null, sign_in: account('in', {connection})});
+  for (const text of [own('waiting'), signedIn('idle'), signedIn('connecting'), phones.phonePlace(list())]) assert.match(text, /^The phone must be in the same network/);
+  for (const text of [own('connected'), signedIn('connected')]) assert.equal(text, null);
+  for (const text of [own('no_answer'), own('unknown'), own('refused'), signedIn('trying')]) assert.match(text, /^The server does not work now, so the phone must/);
 });
 
 test('the QR picture has every dot, a white edge and equal dots', () => {

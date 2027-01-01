@@ -22,9 +22,9 @@ from cryptography.x509.oid import NameOID
 from phone_client import free_port
 
 
-def authority(folder: Path, name: str = "localhost") -> tuple[Path, Path, Path]:
-    """``(authority, certificate, key)`` for a server with this name."""
-    now = datetime.now(UTC)
+def authority(folder: Path, name: str = "localhost", *, days: int = 0) -> tuple[Path, Path, Path]:
+    """``(authority, certificate, key)`` for a server with this name. ``days``: as if it was made on another day."""
+    now = datetime.now(UTC) + timedelta(days=days)
 
     def certificate(subject, issuer, key, signer, *, ca):
         builder = (x509.CertificateBuilder().subject_name(subject).issuer_name(issuer).public_key(key.public_key())
@@ -54,8 +54,8 @@ def authority(folder: Path, name: str = "localhost") -> tuple[Path, Path, Path]:
 class SmallRelay:
     """``answer`` is what a computer hears after its hello, or None for silence. Everything runs in the loop of the test."""
 
-    def __init__(self, folder: Path, *, name="localhost"):
-        self.authority, certificate, key = authority(folder, name)
+    def __init__(self, folder: Path, *, name="localhost", days=0):
+        self.authority, certificate, key = authority(folder, name, days=days)
         self._context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self._context.load_cert_chain(certificate, key)
         self.port, self.name = free_port(), name

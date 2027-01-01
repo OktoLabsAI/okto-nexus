@@ -17,16 +17,10 @@ export const ACCESS: typeof ESSENTIAL = {
 };
 /** The mobile app has its own panel. */
 export const MOBILE: typeof ESSENTIAL = {
-  mobile_app_enabled: {label: 'Enable the mobile app', help: 'Use Nexus from your phone. While it is off, Nexus opens no port and no connection for phones.'},
-  mobile_server_address: {label: 'Server address', help: ''},
+  mobile_app_enabled: {label: 'Enable the mobile app', help: 'The app works in your local network.'},
 };
-/** The address appears only while the app is on, or will be after saving. */
-export const mobileItems = (items: SettingItem[], values: Record<string, unknown> = {}): SettingItem[] => {
-  const app = items.find(item => item.key === 'mobile_app_enabled'), address = items.find(item => item.key === 'mobile_server_address');
-  return !app ? [] : address && (values[app.key] ?? app.value) ? [app, address] : [app];
-};
-export const serverAddressHelp = (address: unknown): string => String(address ?? '').trim()
-  ? 'The app also works away from home, through this server.' : 'Without a server address, the app works only in your local network.';
+/** After the text of the switch, when this Nexus has an address of a sign-in service. */
+export const SIGN_IN_HELP = ' To use it away from home too, sign in on the page Phones.';
 /** Every setting that has the words of a person. */
 export const NAMED: typeof ESSENTIAL = {...ESSENTIAL, ...ACCESS, ...MOBILE};
 const SECURITY = ['trust_mode', 'transport_security', 'remote_machine_policy', 'connection_key_ttl_seconds', 'poll_token_ttl_seconds', 'expose_workspace_path'];

@@ -3742,14 +3742,13 @@ def build_router() -> APIRouter:
             if "dashboard_local_only" in body and not dashboard_allowed(request):
                 # Without this, a key of the operator opens the dashboard from another computer.
                 return _err(403, LOCAL_ONLY, f"{LOCAL_ONLY_REASON} Change this option there.")
-            mobile = {"mobile_app_enabled", "mobile_server_address"} & set(body)
-            if mobile and (administrator_call.get() or not await terminal_allowed(request)):
+            if "mobile_app_enabled" in body and (administrator_call.get() or not await terminal_allowed(request)):
                 # A phone could allow a call of the Administrator, and so change what a phone must not change.
                 return _err(403, ErrorCode.PERMISSION_DENIED, "Change the mobile app on the computer that runs Nexus.")
             applied = await _run(request, lambda uow: service.update(uow, body))
         except OktoNexusError as exc:
             if exc.code == ErrorCode.CONFIG_ERROR:
-                return _err(422, "INVALID_SETTING", exc.message, {"key": exc.details["key"]} if "key" in (exc.details or {}) else None)
+                return _err(422, "INVALID_SETTING", exc.message)
             return _map_error(exc)
         await request.app.state.phones.apply()
         return _ok({"applied": applied})

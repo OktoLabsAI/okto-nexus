@@ -12,7 +12,7 @@ import { useTheme } from "../hooks/useTheme";
 import { OperatorAccess } from "../components/OperatorAccess";
 import { RuntimePolicy } from "../components/RuntimePolicy";
 import { TabbedPage } from "../components/TabbedPage";
-import { ACCESS, cleanupSummary, ESSENTIAL, EXPERT_TABS, expertItems, MOBILE, mobileItems, NAMED, serverAddressHelp, type ExpertTab } from "../settingsLayout";
+import { ACCESS, cleanupSummary, ESSENTIAL, EXPERT_TABS, expertItems, MOBILE, NAMED, SIGN_IN_HELP, type ExpertTab } from "../settingsLayout";
 
 function labelOf(key: string): string {
   return key
@@ -39,13 +39,13 @@ export function SettingField({
   item,
   draft,
   onChange,
-  problem,
+  more = "",
 }: {
   item: SettingItem;
   draft: unknown;
   onChange: (value: unknown) => void;
-  /** Why Nexus did not save this value. */
-  problem?: string;
+  /** After the normal text. */
+  more?: string;
 }) {
   const value = draft ?? item.value;
   const outOfRange =
@@ -55,7 +55,6 @@ export function SettingField({
       (item.max !== null && Number(value) > item.max));
   const dirty = draft !== undefined && draft !== item.value;
   const named = NAMED[item.key];
-  const id = `setting-input-${item.key}`;
 
   return (
     <div data-testid={`setting-${item.key}`}>
@@ -75,7 +74,7 @@ export function SettingField({
           <span className="w-1.5 h-1.5 rounded-full bg-accent-500" title="modified" />
         )}
       </label>
-      {!problem && <p id={`${id}-help`} className="mb-1.5 text-xs text-surface-500 dark:text-surface-400">{item.key === "mobile_server_address" ? serverAddressHelp(value) : named?.help ?? item.description}</p>}
+      <p className="mb-1.5 text-xs text-surface-500 dark:text-surface-400">{named?.help ?? item.description}{more}</p>
       <div className="flex items-center gap-2">
         {item.type === "bool" ? (
           <input
@@ -100,24 +99,6 @@ export function SettingField({
               </option>
             ))}
           </select>
-        ) : item.type === "text" ? (
-          <input
-            id={id}
-            type="text"
-            value={String(value)}
-            disabled={!item.editable}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder="relay1.example.com"
-            inputMode="url"
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={!!problem}
-            aria-describedby={`${id}-${problem ? "problem" : "help"}`}
-            className={`w-full max-w-sm text-sm px-2 py-1.5 rounded-lg border bg-white dark:bg-surface-800 disabled:opacity-50 ${
-              problem ? "border-red-400" : "border-surface-300 dark:border-surface-600"
-            }`}
-          />
         ) : (
           <>
             <input
@@ -140,7 +121,6 @@ export function SettingField({
           </>
         )}
       </div>
-      {problem && <p id={`${id}-problem`} className="mt-1.5 text-xs text-red-600 dark:text-red-400">{problem}</p>}
     </div>
   );
 }
@@ -168,7 +148,7 @@ export function SettingsView({
   const [keepAgents, setKeepAgents] = useState(true);
   const [report, setReport] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [refused, setRefused] = useState<{ key: string; message: string } | null>(null);
+  const [signIn, setSignIn] = useState(false);
   const [elsewhere, setElsewhere] = useState(false);
 
   const loadSettings = () =>
@@ -187,6 +167,7 @@ export function SettingsView({
       .catch(() => undefined);
     phonesApi
       .list()
+      .then((list) => setSignIn(list.way === "sign_in"))
       .catch((exc) => setElsewhere(exc instanceof ApiError && exc.status === 403));
     loadSettings();
   }, []);
@@ -217,39 +198,28 @@ export function SettingsView({
     if (blocked || saving) return;
     setSaving(true);
     setReport(null);
-    setRefused(null);
-    let note = "";
     try {
       const changes: Record<string, unknown> = {};
       for (const key of dirtyKeys) changes[key] = items.find(i => i.key === key)?.type === 'int' ? Number(drafts[key]) : drafts[key];
       // Each endpoint commits independently. Clear only successful sections so retry is safe.
       if (dirtyKeys.length) {
-        const { applied } = await api.updateSettings(changes);
-        // Nexus can clean a value: "https://name/" becomes "name".
-        setItems(current => current.map(item => Object.hasOwn(applied, item.key) ? {...item, value: applied[item.key] as SettingItem['value']} : item));
+        await api.updateSettings(changes);
+        setItems(current => current.map(item => Object.prototype.hasOwnProperty.call(changes, item.key) ? {...item, value: changes[item.key] as SettingItem['value']} : item));
         setDrafts({});
-        if (applied.mobile_server_address && (await phonesApi.list().catch(() => null))?.phones.length)
-          note = " Your phones learn the new address the next time they connect at home.";
       }
       for (const [id, section] of Object.entries(sections).sort(([a], [b]) => Number(a === 'operator') - Number(b === 'operator'))) {
         if (section.dirty && !await section.save()) throw new Error(`Could not save ${id}. The other changes were saved.`);
       }
       if (themeDraft !== theme) toggle();
       await onSettingsApplied?.();
-      setReport(`Settings saved and applied.${note}`);
+      setReport("Settings saved and applied.");
       setError(null);
     } catch (exc) {
-      const key = exc instanceof ApiError ? (exc.details as { key?: string } | undefined)?.key : undefined;
-      if (key && Object.hasOwn(MOBILE, key)) {
-        setRefused({ key, message: (exc as Error).message });
-        setError(`Nothing was saved. Correct “${MOBILE[key].label}” first.`);
-      } else setError((exc as Error).message);
+      setError((exc as Error).message);
     } finally {
       setSaving(false);
     }
   };
-  // After the fields are enabled again.
-  useEffect(() => {if (refused && !saving) document.getElementById(`setting-input-${refused.key}`)?.focus();}, [refused, saving]);
 
   const runPrune = async (trial: boolean) => {
     try {
@@ -261,19 +231,13 @@ export function SettingsView({
     }
   };
   const change = (item: SettingItem) => (value: unknown) => {
-    setDrafts((current) => {
-      const next = { ...current, [item.key]: value };
-      // Nobody sees the address now, so nobody could correct it.
-      if (item.key === "mobile_app_enabled" && !value) delete next.mobile_server_address;
-      return next;
-    });
-    if (refused) { setRefused(null); setError(null); }
+    setDrafts((current) => ({ ...current, [item.key]: value }));
   };
   const field = (item: SettingItem) => <SettingField key={item.key} item={item} draft={drafts[item.key]} onChange={change(item)}
-    problem={refused?.key === item.key ? refused.message : undefined} />;
+    more={item.key === "mobile_app_enabled" && signIn ? SIGN_IN_HELP : undefined} />;
   const listed = (group: typeof ESSENTIAL) => Object.keys(group).flatMap(key => items.filter(item => item.key === key));
   const localOnly = items.find(item => item.key === 'dashboard_local_only');
-  const mobile = mobileItems(items, drafts);
+  const mobile = listed(MOBILE);
   const shown = expertItems(items, tab, drafts);
 
   return (

@@ -714,12 +714,12 @@ async def agent_style_set(nexus, given):
 
 # -- the platform ------------------------------------------------------------------
 
-#: Only the person changes them, at the computer of Nexus. ``PATCH /settings`` refuses the Administrator too.
-_MOBILE = ("mobile_app_enabled", "mobile_server_address")
+#: Only the person changes it, at the computer of Nexus. ``PATCH /settings`` refuses the Administrator too.
+_MOBILE = "mobile_app_enabled"
 
 
 async def _settings(nexus) -> list[dict]:
-    return [item for item in (await nexus("GET", "/settings"))["items"] if item["editable"] and item["key"] not in _MOBILE]
+    return [item for item in (await nexus("GET", "/settings"))["items"] if item["editable"] and item["key"] != _MOBILE]
 
 
 @_operation("List the settings of Nexus with their meaning and values.", reads=True)

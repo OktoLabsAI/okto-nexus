@@ -370,7 +370,7 @@ def test_nobody_else_got_more_rights(nexus):
                     assert code == (4404 if own in more and _allowed_in_0_6_2(connection) else 4403), (local_only, remote, web, client, given)
                     seen[code] += 1
                     _, status, _ = await ask("http", "/api/v1/settings", web, client, [*given, ("content-type", "application/json")], "PATCH",
-                                             b'{"mobile_server_address":"not a name"}')
+                                             b'{"mobile_app_enabled":"maybe"}')
                     assert status in (401, 403) or _allowed_in_0_6_2(connection), (local_only, remote, web, client, given)
         assert all(seen.values()), seen
 
@@ -382,8 +382,8 @@ def test_an_agent_with_its_key_connects_no_phone(nexus):
     phone = nexus.connected()
     key = nexus.go("POST", "/agents", {"agent_id": "bob"})["api_key"]
     for method, path in (("GET", "/phones"), ("POST", "/phones/connect"), ("POST", "/phones/pending/x/allow"), ("POST", "/phones/pending/x/refuse"),
-                         ("PATCH", f"/phones/{phone.phone_id}"), ("DELETE", f"/phones/{phone.phone_id}"), ("POST", "/phones/server/retry"),
-                         ("PATCH", "/settings")):
+                         ("PATCH", f"/phones/{phone.phone_id}"), ("DELETE", f"/phones/{phone.phone_id}"), ("POST", "/phones/server/retry"), ("POST", "/phones/sign-in"),
+                         ("POST", "/phones/sign-out"), ("PATCH", "/settings")):
         body = {"name": "x"} if path.startswith("/phones/") else {"mobile_app_enabled": False}
         for headers in ({"x-api-key": key}, {"authorization": f"Bearer {key}"}):
             refused = nexus.here.request(method, "/api/v1" + path, json=body if method == "PATCH" else None, headers=UI | headers)

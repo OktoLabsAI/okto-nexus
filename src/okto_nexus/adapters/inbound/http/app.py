@@ -75,7 +75,8 @@ PUBLIC_PATHS = frozenset(
     {"/", "/healthz", "/api/v1/info", "/api/v1/license",
      "/v1/connections/protocol", "/v1/reach", "/favicon.ico",
      "/api/v1/operator-auth/status", "/api/v1/operator-auth/login",
-     "/api/v1/operator-auth/logout", "/api/v1/operator-auth/account"}
+     "/api/v1/operator-auth/logout", "/api/v1/operator-auth/account",
+     "/phones/signed-in"}  # It has its own rules.
 )
 PUBLIC_PREFIXES = ("/assets/", "/logos/")
 
@@ -1061,7 +1062,9 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
         @app.get("/")
         async def index() -> FileResponse:
             # Ask each time: an update or ``dashboard_local_only`` can change the answer.
-            return FileResponse(index_html, headers={"Cache-Control": "no-cache"})
+            # No other page may show this one in a frame and lead a click to one of its buttons.
+            return FileResponse(index_html, headers={"Cache-Control": "no-cache",
+                                                     "Content-Security-Policy": "frame-ancestors 'none'"})
 
     else:
 
@@ -1107,8 +1110,9 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     app.include_router(observation_publish_router(), prefix="/v1")
     from .agent_console import build_router as agent_console_router
     app.include_router(agent_console_router(), prefix="/api/v1")
-    from .phones import build_router as phones_router
+    from .phones import build_return_router, build_router as phones_router
     app.include_router(phones_router(), prefix="/api/v1")
+    app.include_router(build_return_router())
     from .administrator import build_router as administrator_router
     app.include_router(administrator_router(), prefix="/api/v1")
     app.include_router(stream.build_router(), prefix="/api/v1")

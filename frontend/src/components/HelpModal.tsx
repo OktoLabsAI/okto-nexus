@@ -192,8 +192,10 @@ const SECTIONS: Section[] = [
           menu. <b>Connect a phone</b> shows a QR code for the Okto Nexus app. Both screens then show the same six characters.
           Compare them and select <b>Allow</b>.</P>
         <H>Away from home</H>
-        <P>Without a server address, the app works only in your local network. With one, it also works away from home, through that
-          server. It passes on encrypted data and cannot read it.</P>
+        <P>Without the sign-in, the app works only in your local network. To use it away from home too, you need an invitation. Select
+          <b> Sign in</b> on the page <b>Phones</b>, and then open the app once at home. The sign-in counts for this computer and all its
+          phones. The server on the way passes on encrypted data and cannot read it.</P>
+        <P>The page shows <b>Sign in</b> only when this Nexus knows a sign-in service.</P>
         <H>Access</H>
         <P>A phone that you allowed can do what you can do at this computer, also use terminals. <b>Phones → Remove</b> ends its access
           at once.</P>

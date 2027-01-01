@@ -181,7 +181,7 @@ def test_each_call_of_the_app_passes_as_the_person(nexus, method, path):
 
 
 @pytest.mark.parametrize("path", [
-    "/api/v1/settings", "/api/v1/phones", "/api/v1/phones/connect", "/api/v1/info", "/api/v1/consoles/a/b/open", "/api/v1/consoles/a/profile/x",
+    "/api/v1/settings", "/api/v1/phones", "/api/v1/phones/connect", "/phones/signed-in", "/api/v1/phones/sign-in", "/api/v1/phones/sign-out", "/api/v1/info", "/api/v1/consoles/a/b/open", "/api/v1/consoles/a/profile/x",
     "/api/v1/operator-auth/status", "/api/v1/service/stop", "/api/v1/admin/reset", "/api/v1", "/", "/mcp", "/mcp/", "/v1/agents", "/healthz",
     "/api/v1/Agents", "/API/v1/agents", "/api/v1/agents/", "//api/v1/agents", "/api/v1//agents", "/api/v1/./agents", "/api/v1/../v1/agents",
     "/api/v1/agents\n", "/api/v1/agents\x00", "/api/v1/artifacts/a?b", "/api/v1/artifacts/a#b", "/api/v1/artifacts/a%2Fb", "/api/v1/artifacts/a\\b",

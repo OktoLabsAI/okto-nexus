@@ -175,8 +175,10 @@ function Dashboard({
   const { theme, toggle } = useTheme();
   // The last answer decides the first page at once. The start page is for several agents.
   const [team, setTeam] = useState(() => localStorage.getItem('okto-nexus-team') === 'yes');
-  const [view, setViewState] = useState<View>(team ? 'Home' : 'Consoles');
-  const started = useRef(false);
+  // The sign-in of the mobile app comes back to #phones.
+  const [view, setViewState] = useState<View>(() => window.location.hash === '#phones' ? 'Phones' : team ? 'Home' : 'Consoles');
+  const started = useRef(view === 'Phones');
+  useEffect(() => {if (window.location.hash === '#phones') window.history.replaceState(null, '', window.location.pathname + window.location.search);}, []);
   const names = useRef(new Map<string, string>());
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 767px)').matches);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);

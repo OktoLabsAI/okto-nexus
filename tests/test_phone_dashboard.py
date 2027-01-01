@@ -1,4 +1,4 @@
-"""The page "Phones" and its two settings in a real browser, with a phone that really connects.
+"""The page "Phones" and its setting in a real browser, with a phone that really connects.
 
 It needs OKTO_NEXUS_UI_CAMPAIGN=1, playwright and the built dashboard. OKTO_NEXUS_UI_BROWSER names a Chromium that you
 already have, else it uses Edge.
@@ -15,19 +15,24 @@ import pytest
 
 pytest.importorskip("cryptography")
 from phone_client import PhoneClient
-from phone_world import Nexus
+from phone_sign_in_server import SmallSignIn
+from phone_world import Nexus, served
 from test_agent_console_answers import world  # noqa: F401
 
 pytestmark = pytest.mark.skipif(os.environ.get("OKTO_NEXUS_UI_CAMPAIGN") != "1", reason="Isolated browser campaign not enabled")
-LOCAL_ONLY = "The app works only in your local network. To use it away from home, enter a server address in System settings."
+LOCAL_ONLY = "The app works only in your local network."
+
+
+def launch(driver):
+    own = os.environ.get("OKTO_NEXUS_UI_BROWSER")
+    return driver.chromium.launch(**({"executable_path": own} if own else {"channel": "msedge"}))
 
 
 @pytest.fixture
 def opened(world):  # noqa: F811
     sync_api = pytest.importorskip("playwright.sync_api")
     with Nexus(world, on=False) as nexus, sync_api.sync_playwright() as driver, ThreadPoolExecutor(1) as phones:
-        own = os.environ.get("OKTO_NEXUS_UI_BROWSER")
-        browser = driver.chromium.launch(**({"executable_path": own} if own else {"channel": "msedge"}))
+        browser = launch(driver)
         page = browser.new_page()
 
         def answer(route):
@@ -57,20 +62,15 @@ def test_a_person_switches_it_on_and_connects_a_phone(opened):
 
     page.locator('[data-view="Advanced"]').click()
     page.get_by_role("button", name="System settings").click()
-    address, save = page.get_by_label("Server address"), page.get_by_test_id("save-settings")
-    expect(address).to_have_count(0)
+    save = page.get_by_test_id("save-settings")
+    expect(page.get_by_test_id("mobile-settings")).to_contain_text("The app works in your local network.")
+    expect(page.get_by_test_id("mobile-settings")).not_to_contain_text("sign in")
     expect(menu).to_have_count(0)
     page.get_by_label("Enable the mobile app").check()
-    expect(page.get_by_text("Without a server address, the app works only in your local network.")).to_be_visible()
-    address.fill("http://relay1.example.com")
-    save.click()
-    expect(page.get_by_text("Enter only the name of the server")).to_be_visible()
-    expect(address).to_be_focused()
-    address.fill("")
     save.click()
     expect(page.get_by_text("Settings saved and applied.")).to_be_visible()
     page.get_by_role("button", name="Open Phones").click()
-    expect(page.get_by_test_id("phone-server")).to_have_text(LOCAL_ONLY)
+    expect(page.get_by_test_id("phone-sign-in")).to_have_text(LOCAL_ONLY)
 
     step = page.get_by_test_id("connect-phone-step")
     phone = new_code("Connect a phone")
@@ -97,6 +97,42 @@ def test_a_person_switches_it_on_and_connects_a_phone(opened):
     page.get_by_role("button", name="Remove", exact=True).click()
     expect(page.get_by_text("Connect your first phone")).to_be_visible()
     assert in_background(phone.enter()).result(10).json == {"refused": "removed"}
+
+
+def test_a_person_signs_in_and_out(world, tmp_path):  # noqa: F811
+    """Over a real port, because the browser leaves the page and comes back."""
+    sync_api = pytest.importorskip("playwright.sync_api")
+    expect, config = sync_api.expect, world.deps.config
+    with SmallSignIn(tmp_path / "sign-in") as service, sync_api.sync_playwright() as driver:
+        config.mobile_sign_in_address, config.mobile_server_ca = service.address, str(service.authority)
+        config.mobile_host, config.mobile_app_enabled = "127.0.0.1", True
+        with served(world.deps) as address:
+            browser = launch(driver)
+            page = browser.new_page(ignore_https_errors=True)
+            page.goto(address)
+            page.locator('[data-view="Advanced"]').click()
+            page.get_by_role("button", name="System settings").click()
+            expect(page.get_by_text("To use it away from home too, sign in on the page Phones.")).to_be_visible()
+            page.get_by_role("button", name="Open Phones").click()
+            box = page.get_by_test_id("phone-sign-in")
+            expect(box).to_contain_text(LOCAL_ONLY)
+            for host in ("127.0.0.1", "localhost"):
+                page.goto(address.replace("127.0.0.1", host) + "/#phones")
+                box.get_by_role("button", name="Sign in").click()
+                page.get_by_role("link", name="Continue as Ana").wait_for()
+                page.go_back()
+                box.get_by_role("button", name="Sign in").click()
+                page.get_by_role("link", name="Continue as Ana").click()
+                expect(box).to_contain_text("Signed in as ana@example.com. Connect a phone, and the app also works away from home.")
+                assert page.url == address.replace("127.0.0.1", host) + "/"  # No code, and a reload does not come back to this page.
+                box.get_by_role("button", name="Sign out").click()
+                expect(box).to_contain_text("With an invitation you can also use the app away from home. " + LOCAL_ONLY)
+            # An answer of the service that is an attack.
+            page.route("**/phones/sign-in", lambda route: route.fulfill(json={"data": {"address": "javascript:document.title='run'"}}))
+            box.get_by_role("button", name="Sign in").click()
+            expect(box.get_by_role("button", name="Sign in")).to_have_attribute("aria-disabled", "false")
+            assert page.title() != "run" and page.url.endswith("/")
+            browser.close()
 
 
 def test_a_code_that_ended_and_an_app_that_was_switched_off(opened):

@@ -131,7 +131,7 @@ def test_the_routes_of_the_page_are_only_for_the_person_here(nexus):
     from fastapi.testclient import TestClient
 
     routes = [("GET", "/phones"), ("POST", "/phones/connect"), ("POST", "/phones/pending/x/allow"), ("POST", "/phones/pending/x/refuse"),
-              ("PATCH", "/phones/x"), ("DELETE", "/phones/x"), ("POST", "/phones/server/retry")]
+              ("PATCH", "/phones/x"), ("DELETE", "/phones/x"), ("POST", "/phones/server/retry"), ("POST", "/phones/sign-in"), ("POST", "/phones/sign-out")]
     key = nexus.go("POST", "/agents/operator/regenerate-key")["api_key"]
     nexus.set(dashboard_local_only=False)
     there = TestClient(nexus.app, client=("192.168.0.9", 5), base_url="http://192.168.0.5:8202")

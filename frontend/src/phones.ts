@@ -18,11 +18,15 @@ export const codeMinutes = (seconds: number): string => {
   return `This code works once, for ${minutes} more ${minutes === 1 ? 'minute' : 'minutes'}.`;
 };
 
-/** `null` while the phone can be in the network of the server. */
-export function phonePlace(server: PhoneServer | null): string | null {
-  if (server?.state === 'connected') return null;
-  return `${serverFails(server) ? 'The server does not work now, so the' : 'The'} phone must be in the same network as this computer, for example in the same Wi\u2011Fi.`;
+/** `null` while the phone can be away from home too. */
+export function phonePlace({server, sign_in: account}: Pick<PhoneList, 'server' | 'sign_in'>): string | null {
+  if (server?.state === 'connected' || account?.connection === 'connected') return null;
+  const fails = serverFails(server) || account?.connection === 'trying';
+  return `${fails ? 'The server does not work now, so the' : 'The'} phone must be in the same network as this computer, for example in the same Wi\u2011Fi.`;
 }
+
+/** The address comes from a server of somebody else, and this page has the power of a shell. So it never runs something like `javascript:`. */
+export const isLoginPage = (address: string): boolean => address.startsWith('https://');
 
 export type ConnectStep = 'opening' | 'failed' | 'scan' | 'compare' | 'over' | 'allowed' | 'refused';
 /** Answers in a row without a QR code and without a phone. One is normal: the phone reads the code and shows up a moment later. */

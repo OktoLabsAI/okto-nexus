@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import threading
 import time
 
 from phone_client import PhoneClient, free_port
@@ -76,6 +78,28 @@ class Nexus:
             return True
 
         return asyncio.run(probe())
+
+
+@contextlib.contextmanager
+def served(deps, **more):
+    """The web server of Nexus with a real port, for a browser or for its log."""
+    import uvicorn
+
+    from okto_nexus.adapters.inbound.http.app import build_app
+
+    port = free_port()
+    server = uvicorn.Server(uvicorn.Config(build_app(deps, bind_port=port), host="127.0.0.1", port=port, ws="wsproto", **({"log_level": "warning"} | more)))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        ends = time.monotonic() + 20
+        while not server.started:
+            assert thread.is_alive() and time.monotonic() < ends, "Nexus does not start."
+            time.sleep(0.02)
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        thread.join(20)
 
 
 async def until(check, seconds=8.0):

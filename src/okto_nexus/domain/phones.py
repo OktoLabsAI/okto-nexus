@@ -30,6 +30,13 @@ class Phone:
     removed_at: float | None = None
 
 
+def time_left(began: float, seconds: float, *, now: float) -> float:
+    """By the time of the clock and not of the process, because that one stands still while the computer sleeps.
+    A jump back of more than a minute ends everything too."""
+    passed = now - began
+    return max(0.0, seconds - passed) if passed > -60 else 0.0
+
+
 def clean_name(text: str, otherwise: str) -> str:
     """One short line that a person can read."""
     return " ".join("".join(letter if letter.isprintable() else " " for letter in text[:400]).split())[:60].strip() or otherwise

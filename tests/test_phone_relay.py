@@ -27,7 +27,7 @@ from phone_world import Nexus, until
 from test_agent_console_answers import world  # noqa: F401
 
 from okto_nexus.adapters.outbound import phone_relay as module
-from okto_nexus.adapters.outbound.phone_relay import PhoneRelay, split_address
+from okto_nexus.adapters.outbound.phone_relay import ComputerKey, PhoneRelay, Way, own_key, split_address
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="Consoles use POSIX processes.")
 #: From docs/protocol-vectors.json of okto-nexus-mobile-server-infra. The seed is public.
@@ -42,9 +42,9 @@ class Part:
 
     def __init__(self, home, relay, **more):
         self.passes, self.joined = ["d" * 64], 0
-        self.relay = PhoneRelay(home, version="0.7.0", passes=lambda: list(self.passes), join=self._join,
-                                **({"ticket": "", "authority": str(relay.authority)} | more))
-        self.relay.prepare()
+        given = {"ticket": "", "authority": str(relay.authority)} | more
+        self.key, self.ticket = own_key(home), given.pop("ticket")
+        self.relay = PhoneRelay(version="0.7.0", passes=lambda: list(self.passes), join=self._join, **given)
 
     async def __aenter__(self):
         async def echo(reader, writer):
@@ -64,9 +64,15 @@ class Part:
         self.joined += 1
         return await asyncio.open_connection(*self._port.sockets[0].getsockname())
 
-    async def is_now(self, state, reason=None, address=None):
-        await until(lambda: self.relay.describe(address or self.relay._address)["state"] == state)
-        found = self.relay.describe(address or self.relay._address)
+    def use(self, *addresses, ticket=None):
+        self.relay.use(Way(self.key, self.ticket if ticket is None else ticket, addresses) if addresses != (None,) else None)
+
+    def describe(self, address):
+        return self.relay.describe(address, self.key.computer)
+
+    async def is_now(self, state, reason=None):
+        await until(lambda: self.relay.state[0] == state)
+        found = self.describe(self.relay._way.relays[0])
         assert reason is None or found["reason"] == reason
         return found
 
@@ -90,11 +96,11 @@ def test_the_values_of_the_contract(tmp_path):
     (tmp_path / "phones").mkdir()
     (tmp_path / "phones" / "relay-key.pem").write_bytes(key.private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
-    relay = PhoneRelay(tmp_path, ticket="t", authority="", version="0.7.0", passes=list, join=None)
-    relay.prepare()
-    assert relay.computer == COMPUTER
+    key = own_key(tmp_path)
+    assert key.computer == COMPUTER and ComputerKey.from_text(key.secret_text()).computer == COMPUTER
+    relay, way = PhoneRelay(authority="", version="0.7.0", passes=list, join=None), Way(key, "t", ("relay.test",))
     for address in ("relay.test", "relay.test:8443"):  # The proof has the name without the port.
-        assert json.loads(relay._hello(address, "ab" * 32)) == {"type": "hello", "key": PUBLIC, "ticket": "t", "proof": PROOF, "version": "0.7.0"}
+        assert json.loads(relay._hello(way, address, "ab" * 32)) == {"type": "hello", "key": PUBLIC, "ticket": "t", "proof": PROOF, "version": "0.7.0"}
     assert digest("EtjDbmrJkKLo-rdI-UAKRrDZgo43XqkybAiFDJGejk4") == "533f4b6b1f7a15f7800422ef9c98fb938f879311b97e0d0bcc211c9b613b7c3f"
     assert (split_address("a.example"), split_address("a.example:8443")) == (("a.example", 443), ("a.example", 8443))
 
@@ -102,9 +108,7 @@ def test_the_values_of_the_contract(tmp_path):
 def test_the_key_is_only_for_this_user_and_stays(tmp_path):
     numbers = set()
     for _ in range(2):
-        relay = PhoneRelay(tmp_path, ticket="", authority="", version="1", passes=list, join=None)
-        relay.prepare()
-        numbers.add(relay.computer)
+        numbers.add(own_key(tmp_path).computer)
     assert len(numbers) == 1
     path = tmp_path / "phones" / "relay-key.pem"
     assert path.stat().st_mode & 0o777 == 0o600 and path.parent.stat().st_mode & 0o777 == 0o700
@@ -117,9 +121,9 @@ def test_the_hello_the_passes_and_the_ping(tmp_path, monkeypatch, ticket):
 
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay, ticket=ticket) as part:
-            assert part.relay.describe(relay.address)["state"] == "waiting"
-            part.relay.use(relay.address)
-            assert part.relay.describe(relay.address)["state"] == "connecting"
+            assert part.describe(relay.address)["state"] == "waiting"
+            part.use(relay.address)
+            assert part.describe(relay.address)["state"] == "connecting"
             found = await part.is_now("connected")
             assert found["text"] == f"Connected to {relay.address}." and found["reason"] is None
             [hello] = relay.hellos
@@ -135,7 +139,7 @@ def test_the_hello_the_passes_and_the_ping(tmp_path, monkeypatch, ticket):
             part.passes.append("e" * 64)
             part.relay.passes_changed()
             await until(lambda: relay.passes == ["d" * 64, "e" * 64])
-            assert part.relay.describe(relay.address)["state"] == "connected" and len(relay.computers) == 1
+            assert part.describe(relay.address)["state"] == "connected" and len(relay.computers) == 1
 
     run(go())
 
@@ -143,7 +147,7 @@ def test_the_hello_the_passes_and_the_ping(tmp_path, monkeypatch, ticket):
 def test_a_call_and_the_spare_connection(tmp_path):
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
-            part.relay.use(relay.address)
+            part.use(relay.address)
             await part.is_now("connected")
             for spare in (False, True):
                 reader, writer = await relay.call(spare=spare)
@@ -165,12 +169,12 @@ def test_a_call_and_the_spare_connection(tmp_path):
 def test_a_wrong_or_used_call_touches_nothing(tmp_path):
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
-            part.relay.use(relay.address)
+            part.use(relay.address)
             await part.is_now("connected")
             relay.status = b"404 Not Found"
             relay.say({"type": "call", "id": "a" * 32})
             await until(lambda: relay.requests[-1][0] == "/v1/answer" and not part.relay._answers)
-            assert part.joined == 0 and part.relay.describe(relay.address)["state"] == "connected"
+            assert part.joined == 0 and part.describe(relay.address)["state"] == "connected"
 
     run(go())
 
@@ -181,7 +185,7 @@ def test_sixteen_places(tmp_path, monkeypatch):
 
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
-            part.relay.use(relay.address)
+            part.use(relay.address)
             await part.is_now("connected")
             relay.unused = "b" * 32
             relay.say({"type": "spare", "id": relay.unused})
@@ -199,7 +203,7 @@ def test_sixteen_places(tmp_path, monkeypatch):
             for _ in range(1000):  # A server that calls without an end.
                 relay.say({"type": "call", "id": "c" * 32})
             await asyncio.sleep(0.1)
-            assert len(part.relay._answers) <= 32 and part.relay.describe(relay.address)["state"] == "connected"
+            assert len(part.relay._answers) <= 32 and part.describe(relay.address)["state"] == "connected"
 
     run(go())
 
@@ -210,7 +214,7 @@ def test_a_spare_connection_never_waits_before_a_call(tmp_path, monkeypatch):
 
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
-            part.relay.use(relay.address)
+            part.use(relay.address)
             await part.is_now("connected")
             lines, answers = [await relay.call() for _ in range(2)], len(relay.requests)
             relay.say({"type": "spare", "id": "b" * 32})
@@ -232,7 +236,7 @@ def test_a_place_in_the_line_comes_back(tmp_path):
     """Also of a call that ends before it began."""
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
-            part.relay.use(relay.address)
+            part.use(relay.address)
             for _ in range(40):
                 part.relay._called(relay.address, "e" * 32, spare=True)
             for _ in range(3):
@@ -251,7 +255,7 @@ def test_a_call_has_its_place_for_a_moment(tmp_path, monkeypatch):
 
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
-            part.relay.use(relay.address)
+            part.use(relay.address)
             await part.is_now("connected")
             (await relay.call())[1].close()
             began = time.monotonic()
@@ -269,19 +273,19 @@ def test_each_refusal(tmp_path, monkeypatch, word, state):
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
             relay.answer = {"type": "refused", "reason": word}
-            part.relay.use(relay.address)
+            part.use(relay.address)
             found = await part.is_now(state, word if word != "something new" else "other")
-            assert found["computer"] == part.relay.computer and relay.address in found["text"]
+            assert found["computer"] == part.key.computer and relay.address in found["text"]
             if word == "ticket":
                 assert found["text"] == (f"{relay.address} does not know this computer yet. Send this number to the person who runs the server.")
             await asyncio.sleep(0.2)
             assert len(relay.hellos) == 1  # The next try is after 15 minutes, or when the person asks.
             relay.answer = {"type": "ready"}
             part.relay.retry()
-            assert part.relay.describe(relay.address)["state"] == "connecting"
+            assert part.describe(relay.address)["state"] == "connecting"
             await part.is_now("connected")
             part.relay.retry()  # It changes nothing now.
-            assert part.relay.describe(relay.address)["state"] == "connected" and len(relay.hellos) == 2
+            assert part.describe(relay.address)["state"] == "connected" and len(relay.hellos) == 2
 
     run(go())
 
@@ -303,7 +307,7 @@ def test_the_waiting_times():
 def test_a_lost_connection_comes_back_and_a_replaced_one_waits(tmp_path, quick):
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
-            part.relay.use(relay.address)
+            part.use(relay.address)
             for count in (1, 2, 3):
                 await until(lambda count=count: len(relay.computers) == count)
                 relay.computers[-1].transport.abort()
@@ -324,13 +328,13 @@ def test_a_server_that_becomes_silent(tmp_path, monkeypatch, quick):
 
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
-            part.relay.use(relay.address)
+            part.use(relay.address)
             await until(lambda: len(relay.computers) >= 2)
             relay.answer = None  # Nothing after the hello.
             assert (await part.is_now("no_answer"))["reason"] == "There was no answer in time."
             relay.status = None  # Nothing after the request.
             await until(lambda: len([path for path, _ in relay.requests if path == "/v1/computer"]) > 4)
-            assert part.relay.describe(relay.address)["reason"] == "There was no answer in time."
+            assert part.describe(relay.address)["reason"] == "There was no answer in time."
 
     run(go())
 
@@ -343,7 +347,7 @@ def test_another_web_server(tmp_path, quick, status, reason):
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
             relay.status = status
-            part.relay.use(relay.address)
+            part.use(relay.address)
             await part.is_now("no_answer", reason)
             assert not any(relay.hellos)
 
@@ -355,7 +359,7 @@ def test_another_web_server(tmp_path, quick, status, reason):
 def test_lines_that_are_not_the_protocol(tmp_path, quick, caplog, bad):
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
-            part.relay.use(relay.address)
+            part.use(relay.address)
             await part.is_now("connected")
             relay.say(bad)  # In a connection that is ready,
             await until(lambda: len(relay.computers) == 2)
@@ -373,13 +377,104 @@ def test_lines_that_are_not_the_protocol(tmp_path, quick, caplog, bad):
 def test_a_wrong_certificate(tmp_path, quick):
     async def go():
         async with SmallRelay(tmp_path / "other", name="other.example") as relay, Part(tmp_path, relay) as part:
-            part.relay.use(relay.address)
+            part.use(relay.address)
             await part.is_now("no_answer", "The certificate of this server is not valid for this name.")
         async with SmallRelay(tmp_path / "own") as relay, Part(tmp_path, relay, authority="") as part:  # The normal authorities do not know it.
-            part.relay.use(relay.address)
+            part.use(relay.address)
             await part.is_now("no_answer", "The certificate of this server is not valid for this name.")
             assert relay.requests == []
             assert part.relay._context.verify_mode == ssl.CERT_REQUIRED and part.relay._context.check_hostname
+
+    run(go())
+
+
+@pytest.mark.parametrize("days, more, wrong", [(30, {}, True), (-30, {}, True), (0, {"authority": ""}, False)])
+def test_a_certificate_of_another_time_is_a_wrong_clock(tmp_path, days, more, wrong):
+    async def go():
+        async with SmallRelay(tmp_path / "tls", days=days) as relay, Part(tmp_path, relay, **more) as part:
+            part.use(relay.address)
+            await part.is_now("no_answer", "The certificate of this server is not valid for this name.")
+            assert part.relay.wrong_clock is wrong and relay.requests == []
+        async with SmallRelay(tmp_path / "other", name="other.example") as relay, Part(tmp_path, relay) as part:
+            part.use(relay.address)
+            await part.is_now("no_answer")
+            assert part.relay.wrong_clock is False
+
+    run(go())
+
+
+def _together(folder, *relays):
+    path = folder / "authorities.pem"
+    path.write_bytes(b"".join(relay.authority.read_bytes() for relay in relays))
+    return str(path)
+
+
+def test_the_servers_of_a_sign_in_are_used_in_a_circle(tmp_path, quick):
+    async def go():
+        async with SmallRelay(tmp_path / "1") as one, SmallRelay(tmp_path / "2") as two, SmallRelay(tmp_path / "3") as three:
+            two.answer = {"type": "refused", "reason": "full"}
+            async with Part(tmp_path, one, authority=_together(tmp_path, one, two, three)) as part:
+                part.use(one.address, two.address, three.address)
+                await until(lambda: part.relay.state[0] == "connected")
+                assert (len(one.hellos), len(two.hellos), len(three.hellos)) == (1, 0, 0)
+                one.computers[-1].transport.abort()  # The second one is full, so the third one.
+                await until(lambda: three.hellos and part.relay.state[0] == "connected")
+                assert (len(one.hellos), len(two.hellos), len(three.hellos)) == (1, 1, 1)
+                three.computers[-1].transport.abort()
+                await until(lambda: len(one.hellos) == 2 and part.relay.state[0] == "connected")
+                one.say({"type": "refused", "reason": "ticket"})  # Another server would say the same.
+                await until(lambda: len(one.hellos) == 3)
+                assert len(two.hellos) == 1
+
+    run(go())
+
+
+def test_each_server_has_a_try_before_the_long_pause(tmp_path, monkeypatch):
+    waited = []
+    monkeypatch.setattr(module, "_pause", lambda word, last: waited.append((word, last)) or 0.01 * (len(waited) + 1))
+
+    async def go():
+        async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
+            part.use(*(f"localhost:{free_port()}" for _ in range(3)))
+            await until(lambda: len(waited) >= 6)
+            # Two short pauses, and then the one of the round, which grows.
+            assert [last for _, last in waited[:6]] == [0.0, 0.0, 0.0, 0.0, 0.0, pytest.approx(0.04)]
+
+    run(go())
+
+
+def test_a_new_ticket_ends_only_the_line_of_the_computer(tmp_path):
+    async def go():
+        async with SmallRelay(tmp_path / "1") as relay, SmallRelay(tmp_path / "2") as other:
+            async with Part(tmp_path, relay, authority=_together(tmp_path, relay, other)) as part:
+                part.use(relay.address, ticket="1.a")
+                await part.is_now("connected")
+                reader, writer = await relay.call()
+                part.use(relay.address, ticket="1.a")  # The same.
+                assert part.relay.state[0] == "connected"
+                part.use(relay.address, ticket="2.b")
+                await until(lambda: len(relay.hellos) == 2 and part.relay.state[0] == "connected")
+                assert [hello["ticket"] for hello in relay.hellos] == ["1.a", "2.b"]
+                writer.write(b"still here")
+                assert await reader.readexactly(10) == b"still here"
+                part.use(other.address, ticket="2.b")  # Another server: the phones of the old one end.
+                assert await reader.read() == b""
+                await until(lambda: other.hellos)
+
+    run(go())
+
+
+def test_the_word_ticket_asks_for_another_one(tmp_path):
+    asked = []
+
+    async def go():
+        async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
+            part.relay.on_ticket = lambda: asked.append(1)
+            for word in ("full", "ticket", "blocked"):
+                relay.answer = {"type": "refused", "reason": word}
+                part.use(relay.address, ticket=word)
+                await until(lambda: part.relay.state[1] == word)
+            assert asked == [1]
 
     run(go())
 
@@ -388,14 +483,14 @@ def test_nobody_is_there(tmp_path, quick):
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
             address = f"localhost:{free_port()}"
-            part.relay.use(address)
+            part.use(address)
             found = await part.is_now("no_answer")
             assert found["text"] == f"{address} does not answer. Nexus tries again by itself." and found["reason"]
             await until(lambda: len(quick) > 3)
-            part.relay.use(relay.address)  # A new address starts at once.
+            part.use(relay.address)  # A new address starts at once.
             await part.is_now("connected")
-            part.relay.use(None)
-            assert part.relay.describe(relay.address)["state"] == "waiting"
+            part.use(None)
+            assert part.describe(relay.address)["state"] == "waiting"
             await until(lambda: relay.computers[-1].is_closing() or relay.computers[-1].transport.is_closing())
 
     run(go())
@@ -415,7 +510,7 @@ def test_a_name_without_an_answer_holds_no_thread_of_nexus(tmp_path, monkeypatch
     async def go():
         asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
-            part.relay.use(relay.address)
+            part.use(relay.address)
             await part.is_now("connected")
             monkeypatch.setattr(socket, "getaddrinfo", slow)
             await relay.call()  # It goes to the same place as the connection of this computer.
@@ -424,7 +519,7 @@ def test_a_name_without_an_answer_holds_no_thread_of_nexus(tmp_path, monkeypatch
             relay.computers[-1].close()
             await until(lambda: len(quick) > 3)
             await asyncio.wait_for(asyncio.to_thread(int), 1)
-            assert asked == ["localhost"] and part.relay.describe(relay.address)["reason"] == "There was no answer in time."
+            assert asked == ["localhost"] and part.describe(relay.address)["reason"] == "There was no answer in time."
             monkeypatch.setattr(module, "_STEP_SECONDS", 10)
             monkeypatch.setattr(module, "_ADDRESS_SECONDS", 0.2)  # Nobody is at the first address.
             answers.set()
@@ -439,10 +534,10 @@ def test_a_name_without_an_answer_holds_no_thread_of_nexus(tmp_path, monkeypatch
 def test_the_end_of_the_server_ends_its_phones(tmp_path):
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay, Part(tmp_path, relay) as part:
-            part.relay.use(relay.address)
+            part.use(relay.address)
             await part.is_now("connected")
             reader, _ = await relay.call()
-            part.relay.use(None)
+            part.use(None)
             with pytest.raises((asyncio.IncompleteReadError, OSError)):
                 await asyncio.wait_for(reader.readexactly(1), 2)
 
@@ -455,8 +550,7 @@ def test_a_phone_away_from_home(world, tmp_path):  # noqa: F811
     """Binding, entry, calls, a command, the terminal and the events over a server."""
     async def go():
         async with SmallRelay(tmp_path / "tls") as relay:
-            with Nexus(world, mobile_server_ca=str(relay.authority)) as nexus:
-                nexus.set(mobile_server_address=relay.address)
+            with Nexus(world, mobile_server_ca=str(relay.authority), mobile_server_address=relay.address) as nexus:
                 await asyncio.sleep(0.2)
                 assert relay.requests == []
                 phone = await _in_thread(nexus, relay.phone_way())
@@ -623,9 +717,8 @@ async def _until_known(nexus):
 
 
 def test_the_real_server_with_a_ticket(world, real):  # noqa: F811
-    relay = PhoneRelay(Path(world.deps.config.home_dir), ticket="", authority="", version="1", passes=list, join=None)
-    relay.prepare()
-    with Nexus(world, mobile_server_ca=str(real.authority), mobile_server_address=real.address, mobile_server_ticket=real.ticket(relay.computer)) as nexus:
+    ticket = real.ticket(own_key(world.deps.config.home_dir).computer)
+    with Nexus(world, mobile_server_ca=str(real.authority), mobile_server_address=real.address, mobile_server_ticket=ticket) as nexus:
         async def go():
             phone = await _in_thread(nexus, real.phone_way())
             assert (await phone.get("/api/v1/agents")).status == 200

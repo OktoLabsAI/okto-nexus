@@ -19,6 +19,7 @@ import socket
 import ssl
 import threading
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +49,69 @@ _REFUSED = {
 }
 
 
+def base64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+
+class ComputerKey:
+    """The key of this computer. Its public part gives the number that a server and the ticket service know."""
+
+    def __init__(self, key: Any = None) -> None:
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        self._key = Ed25519PrivateKey.generate() if key is None else key
+        if not isinstance(self._key, Ed25519PrivateKey):
+            raise ValueError("This is not a key of the kind Ed25519.")
+        public = self._key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        self.public = base64url(public)
+        self.computer = base64.b32encode(hashlib.sha256(public).digest()[:16]).decode().rstrip("=").lower()
+
+    @classmethod
+    def from_text(cls, text: str) -> ComputerKey:
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        return cls(Ed25519PrivateKey.from_private_bytes(base64.b64decode(text + "=" * (-len(text) % 4), altchars=b"-_", validate=True)))
+
+    def secret_text(self) -> str:
+        return base64url(self._key.private_bytes_raw())
+
+    def sign(self, *parts: str) -> str:
+        return base64url(self._key.sign(bytes.fromhex(digest(*parts))))
+
+
+def own_key(home: Path) -> ComputerKey:
+    """For an own server. Its number is in a guest list, so the key stays. The first use creates it."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    path = Path(home) / "phones" / "relay-key.pem"
+    if not path.exists():
+        write_secret(path, Ed25519PrivateKey.generate().private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    return ComputerKey(serialization.load_pem_private_key(path.read_bytes(), None))
+
+
+def write_secret(path: Path, data: bytes) -> None:
+    """Only for this user, and complete or not at all."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    part = path.with_suffix(".part")
+    part.unlink(missing_ok=True)
+    with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+        stream.write(data)
+    os.replace(part, path)
+
+
+@dataclass(frozen=True)
+class Way:
+    """The servers that this computer uses, and how it proves itself there."""
+
+    key: ComputerKey
+    #: Empty: the list of the server decides.
+    ticket: str
+    relays: tuple[str, ...]
+
+
 class _Ended(Exception):
     """Why this connection ended, in words for a person."""
 
@@ -72,6 +136,23 @@ def _pause(word: str, last: float) -> float:
     return _MINUTE if word == "replaced" else _LONG
 
 
+def clock_is_wrong(error: Exception) -> bool:
+    """The certificate is not valid yet, or not any more. The servers renew theirs, so it is nearly always the clock here."""
+    return isinstance(error, ssl.SSLCertVerificationError) and error.verify_code in (9, 10)
+
+
+def tls_context(authority: str) -> ssl.SSLContext:
+    """It uses the disk."""
+    context = ssl.create_default_context(cafile=authority or None)
+    if not authority and not context.cert_store_stats()["x509_ca"]:
+        with contextlib.suppress(ImportError):  # Some builds of Python find no authorities on this computer.
+            import certifi
+            context.load_verify_locations(certifi.where())
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.set_alpn_protocols(["http/1.1"])
+    return context
+
+
 def _why(error: Exception) -> str:
     if isinstance(error, _Ended):
         return str(error)
@@ -91,23 +172,24 @@ def _why(error: Exception) -> str:
 class PhoneRelay:
     """``join`` opens a connection to the port of the phones. ``passes`` has the digests that the server may know."""
 
-    def __init__(self, home: Path, *, ticket: str, authority: str, version: str, passes: Callable[[], list[str]],
+    def __init__(self, *, authority: str, version: str, passes: Callable[[], list[str]],
                  join: Callable[[], Awaitable[tuple[asyncio.StreamReader, asyncio.StreamWriter]]]) -> None:
-        self._path = Path(home) / "phones" / "relay-key.pem"
-        self._ticket = ticket
         self._authority = authority
         self._version = version
         self._passes = passes
         self._join = join
-        self._key = None
         self._context: ssl.SSLContext | None = None
-        #: The number of this computer, which the person of the server adds to the list.
-        self.computer: str | None = None
-        self._address: str | None = None
+        self._way: Way | None = None
+        #: Which of its servers is next.
+        self._at = 0
+        #: The server refuses the ticket.
+        self.on_ticket: Callable[[], None] = lambda: None
         #: Where this computer is connected. A call must go to the same place, and so it needs no DNS.
         self._place: str | None = None
         self._finding: tuple[str, asyncio.Future] | None = None
         self._state: tuple[str, str] = ("connecting", "")
+        #: The reason of ``no_answer``.
+        self.wrong_clock = False
         self._task: asyncio.Task | None = None
         self._answers: set[asyncio.Task] = set()
         self._spare: asyncio.Task | None = None
@@ -119,39 +201,22 @@ class PhoneRelay:
 
     # -- what the switch says ----------------------------------------------------
 
-    def prepare(self) -> None:
-        """Read or create the key. It uses the disk."""
-        if self._key is not None:
+    def use(self, way: Way | None) -> None:
+        """The way that must be open now, or none. An older one and its phones end at once. With a new ticket only the line of
+        this computer ends and comes back: the server keeps the phones meanwhile."""
+        old, self._way = self._way, way
+        if way == old:
             return
-        from cryptography.hazmat.primitives import serialization
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-        if not self._path.exists():
-            self._path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            part = self._path.with_suffix(".part")
-            part.unlink(missing_ok=True)
-            with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
-                stream.write(Ed25519PrivateKey.generate().private_bytes(
-                    serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
-            os.replace(part, self._path)
-        key = serialization.load_pem_private_key(self._path.read_bytes(), None)
-        if not isinstance(key, Ed25519PrivateKey):
-            raise ValueError("This is not a key of the kind Ed25519.")
-        self._public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-        self.computer = base64.b32encode(hashlib.sha256(self._public).digest()[:16]).decode().rstrip("=").lower()
-        self._key = key
-
-    def use(self, address: str | None) -> None:
-        """The server that must be connected now, or none. An older one and its phones end at once."""
-        if address == self._address:
-            return
-        for task in (self._task, *self._answers):
+        same = old is not None and way is not None and (way.key, way.relays) == (old.key, old.relays)
+        for task in (self._task, *(() if same else self._answers)):
             if task is not None:
                 task.cancel()
-        self._address, self._task = address, None
-        if address is not None:
+        self._task = None
+        if not same:
+            self._at = 0
+        if way is not None:
             self._state = ("connecting", "")
-            self._task = asyncio.create_task(self._stay(address), name="phone-relay")
+            self._task = asyncio.create_task(self._stay(way), name="phone-relay")
 
     def passes_changed(self) -> None:
         self._changed.set()
@@ -167,12 +232,14 @@ class PhoneRelay:
         if tasks:
             await asyncio.wait(tasks, timeout=2)
 
-    def describe(self, address: str) -> dict[str, Any]:
-        """For the page. ``address`` is the one of the settings, also while nobody needs a connection."""
-        if not address:
-            return {"state": "off", "address": None, "computer": None, "reason": None, "text":
-                    "The app works only in your local network. To use it away from home, enter a server address in System settings."}
-        state, reason = self._state if self._address == address else ("waiting", "")
+    @property
+    def state(self) -> tuple[str, str]:
+        """``(state, reason)``. While nobody needs a connection, it is ``waiting``."""
+        return self._state if self._way is not None else ("waiting", "")
+
+    def describe(self, address: str, computer: str | None) -> dict[str, Any]:
+        """The page of an own server, also while nobody needs a connection."""
+        state, reason = self.state
         text = {
             "waiting": f"Nexus connects to {address} when a phone is connected.",
             "connecting": f"Connecting to {address}…",
@@ -180,37 +247,47 @@ class PhoneRelay:
             "no_answer": f"{address} does not answer. Nexus tries again by itself.",
             "unknown": f"{address} does not know this computer yet. Send this number to the person who runs the server.",
         }.get(state) or _REFUSED.get(reason, "{} refused this computer.").format(address)
-        return {"state": state, "address": address, "computer": self.computer, "reason": reason or None, "text": text}
+        return {"state": state, "address": address, "computer": computer, "reason": reason or None, "text": text}
 
     # -- the connection of this computer -------------------------------------------
 
-    async def _stay(self, address: str) -> None:
+    async def _stay(self, way: Way) -> None:
         loop = asyncio.get_running_loop()
-        before, pause = "", 0.0
+        before, pause, failed = "", 0.0, 0
         while True:
             self._again.clear()
             began = loop.time()
             try:
-                word = await self._connected(address)
+                word = await self._connected(way, way.relays[self._at % len(way.relays)])
                 self._state = ("unknown" if word == "ticket" else "refused", word)
             except Exception as error:  # Nothing that a server does ends this task, or Nexus.
-                word, why = "lost", _why(error)
+                word, why, self.wrong_clock = "lost", _why(error), clock_is_wrong(error)
                 if self._state != ("no_answer", why):
                     expected = isinstance(error, OSError | EOFError | _Ended | _Status)
                     _LOG.log(logging.INFO if expected else logging.ERROR, "The server for the phones does not answer: %s", why,
                              exc_info=None if expected else error)
                 self._state = ("no_answer", why)
-            if word != before or loop.time() - began > _MINUTE:
-                pause = 0.0
-            before, pause = word, _pause(word, pause)
+            if loop.time() - began > _MINUTE:
+                before, pause, failed = "", 0.0, 0
+            failed += 1
+            others = word in ("lost", "full") and failed % len(way.relays) > 0  # Each other server has one try first.
+            if word in ("lost", "full"):
+                self._at += 1
+            if others:
+                seconds = _pause("lost", 0.0)
+            else:
+                before, pause = word, _pause(word, pause if word == before else 0.0)
+                seconds = pause
             if word != "lost":
                 _LOG.warning("The server for the phones refused this computer: %s", word)
+            if word == "ticket":
+                self.on_ticket()
             with contextlib.suppress(TimeoutError):  # Many computers must not come back in the same second.
-                async with asyncio.timeout(pause * (random.uniform(0.5, 1) if word == "lost" else random.uniform(1, 1.1))):
+                async with asyncio.timeout(seconds * (random.uniform(0.5, 1) if word == "lost" or others else random.uniform(1, 1.1))):
                     await self._again.wait()
-                before, pause = "", 0.0
+                before, pause, failed = "", 0.0, 0
 
-    async def _connected(self, address: str) -> str:
+    async def _connected(self, way: Way, address: str) -> str:
         """The word with which the server ended the connection."""
         self._place = None
         async with asyncio.timeout(_STEP_SECONDS):
@@ -222,7 +299,7 @@ class PhoneRelay:
                     if message["type"] == "refused":
                         return self._word(message)
                     if message["type"] == "challenge":
-                        writer.write(self._hello(address, str(message.get("nonce"))))
+                        writer.write(self._hello(way, address, str(message.get("nonce"))))
             self._state = ("connected", "")
             teller = asyncio.create_task(self._tell(writer), name="phone-relay-passes")
             while True:
@@ -244,12 +321,9 @@ class PhoneRelay:
         word = message.get("reason")
         return word if word in _REFUSED or word == "ticket" else "other"
 
-    def _hello(self, address: str, nonce: str) -> bytes:
-        def text(data: bytes) -> str:
-            return base64.urlsafe_b64encode(data).decode().rstrip("=")
-
-        proof = self._key.sign(bytes.fromhex(digest("okto-relay computer 1", split_address(address)[0], nonce)))
-        return _json_line({"type": "hello", "key": text(self._public), "ticket": self._ticket, "proof": text(proof), "version": self._version})
+    def _hello(self, way: Way, address: str, nonce: str) -> bytes:
+        proof = way.key.sign("okto-relay computer 1", split_address(address)[0], nonce)
+        return _json_line({"type": "hello", "key": way.key.public, "ticket": way.ticket, "proof": proof, "version": self._version})
 
     @staticmethod
     async def _line(reader: asyncio.StreamReader) -> dict[str, Any]:
@@ -322,7 +396,7 @@ class PhoneRelay:
         """A connection after its ``101``. ``answer_seconds`` starts when the request is away. The caller limits the rest."""
         name, port = split_address(address)
         if self._context is None:
-            self._context = await asyncio.to_thread(self._make_context)
+            self._context = await asyncio.to_thread(tls_context, self._authority)
         reader, writer = await self._reach(name, port)
         try:
             _keep_alive(writer.get_extra_info("socket"))
@@ -343,16 +417,6 @@ class PhoneRelay:
         except BaseException:
             writer.transport.abort()
             raise
-
-    def _make_context(self) -> ssl.SSLContext:
-        context = ssl.create_default_context(cafile=self._authority or None)
-        if not self._authority and not context.cert_store_stats()["x509_ca"]:
-            with contextlib.suppress(ImportError):  # Some builds of Python find no authorities on this computer.
-                import certifi
-                context.load_verify_locations(certifi.where())
-        context.minimum_version = ssl.TLSVersion.TLSv1_2
-        context.set_alpn_protocols(["http/1.1"])
-        return context
 
     # -- a phone calls -----------------------------------------------------------
 

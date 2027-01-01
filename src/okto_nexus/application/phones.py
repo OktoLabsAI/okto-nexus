@@ -19,7 +19,7 @@ from typing import Any
 
 from nexus_connector_core.console.pairing import digest, new_secret
 
-from ..domain.phones import MAX_PHONES, PROTOCOL, Phone, app_is_new_enough, clean_name, qr_text
+from ..domain.phones import MAX_PHONES, PROTOCOL, Phone, app_is_new_enough, clean_name, qr_text, time_left
 from ..errors import ErrorCode, OktoNexusError
 from .ports import Clock, PhoneRepository
 
@@ -92,7 +92,7 @@ class _Binding:
 
 
 class PhoneService:
-    """``server()`` is ``(number of this computer, names of relays)``, or None without a server address."""
+    """``server()`` is ``(number of this computer, names of relays)``, or None when the app works only at home."""
 
     def __init__(self, *, factory, repository: PhoneRepository, clock: Clock, fingerprint: str, name: str, version: str,
                  clean_key: Callable[[str], str | None], proof_is_right: Callable[[str, str, bytes], bool],
@@ -128,10 +128,7 @@ class PhoneService:
         self._old_passes: dict[str, float] = {}
 
     def _left(self, began: float, seconds: float) -> float:
-        """The time of the clock and not of the process, because that one stands still while the computer sleeps.
-        A jump back of more than a minute ends everything too."""
-        passed = self._clock.now_epoch() - began
-        return max(0.0, seconds - passed) if passed > -60 else 0.0
+        return time_left(began, seconds, now=self._clock.now_epoch())
 
     async def _write(self, change: Callable[[Any], None]) -> None:
         def write() -> None:
@@ -368,6 +365,18 @@ class PhoneService:
     def _end(self, session: Session) -> None:
         session.ended = True
         self.on_end(session)
+
+    def end_sessions(self) -> None:
+        """The way from outside is another one, or there is none any more. The phones enter again alone and learn it."""
+        for session in self._sessions.values():
+            self._end(session)
+        self._sessions.clear()
+
+    def with_session(self) -> set[str]:
+        return {session.phone_id for session in self._sessions.values()}
+
+    def last_seen(self) -> str:
+        return max((phone.last_seen_at or "" for phone in self._phones.values()), default="")
 
     def end_phone(self, phone_id: str) -> None:
         for token, session in list(self._sessions.items()):

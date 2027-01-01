@@ -72,18 +72,18 @@ export function ConnectSteps({step, list, qr, name, busy, failure, headline, onD
   step: ConnectStep; list: PhoneList | null; qr: string | null; name?: string; busy: boolean; failure: string | null; headline?: RefObject<HTMLParagraphElement>;
   onDecide: (phone: PendingPhone, allow: boolean) => void; onNewCode: () => void;
 }) {
-  const pending = list?.pending, server = list?.server ?? null;
+  const pending = list?.pending, account = list?.sign_in;
   return <div className="space-y-4 text-sm">
     <p ref={headline} role="status" tabIndex={-1} className="text-base font-medium outline-none" data-testid="connect-phone-step">
       {step === 'allowed' && <Check size={20} className="mr-2 inline text-emerald-600 dark:text-emerald-400" aria-hidden="true"/>}
       {headlineOf(step, name ?? pending?.name)}{step === 'compare' && pending && <span className="sr-only">. The characters are {[...plain(pending.code)].join(' ')}.</span>}</p>
-    {(step === 'opening' || step === 'scan') && server?.state === 'off' && <p className="flex items-start gap-2 rounded-lg bg-surface-100 px-3 py-2 dark:bg-surface-800" data-testid="local-only">
-      <House size={16} className="mt-0.5 shrink-0 text-surface-500 dark:text-surface-400" aria-hidden="true"/><span>{server.text}</span></p>}
+    {(step === 'opening' || step === 'scan') && account && account.state !== 'in' && <p className="flex items-start gap-2 rounded-lg bg-surface-100 px-3 py-2 dark:bg-surface-800" data-testid="local-only">
+      <House size={16} className="mt-0.5 shrink-0 text-surface-500 dark:text-surface-400" aria-hidden="true"/><span>{account.text}</span></p>}
     {step === 'scan' && qr && list && <div className="grid items-start gap-5 sm:grid-cols-[auto_minmax(0,1fr)]">
       <div className="order-last mx-auto sm:order-first"><QrPicture text={qr} label="QR code for the Okto Nexus app"/></div>
       <div className="space-y-3">
         <ol className="list-decimal space-y-2 pl-5 marker:font-medium">
-          <li>Open the <b>Okto Nexus</b> app on the phone. {phonePlace(server)}</li>
+          <li>Open the <b>Okto Nexus</b> app on the phone. {phonePlace(list)}</li>
           <li>Select <b>Scan the code</b> there and point the camera at this picture.</li>
           <li>Come back here. Both screens then show the same six characters.</li></ol>
         <p className="text-surface-500 dark:text-surface-400">{codeMinutes(list.expects_seconds)}</p>

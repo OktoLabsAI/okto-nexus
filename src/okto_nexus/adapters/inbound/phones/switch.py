@@ -1,5 +1,7 @@
 """The mobile app, on or off. Off is the default, and then nothing here does anything: no port, no connection, no
 question to DNS, no key and no task. The parts are imported and built when a person switches it on for the first time.
+
+There is one way from outside: an own server by variable or flag, else the servers of the sign-in, else none.
 """
 
 from __future__ import annotations
@@ -8,9 +10,11 @@ import asyncio
 import contextlib
 import logging
 import socket
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from ....config import MOBILE_SIGN_IN_ADDRESS
 from ....domain.phones import clean_name
 from ....errors import ErrorCode, OktoNexusError
 
@@ -28,7 +32,11 @@ class PhoneSwitch:
         self._factory = factory
         self._clock = clock
         self._version = version
-        self.service = self.commands = self.port = self.relay = None
+        self.service = self.commands = self.port = self.relay = self.account = None
+        #: Of an own server.
+        self._key = None
+        #: What the phones learned at their last entry.
+        self._known: tuple[str, list[str]] | None = None
         self._problem: str | None = None
         self._lock = asyncio.Lock()
         self._changed = asyncio.Event()
@@ -65,6 +73,9 @@ class PhoneSwitch:
         if self.service is None:
             return
         self.service.forget_connections()
+        if self.account is not None:
+            self.account.cancel()
+            self.account.need(False)
         self.relay.use(None)
         await self.port.close()
         await self.relay.stop()
@@ -89,11 +100,13 @@ class PhoneSwitch:
             if not self.service.loaded:
                 await self.service.load()
             await self.service.tidy()
-            address, wanted = self._config.mobile_server_address, self.service.wanted()
+            wanted = self.service.wanted()
             await (self.port.open() if wanted else self.port.close())
-            if address:
-                await asyncio.to_thread(self.relay.prepare)
-            self.relay.use(address if address and wanted else None)
+            await self._load_key()
+            self._tell_phones()
+            if self.account is not None:
+                self.account.need(wanted)
+            self.relay.use(self._way() if wanted else None)
             self.relay.passes_changed()
             self._problem = None
         except Exception as error:  # Nexus runs, and the next look tries again.
@@ -101,6 +114,24 @@ class PhoneSwitch:
             if problem != self._problem:
                 _LOG.warning("The mobile app cannot start now.", exc_info=error)
             self._problem = f"Nexus could not start the part for phones: {problem}"
+
+    async def _load_key(self) -> None:
+        if self._config.mobile_server_address and self._key is None:
+            from ...outbound.phone_relay import own_key
+            self._key = await asyncio.to_thread(own_key, Path(self._config.home_dir))
+
+    def _tell_phones(self) -> None:
+        """After a sign-in or a sign-out, each phone enters again. Else it could know the old servers for up to a day."""
+        known, self._known = self._known, self._server()
+        if known != self._known:
+            self.service.end_sessions()
+
+    def _account_changed(self) -> None:
+        """At once. A phone that still uses an old session would look like one that entered after the sign-in."""
+        self._tell_phones()
+        if self._known is None:
+            self.relay.use(None)
+        self._changed.set()
 
     async def _build(self) -> None:
         from ....application.phone_commands import PhoneCommands
@@ -122,14 +153,36 @@ class PhoneSwitch:
         self.commands = PhoneCommands(factory=self._factory, repository=repository, clock=self._clock)
         self.port = PhonePort(PhoneGate(self._app, service, self.commands, stopping=self._stopping), context,
                               host=config.mobile_host, port=config.mobile_port)
-        self.relay = PhoneRelay(home, ticket=config.mobile_server_ticket, authority=config.mobile_server_ca, version=self._version,
-                                passes=service.passes, join=self.port.join)
+        self.relay = PhoneRelay(authority=config.mobile_server_ca, version=self._version, passes=service.passes, join=self.port.join)
         service.on_change, service.on_end = self._changed.set, self.port.end
+        if config.mobile_sign_in_address and not config.mobile_server_address:
+            from ....application.phone_account import PhoneAccount
+            from ...outbound.phone_sign_in import PhoneSignInService
+
+            account = PhoneAccount(
+                PhoneSignInService(home, service=config.mobile_sign_in_address, authority=config.mobile_server_ca,
+                                   local=config.mobile_sign_in_address != MOBILE_SIGN_IN_ADDRESS, now=self._clock.now_epoch),
+                clock=self._clock, on_change=self._account_changed, last_seen=service.last_seen)
+            await account.load()
+            self.account, self.relay.on_ticket = account, account.refused
         self.service = service
 
     def _server(self) -> tuple[str, list[str]] | None:
-        address = self._config.mobile_server_address
-        return (self.relay.computer, [address]) if address and self.relay.computer else None
+        """What the phones have to know."""
+        if self._key is not None:
+            return self._key.computer, [self._config.mobile_server_address]
+        account = self.account and self.account.account
+        return (account.key.computer, list(account.relays)) if account else None
+
+    def _way(self):
+        from ...outbound.phone_relay import Way
+
+        if self._key is not None:
+            return Way(self._key, self._config.mobile_server_ticket, (self._config.mobile_server_address,))
+        if self.account is None or not self.account.ready():
+            return None
+        account = self.account.account
+        return Way(account.key, account.ticket, account.relays)
 
     def _stopping(self) -> bool:
         return self._stopped or getattr(getattr(self._app.state, "server", None), "should_exit", False)
@@ -163,16 +216,32 @@ class PhoneSwitch:
         return self.service
 
     def describe(self) -> dict[str, Any]:
-        address = self._config.mobile_server_address
+        config = self._config
+        way = "own" if config.mobile_server_address else "sign_in" if config.mobile_sign_in_address else "none"
         ready = self.enabled and self.service is not None and self.service.loaded
         about = self.service.describe() if ready else {"phones": [], "pending": None, "expects_seconds": 0}
         online = self.port.online() if ready else set()
+        account = self.account and self.account.account
+        # A sign-in ends all sessions. So a phone that was seen after it, or has a session, has entered again and knows the servers.
+        # Somebody can set the clock back after the sign-in, and then only the session says it.
+        here = self.service.with_session() if ready else set()
+        entered = {phone["id"] for phone in about["phones"]
+                   if account and (phone["id"] in here or (phone["last_seen_at"] or "") > account.signed_in_at)}
         return {
-            "enabled": self.enabled, **about,
-            "phones": [{**phone, "online": phone["id"] in online} for phone in about["phones"]],
-            "port": self._config.mobile_port, "problem": (self._problem or (self.port.problem if ready else None)) if self.enabled else None,
-            "server": self.relay.describe(address) if ready else None,
+            "enabled": self.enabled, **about, "way": way,
+            "phones": [{**phone, "online": phone["id"] in online, "open_at_home": bool(entered) and phone["id"] not in entered}
+                       for phone in about["phones"]],
+            "port": config.mobile_port, "problem": (self._problem or (self.port.problem if ready else None)) if self.enabled else None,
+            "server": self.relay.describe(config.mobile_server_address, self._key and self._key.computer) if ready and way == "own" else None,
+            "sign_in": self._about_sign_in(len(about["phones"]), len(entered)) if ready and way != "own" else None,
         }
+
+    def _about_sign_in(self, phones: int, entered: int) -> dict[str, Any]:
+        if self.account is not None:
+            return self.account.describe(phones=phones, entered=entered, relay=self.relay.state, wrong_clock=self.relay.wrong_clock)
+        from ....application.phone_account import LOCAL_ONLY
+
+        return {"state": "none", "email": None, "connection": None, "text": LOCAL_ONLY, "works": False, "problem": False, "button": None, "failed": None}
 
     async def invite(self) -> str:
         async with self._lock:
@@ -197,4 +266,39 @@ class PhoneSwitch:
 
     def retry(self) -> None:
         self._on()
+        if self.account is not None:
+            self.account.try_again()
         self.relay.retry()
+
+    # -- the sign-in -----------------------------------------------------------
+
+    def _to_sign_in(self) -> Any:
+        self._on()
+        if self.account is None:
+            raise OktoNexusError(ErrorCode.CONFLICT, "This Nexus has no address of a sign-in service.", {})
+        return self.account
+
+    async def sign_in(self, back: str) -> str | None:
+        return await self._to_sign_in().begin(back)
+
+    async def signed_in(self, given: Mapping[str, str]) -> None:
+        """The browser came back. The page has the result, whatever it is."""
+        if self.enabled and self.account is not None:
+            # The browser can leave before the end, and a sign-in must not stay half done.
+            await self._to_the_end(self.account.finish(given))
+
+    async def sign_out(self) -> None:
+        await self._to_the_end(self._to_sign_in().sign_out())
+
+    async def _to_the_end(self, work) -> None:
+        async def do() -> None:
+            running = asyncio.ensure_future(work)
+            await asyncio.sleep(0)  # A sign-out is done now, and only then asks the service.
+            await self.apply()
+            try:
+                await running
+            finally:
+                await self.apply()
+
+        self._working = asyncio.create_task(do(), name="phones-sign-in")
+        await asyncio.shield(self._working)
