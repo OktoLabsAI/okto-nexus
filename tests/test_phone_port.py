@@ -369,6 +369,26 @@ def test_the_terminal_types_only_what_is_fresh(nexus):
     asyncio.run(go())
 
 
+def test_open_streams_do_not_depend_on_who_may_open_the_dashboard(nexus):
+    """``dashboard_local_only`` is for browsers of other computers."""
+    nexus.app.state.sse_poll_seconds = 0.05
+
+    async def go():
+        phone = await nexus.connect()
+        _, terminal = await _terminal(nexus, phone)
+        events = await phone.line()
+        await events.send("GET", "/api/v1/stream", headers=[phone.bearer])
+        assert (await events.event()).status_code == 200
+        for local_only in (False, True):
+            nexus.set(dashboard_local_only=local_only)
+            await asyncio.sleep(0.3)
+            terminal.send(type="input", data=f"only here {local_only}\r", time=phone.now())
+            await terminal.until(lambda seen: f"only here {local_only}" in _written(seen))
+            assert not await events.ended(0.2)
+
+    asyncio.run(go())
+
+
 def test_the_dashboard_needs_no_time(nexus):
     agent = nexus.world.agent(nexus.here, "Shop")
     nexus.go("POST", f"/consoles/{agent}/open", {"columns": 80, "rows": 24})

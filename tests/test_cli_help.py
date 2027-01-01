@@ -15,10 +15,12 @@ def test_version(option, capsys):
 
 def test_the_help_of_serve_names_every_setting_once(capsys):
     assert main(["serve", "--help"]) == 0
-    shown = [line.split()[0] for line in capsys.readouterr().out.splitlines() if line.startswith("  --")]
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("  --")]
+    shown = [line.split()[0] for line in lines]
     settings = [definition[1] for fields in (config._PATH_FIELDS, config._BOOL_FIELDS, config._ENUM_FIELDS,
                 config._FLOAT_FIELDS, config._INT_FIELDS, config._STRING_FIELDS) for definition in fields.values()]
     assert {name: shown.count(name) for name in settings} == dict.fromkeys(settings, 1)
+    assert "  --mobile-server-address TEXT (default empty)" in lines and not [line for line in lines if "(default )" in line]
 
 
 @pytest.mark.parametrize("command", ["service", "connect", "work", "session", "doctor", "preset", "tail",

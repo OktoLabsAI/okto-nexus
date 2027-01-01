@@ -82,6 +82,36 @@ def test_saved_context_distinguishes_frozen_defaults_from_explicit_policy(tmp_pa
     assert read_json(adapter.home / 'service-context.json') == adapter.context
 
 
+def test_a_saved_service_gets_the_sign_in_address_of_a_later_version(tmp_path, monkeypatch):
+    """This version has none. Saved as a choice, it would hide the one of the next version for ever."""
+    from okto_nexus import config
+    from okto_nexus.adapters.inbound.cli.service import resolve_local_service
+    from okto_nexus.adapters.inbound.cli.serve import _split_serve_args
+    field, flag = 'mobile_sign_in_address', '--mobile-sign-in-address'
+    home = tmp_path / 'home'
+    home.mkdir()
+
+    def start(*options):
+        context = resolve_local_service(['--home', str(home), '--project-root', str(tmp_path), *options]).adapter.context
+        atomic_json(home / 'service-context.json', context)
+        return load_config({}, _split_serve_args(context['arguments'], {})[4]).mobile_sign_in_address
+
+    def next_version(address):
+        monkeypatch.setitem(config._STRING_FIELDS, field, (*config._STRING_FIELDS[field][:2], address))
+
+    monkeypatch.delenv('OKTO_NEXUS_MOBILE_SIGN_IN_ADDRESS', raising=False)
+    assert start() == ''
+    next_version('tickets.example.com')
+    assert start() == 'tickets.example.com'
+    next_version('tickets2.example.com')
+    assert start() == 'tickets2.example.com'
+    # A choice of the person stays, also an empty one, and also when it is the default now.
+    for choice in ('own.example.com', '', 'tickets2.example.com'):
+        assert start(flag, choice) == start() == choice
+    next_version('tickets3.example.com')
+    assert start() == 'tickets2.example.com'
+
+
 def test_existing_service_is_reused_without_spawn_or_rewrite(tmp_path, monkeypatch):
     adapter = make_adapter(tmp_path)
     adapter.home.mkdir()

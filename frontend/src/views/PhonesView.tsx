@@ -4,6 +4,7 @@ import {ApiError} from '../api';
 import {ConnectPhone} from '../components/ConnectPhone';
 import {CopyMessageButton} from '../components/CopyMessageButton';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from '../components/AgentActionModal';
+import {OpenAtNexus} from '../components/OpenAtNexus';
 import {ICON, useChange} from '../components/OtherComputers';
 import {isLoginPage, phoneModel, phoneState, saidWhy, serverFails} from '../phones';
 import {phonesApi, type Phone, type PhoneList, type PhoneServer, type PhoneSignIn} from '../phonesApi';
@@ -59,7 +60,7 @@ export function PhonesView({onSettings, onOff}: {onSettings: () => void; onOff: 
 }
 
 export const PhonesElsewhere = () => <div className="p-6" data-testid="phones-view"><p className="panel mx-auto mt-10 max-w-md p-6 text-sm">
-  Phones and the sign-in are only available on the computer of Nexus. Is it somewhere else? <a className={LINK} href={TUNNEL} target="_blank" rel="noreferrer">See how to open it from here.</a></p></div>;
+  Phones and the sign-in are only available on the computer of Nexus. <OpenAtNexus/> <a className={LINK} href={TUNNEL} target="_blank" rel="noreferrer">See how to open it from here.</a></p></div>;
 
 export function PhonesPage({data, error, connecting, connectRef, onLoad, onSettings, onConnect, onTryServer, onSignIn, onSignOut, onPhone}: {
   data: PhoneList | null; error: string | null; connecting: boolean; connectRef?: RefObject<HTMLButtonElement>; onLoad: () => void; onSettings: () => void; onConnect: () => void;

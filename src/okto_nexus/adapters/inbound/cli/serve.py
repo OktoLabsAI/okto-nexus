@@ -196,7 +196,7 @@ def _other_settings() -> str:
                 continue
             default = str(rest[0]).lower() if value == "true|false" else rest[0] if rest else None
             shown = value or "|".join(rest[1])
-            lines.append(f"  {flag} {shown}" + (f" (default {default})" if rest else ""))
+            lines.append(f"  {flag} {shown}" + (f" (default {'empty' if default == '' else default})" if rest else ""))
     return "\n".join(lines)
 
 

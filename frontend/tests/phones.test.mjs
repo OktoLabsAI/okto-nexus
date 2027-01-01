@@ -104,7 +104,7 @@ test('each problem says what it is and what to do', () => {
   assert.match(page(list({pending: {id: 'p', name: 'Pixel 9', model: '', code: 'A6Q-6VR'}})), /role="status".*Pixel 9<\/b> wants to connect.*Review/);
   assert.doesNotMatch(page(list({pending: {id: 'p', name: 'Pixel 9', model: '', code: 'A6Q-6VR'}}), {connecting: true}), /Review/);
   const elsewhere = html(PhonesElsewhere, {});
-  assert.match(words(elsewhere).replace(/\s+/g, ' '), /Phones and the sign-in are only available on the computer of Nexus\. Is it somewhere else\? See how to open it from here\./);
+  assert.match(words(elsewhere).replace(/\s+/g, ' '), /Phones and the sign-in are only available on the computer of Nexus\. See how to open it from here\./);
   const [, file, place] = elsewhere.match(/href="https:\/\/github\.com\/OktoLabsAI\/okto-nexus\/blob\/main\/([^#"]+)#([^"]+)"/);
   const titles = readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8').match(/^#+ .*$/gm).map(title => title.replace(/^#+ /, '').toLowerCase().replace(/[^a-z0-9 -]/g, '').replaceAll(' ', '-'));
   assert.ok(titles.includes(place), place);
