@@ -3,6 +3,7 @@ import json
 from dataclasses import replace
 from ..domain.base import new_id
 from ..domain.delivery import DeliveryEnvelope
+from ..domain.messages import is_server_notice
 from ..errors import ErrorCode, OktoNexusError
 from .runtime_bootstrap import delivery_context
 from .connection_policy import method_enabled
@@ -316,6 +317,24 @@ class RuntimeDeliveryPlanner:
                 self.observations.enqueue(uow, source_operation_id=operation_id, envelope=context_envelope,
                     endpoint=observer, profile=observer_profile, session=observer_session, now=now)
         return operation_id
+
+    def send_again(self, uow, *, context, message, delivery, now, authorization_revision, governance=None):
+        """Admit a delivery again that its recipient took from the inbox and did not confirm."""
+        from .runtime_handoff_notifications import has_runtime, queue_again
+        self.causality.reopen(uow, message_id=message.message_id, now=now)
+        if queue_again(uow, message=message, delivery=delivery, agents=self.agents, now=now, governance=governance):
+            return None
+        uow.connection.execute('DELETE FROM runtime_pending_deliveries WHERE delivery_id=?', (delivery.delivery_id,))
+        # Without a connection it needs no chain. A notice of Nexus starts no turn.
+        if (not has_runtime(uow, delivery.recipient_agent_id, message.workspace_id)
+                or is_server_notice(message.message_id, message.body)):
+            return None
+        if uow.connection.execute('SELECT 1 FROM delivery_outbox WHERE delivery_id=?', (delivery.delivery_id,)).fetchone():
+            return None  # The operator gave it back to the inbox. A delivery has one transport intent.
+        # A message from before this connection has no chain. The person starts one.
+        self.causality.record(uow, message=replace(message, parent_message_id=None), context=context, now=now)
+        return self.enqueue(uow, context=context, message=message, delivery=delivery, now=now,
+                            authorization_revision=authorization_revision)
 
     def revalidate(self, uow, *, operation, config):
         if operation.get('reconciliation_id'):

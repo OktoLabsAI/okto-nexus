@@ -76,6 +76,7 @@ CALLS = tuple(Call(method, _API + path, kind) for method, path, kind in (
     ("POST", "/administrator/stop", COMMAND),
     ("POST", "/administrator/conversation", COMMAND),
     ("GET", "/attention", READ),
+    ("POST", "/attention/{attention}/delivery", COMMAND),
     ("GET", "/approvals/{approval}", READ),
     ("POST", "/approvals/{approval}/decision", COMMAND),
     ("POST", "/runtime-management/runtime/approval-decisions", COMMAND),

@@ -787,7 +787,7 @@ function Dashboard({
             state={{...attention.state, notice: attention.state.notice ?? attentionNavigationNotice}}
             filters={attention.filters} onFiltersChange={attention.setFilters}
             onRefresh={attention.refresh} onLoadMore={attention.loadMore}
-            onSeen={attention.markSeen} onSnooze={attention.snooze} onOpen={openAttention}
+            onSeen={attention.markSeen} onSnooze={attention.snooze} onAnswerDelivery={attention.answerDelivery} onOpen={openAttention}
           /></div></div>}
           {view === "Handoffs" && (
             <HandoffsView

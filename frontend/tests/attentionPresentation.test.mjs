@@ -20,7 +20,7 @@ try {
 }
 
 const { attentionKinds, attentionActionLabels, attentionDescription, primaryAttentionAction,
-  attentionAge, attentionSnoozeUntil, visibleAttentionPage, changeAttentionFilter, nextAttentionFocus, attentionSourceLabel } = presentation;
+  attentionAge, attentionSnoozeUntil, deliveryAnswers, firstLine, visibleAttentionPage, changeAttentionFilter, nextAttentionFocus, attentionSourceLabel } = presentation;
 
 test('canonical and external kinds have distinct human labels, without echoing unknown codes', () => {
   assert.equal(Object.keys(attentionKinds).length, 16);
@@ -38,7 +38,8 @@ test('canonical and external kinds have distinct human labels, without echoing u
   assert.match(attentionDescription({ kind: 'execution_outcome_unknown' }).reason, /could not confirm/);
   // The agent got the message each time, so these words never say that it was not delivered.
   assert.deepEqual(attentionDescription({ kind: 'delivery_parked' }), {
-    title: 'An agent did not confirm a message', reason: 'It got the message five times, and Nexus does not send it again.',
+    title: 'An agent did not confirm a message',
+    reason: 'It got the message five times, and Nexus does not send it again.',
   });
   assert.ok(!Object.values(attentionActionLabels).some(value => /^(approve|reject|retry|repeat|cancel|execute)\b/i.test(value)));
 });
@@ -51,6 +52,34 @@ test('primary action opens only an allowed canonical control', () => {
   assert.equal(primaryAttentionAction({ ...item, allowed_actions: ['inspect_operation', 'review_authority'] }), 'review_authority');
   assert.equal(primaryAttentionAction({ ...item, allowed_actions: ['retry_everything'] }), null);
   assert.equal(primaryAttentionAction({ ...item, allowed_actions: [] }), null);
+});
+
+test('a message without a confirmation offers only what Nexus allows, and its main button still opens it', () => {
+  const answers = allowed_actions => deliveryAnswers({ allowed_actions });
+  assert.deepEqual(answers(['inspect_delivery', 'send_again', 'dismiss_delivery']), ['send_again', 'dismiss']);
+  assert.deepEqual(answers(['dismiss_delivery']), ['dismiss']);
+  assert.deepEqual(answers(['inspect_delivery', 'dismiss']), []);
+  assert.equal(attentionActionLabels.send_again, 'Send again');
+  assert.equal(attentionActionLabels.dismiss_delivery, 'Dismiss');
+  assert.equal(primaryAttentionAction({ resolution: 'open', freshness: 'current',
+    allowed_actions: ['send_again', 'dismiss_delivery', 'inspect_delivery'] }), 'inspect_delivery');
+  assert.equal(primaryAttentionAction({ resolution: 'open', freshness: 'current', allowed_actions: ['send_again', 'dismiss_delivery'] }), null);
+});
+
+test('the card names the agent, and speaks of sending again only when that is possible', () => {
+  const reason = allowed_actions => attentionDescription({ kind: 'delivery_parked', agent_id: 'reviewer', allowed_actions }).reason;
+  assert.equal(reason(['inspect_delivery', 'send_again', 'dismiss_delivery']), 'reviewer got this message five times and did not confirm it. '
+    + 'The work may be done already. If you send the message again, the agent can do it twice.');
+  assert.equal(reason(['inspect_delivery', 'dismiss_delivery']), 'reviewer got this message five times and did not confirm it. '
+    + 'This agent is disabled, so you cannot send the message again.');
+  assert.match(reason(['inspect_delivery']), /^It got the message five times/);
+});
+
+test('the first line of a message has words and no signs', () => {
+  assert.equal(firstLine('\n\n## Translate\nThe page'), 'Translate');
+  assert.equal(firstLine('* **Prices** of today'), 'Prices of today');
+  assert.equal(firstLine('#12 is open'), '#12 is open');
+  assert.equal(firstLine(' \n'), '');
 });
 
 test('history descriptions follow source resolution, never seen or snooze preferences', () => {

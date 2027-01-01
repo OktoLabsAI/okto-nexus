@@ -74,6 +74,15 @@ class SqliteAgentConsoleRepository:
             "SELECT agent_id, ?, ?, ? FROM agent_console_profiles WHERE agent_id = ? AND answers_messages = 1 "
             "AND nexus_tools >= ?", (message_id, int(final), now, agent_id, int(tools))).rowcount > 0
 
+    def reopen_turn(self, uow, *, agent_id, message_id):
+        """One that runs at this moment stays as it is: it confirms the message itself. An open terminal
+        ignores a turn that it already had, so the turn gets a new number. The earlier start counts for the hour."""
+        uow.connection.execute(
+            "UPDATE agent_console_turns SET turn_id = (SELECT MAX(turn_id) + 1 FROM agent_console_turns), state = 'waiting', "
+            "finished_at = NULL WHERE agent_id = ? AND message_id = ? AND state <> 'running' AND agent_id IN "
+            "(SELECT agent_id FROM agent_console_profiles WHERE answers_messages = 1)", (agent_id, message_id))
+        return self.answer(uow, agent_id=agent_id, message_id=message_id) is not None
+
     def _waiting(self, uow, *, since, per_agent, online):
         """Waiting turns of the agents that are below their hourly limit. ``online`` are
         the other computers that are connected. The agents of the rest keep waiting."""

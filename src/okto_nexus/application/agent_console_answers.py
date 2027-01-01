@@ -95,6 +95,12 @@ class AgentConsoleAnswers:
         return self._repository.enqueue_turn(uow, agent_id=recipient_id, message_id=message.message_id,
                                              final=final, now=self._clock.now_iso())
 
+    def enqueue_again(self, uow, *, message, recipient_id, final) -> None:
+        """The person sends an unconfirmed message again. It keeps the turn that it had."""
+        if (self._repository.reopen_turn(uow, agent_id=recipient_id, message_id=message.message_id)
+                or self.enqueue(uow, message=message, recipient_id=recipient_id, final=final)):
+            uow.after_commit(self.wake)
+
     def enqueue_handoff(self, uow, *, message, recipient_id) -> None:
         """A handoff notice for this agent alone. Its work and its result go
         through the handoff, so no text returns to the other agent."""

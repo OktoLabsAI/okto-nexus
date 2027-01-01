@@ -10,7 +10,7 @@ export type AttentionKind =
 export type AttentionAction =
   | 'inspect_approval' | 'respond_native' | 'decide_native' | 'inspect_handoff'
   | 'verify_handoff' | 'inspect_operation' | 'inspect_recovery' | 'review_authority'
-  | 'inspect_executor' | 'inspect_result' | 'inspect_cleanup' | 'inspect_delivery'
+  | 'inspect_executor' | 'inspect_result' | 'inspect_cleanup' | 'inspect_delivery' | 'send_again' | 'dismiss_delivery'
   | 'decide_approval' | 'inspect_external_observation';
 export type AttentionCategory = 'action_required' | 'watch';
 export type AttentionPriority = 10 | 20 | 30;
@@ -96,6 +96,12 @@ export interface AttentionSnoozeRequest {
   preference_revision: number;
   until: string | null;
 }
+/** The answer of the person to a message that the agent did not confirm. */
+export type DeliveryAnswer = 'send_again' | 'dismiss';
+export interface AttentionDeliveryRequest {
+  action: DeliveryAnswer;
+  source_revision: string;
+}
 export interface AttentionPreferenceResponse {
   version: 1;
   item: AttentionOccurrence;
@@ -111,5 +117,7 @@ export interface AttentionState {
   pendingIds: string[];
   error: string | null;
   notice: string | null;
+  /** The notice says what did not work. */
+  noticeIsProblem?: boolean;
   streamStatus: 'connecting' | 'live' | 'reconnecting' | 'off';
 }

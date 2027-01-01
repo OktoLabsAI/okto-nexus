@@ -248,6 +248,8 @@ class AgentConsoleRepository(Protocol):
     def live_turns(self, uow: UnitOfWork, *, agents: Any, since: str, per_agent: int, online: Any) -> list[Any]: ...
     def enqueue_turn(self, uow: UnitOfWork, *, agent_id: str, message_id: str, final: bool, now: str,
                      tools: bool = False) -> bool: ...
+    def reopen_turn(self, uow: UnitOfWork, *, agent_id: str, message_id: str) -> bool:
+        """The message waits for its agent again. ``False`` when it never had a turn."""
     def claim_turns(self, uow: UnitOfWork, *, busy: Any, terminals: Any, limit: int, since: str, per_agent: int,
                     now: str, online: Any) -> list[Any]: ...
     def turn(self, uow: UnitOfWork, turn_id: Any) -> Any: ...
@@ -2136,6 +2138,10 @@ class MessageRepo(Protocol):
         """Return the message, or ``None``."""
         ...
 
+    def is_final(self, uow: UnitOfWork, *, message: Message) -> bool:
+        """Whether its sender wants no answer: ``no_reply``, or the captured result of a turn."""
+        ...
+
     def count_since(self, uow: UnitOfWork, *, from_agent_id: str, since: str) -> int:
         """Count messages SENT by ``from_agent_id`` at/after ``since`` (global).
 
@@ -2243,6 +2249,15 @@ class MessageDeliveryRepo(Protocol):
 
         Earlier versions leased receipts. Returns the number of rows moved.
         """
+        ...
+
+    def reopen_parked(self, uow: UnitOfWork, *, delivery_id: str) -> MessageDelivery | None:
+        """Operator path: a ``parked`` row is ``unread`` again, with no lease and
+        no claim. ``None`` when it is not parked any more."""
+        ...
+
+    def dismiss_parked(self, uow: UnitOfWork, *, delivery_id: str, at: str) -> bool:
+        """Operator path: move a ``parked`` row to ``read``, without a receipt."""
         ...
 
     def mark_external_work_ack(self, uow: UnitOfWork, *, operation_id: str,

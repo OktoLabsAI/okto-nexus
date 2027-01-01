@@ -81,6 +81,9 @@ MESSAGE_CREATED_TYPE = "message.created"
 #: at-least-once); ``message.read`` = the recipient ACKNOWLEDGED it.
 MESSAGE_DELIVERED_TYPE = "message.delivered"
 MESSAGE_READ_TYPE = "message.read"
+#: The person ended the notice about a delivery that its recipient never
+#: confirmed. Only the person sees this event.
+MESSAGE_DISMISSED_TYPE = "message.dismissed"
 
 
 #: Inbox read receipts (opt-out via config.inbox_read_receipts): the body

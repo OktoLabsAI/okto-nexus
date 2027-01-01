@@ -261,6 +261,18 @@ Each recipient gets a durable delivery row in its global inbox. The lanes are:
 | `read` | Acknowledged, or a read receipt that was pulled |
 | `parked` | Dead-lettered after exhausting delivery claims; not redelivered automatically. `inbox_ack` still moves it to `read` |
 
+Attention shows each `parked` delivery to the operator, who can answer it there
+or in the phone app. **Send again** makes the same delivery `unread` again, with
+five new tries. No copy of the message appears. The recipient gets it in the same
+way as a new message: through its connection, through its terminal, or through a
+`message.created` event for this recipient only, with `sent_again: true`. A
+message that started no turn the first time (sent with `no_reply`, a result, or a
+notice of Nexus) starts none now.
+**Dismiss** moves the delivery to `read` without `message.read` and without a
+receipt to the sender. Nexus then emits `message.dismissed` for the operator.
+`message_status` shows `read` in both cases, so only `message.read` or a receipt
+proves that the agent confirmed the message.
+
 An expired `delivered` lease becomes pullable again. Delivery is therefore
 at-least-once until acknowledgement. `message_status` lets the sender inspect
 each recipient's lane. Every pull/redelivery emits `message.delivered`; ack

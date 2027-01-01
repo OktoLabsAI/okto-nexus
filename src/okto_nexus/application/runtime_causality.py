@@ -94,6 +94,15 @@ class RuntimeCausalityService:
             (message.message_id, root, message.parent_message_id, depth, purpose, source_result_id))
         return self.node(uow, message.message_id)
 
+    def reopen(self, uow, *, message_id, now):
+        """The person sends one message again: its chain gets time and room for this execution."""
+        node = self.node(uow, message_id)
+        if node is None:
+            return
+        uow.connection.execute("UPDATE runtime_causal_roots SET deadline=max(deadline,?),max_depth=max(max_depth,?),"
+            "max_executions=max(max_executions,admitted_executions+1) WHERE root_operation_id=?",
+            (iso_plus(now, self.config.root_deadline_seconds), node["hop_count"], node["root_operation_id"]))
+
     def reserve_execution(self, uow, *, message_id, now):
         node = self.node(uow, message_id)
         if not node or node["purpose"] == "observation" or node["hop_count"] > node["max_depth"]:

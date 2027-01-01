@@ -24,6 +24,9 @@ Database migration 202. Core is 0.0.21 and Connector is 0.0.21. Update the Conne
   comes once and needs no confirmation. The warnings of earlier versions end at the first start.
 - Say what happened when an agent got a message five times and did not confirm it: "An agent did not confirm a
   message". Nexus said that the message was not delivered. The agent can still confirm it, and the warning ends.
+- Send such a message again or dismiss the warning, on the page **Needs attention** and in the mobile app. **Send again**
+  gives the same message to the agent as a new one, without a copy in the conversation. The agent can do the work
+  again. **Dismiss** ends the warning, and the sender gets no receipt.
 - Tell an agent that reads its messages itself to confirm them. Its instructions named only `inbox_pull`.
 - Leave read receipts out of the numbers of waiting messages.
 - Show Home also when an answer of Nexus takes more than three seconds, and keep an error on the page until it is
