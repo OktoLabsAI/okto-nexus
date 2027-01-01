@@ -248,7 +248,8 @@ def test_what_somebody_holds_back_does_not_run_later(nexus, monkeypatch):
             head.writer.write(f"POST /api/v1{STOP} HTTP/1.1\r\nHost: x\r\n{headers}Content-Length: 2\r\n\r\n".encode())
             await asyncio.sleep(0.8)  # Only the body is late.
             head.writer.write(b"{}")
-            assert b"COMMAND_EXPIRED" in await head.reader.read(4096) and times(nexus) == 0
+            refusal = await asyncio.wait_for(head.reader.readuntil(b"COMMAND_EXPIRED"), 10)
+            assert refusal.startswith(b"HTTP/1.1 409 ") and times(nexus) == 0
             assert (await phone.get(f"/phone/v1/command/{number}")).json == {"state": "unknown"}
             terminal = await phone.terminal(agent)
             middle.free.clear()
