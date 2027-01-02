@@ -39,7 +39,10 @@ Database migration 202. Core is 0.0.21 and Connector is 0.0.21. Update the Conne
   again. **Dismiss** ends the warning, and the sender gets no receipt.
 - Bring the answer of an agent with an open terminal to the conversation. Such an agent sends its answer itself,
   and some wrote it only in the terminal. Each message now says that the sender does not see the terminal. When
-  the agent ends its work without an answer, Nexus asks it once to send it. If nothing comes, the chat says so.
+  the agent ends its work without an answer to a message of the person, Nexus asks it once to send it. If nothing
+  comes, the chat says so.
+- Show all messages of a conversation with more than 200. **Show earlier messages** stopped there. The text now also stays
+  at its place when earlier messages come.
 - Tell an agent that reads its messages itself to confirm them. Its instructions named only `inbox_pull`.
 - Leave read receipts out of the numbers of waiting messages.
 - Show Home also when an answer of Nexus takes more than three seconds, and keep an error on the page until it is

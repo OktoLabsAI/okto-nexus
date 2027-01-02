@@ -26,7 +26,7 @@ from ..domain.message_files import notice_with_work, work_files
 from ..domain.messages import is_no_reply, is_server_notice, parse_target
 from ..domain.targets import is_direct_target
 from ..errors import ErrorCode, OktoNexusError
-from .agent_console import AgentConsoleService
+from .agent_console import AgentConsoleService, Entry
 from .console_errors import is_offline
 from .ports import AgentConsoleRepository, Clock
 
@@ -36,7 +36,7 @@ _IDLE_SECONDS = 60.0
 # A harness that just received a message needs a moment before the next one.
 _RETRY_SECONDS = 1.0
 # How often Nexus looks for the answers of the open terminals, and how long a harness
-# rests before it gets a reminder. Another message can start it again in this time.
+# rests before it gets a reminder.
 _ANSWER_LOOK_SECONDS = 3.0
 _REST_SECONDS = 5.0
 _LOG = logging.getLogger(__name__)
@@ -44,7 +44,7 @@ _LOG = logging.getLogger(__name__)
 
 class AgentConsoleAnswers:
     """One owner in the Server process. An open terminal answers with its tools. When
-    its harness ends without that, Nexus asks it once for the answer. Without a
+    its harness ends without that, Nexus asks it once for the answer to the person. Without a
     terminal, Nexus sends the answer. It is a final message: the agent
     that asked receives it, and what it says then goes to the person and not back
     to the other agent. A final message to a group never starts a harness. The
@@ -69,9 +69,7 @@ class AgentConsoleAnswers:
         self._running: dict[int, tuple[ConsoleTurn, asyncio.Task]] = {}
         # The computer of each one that runs. One that is away takes no place from the others.
         self._places: dict[int, str | None] = {}
-        # The messages in open terminals that still need an answer, and when they entered.
-        self._asked: dict[int, tuple[ConsoleTurn, str]] = {}
-        self._has_asked = asyncio.Event()
+        self._waits = asyncio.Event()
         self._reminder: asyncio.Task | None = None
 
     # -- called by the message service, inside and after its transaction --
@@ -141,6 +139,8 @@ class AgentConsoleAnswers:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        # After a database reset, these messages do not exist any more.
+        self._console.unanswered.clear()
 
     async def _run(self) -> None:
         for turn in await asyncio.to_thread(self._interrupted):
@@ -212,10 +212,11 @@ class AgentConsoleAnswers:
         return bool(await asyncio.gather(*(self._deliver(turn) for turn in await asyncio.to_thread(read))))
 
     async def _deliver(self, turn: ConsoleTurn) -> None:
-        sender, entered = await asyncio.to_thread(self._name, turn.sender_id), self._clock.now_iso()
+        sender = await asyncio.to_thread(self._name, turn.sender_id)
         files, missing = await asyncio.to_thread(self._files, turn)
         try:
             files = await self._console.place(turn.agent_id, turn.workspace_id, files)
+            entered = self._clock.now_epoch(), self._clock.now_iso()
             delivered = await self._console.deliver(turn, live_prompt(turn, sender=sender, files=files, missing=missing))
         except OktoNexusError as error:
             if not is_offline(error):
@@ -224,8 +225,8 @@ class AgentConsoleAnswers:
         if delivered:
             await asyncio.to_thread(self._delivered, turn)
             if needs_answer(turn):
-                self._asked[turn.turn_id] = (turn, entered)
-                self._has_asked.set()
+                self._console.watch(turn, *entered)
+                self._waits.set()
 
     def _delivered(self, turn: ConsoleTurn) -> None:
         with self._factory.unit_of_work() as uow:
@@ -237,38 +238,34 @@ class AgentConsoleAnswers:
 
     async def _look_for_answers(self) -> None:
         while True:
-            if not self._asked:
-                self._has_asked.clear()
-                await self._has_asked.wait()
+            if not self._console.unanswered:
+                self._waits.clear()
+                await self._waits.wait()
             await asyncio.sleep(_ANSWER_LOOK_SECONDS)
-            # One reminder for an agent at a time, because its answer can also cover the next message.
-            first: dict[str, tuple[ConsoleTurn, str]] = {}
-            for turn, entered in self._asked.values():
-                first.setdefault(turn.agent_id, (turn, entered))
-            await asyncio.gather(*(self._look_for_answer(*asked) for asked in first.values()))
+            await asyncio.gather(*(self._look_for_answer(entry) for entry in list(self._console.unanswered.values())))
 
-    async def _look_for_answer(self, turn: ConsoleTurn, entered: str) -> None:
+    async def _look_for_answer(self, entry: Entry) -> None:
         """Ask once for the answer that a harness wrote only in its terminal."""
+        turn, open_ = entry.turn, self._console.unanswered
         try:
-            if turn.agent_id in self._console.terminals():
-                if await asyncio.to_thread(self._waits_for_answer, turn, entered):
-                    ended = await self._console.at_rest(turn.agent_id)
-                    if ended is None or self._clock.now_epoch() - ended < _REST_SECONDS:
-                        return
+            if not await asyncio.to_thread(self._answered, entry):
+                ended = await self._console.ended(entry, rest=_REST_SECONDS)
+                if ended is False:
+                    return
+                # A newer message of the person can have come in this time.
+                if ended and open_.get(turn.agent_id) is entry:
                     sender = await asyncio.to_thread(self._name, turn.sender_id)
                     if not await self._console.deliver(turn, answer_reminder(turn, sender=sender), reminder=True):
                         return
-        except OktoNexusError as error:
-            if is_offline(error):
-                return  # The harness may still work there.
         except Exception:
             _LOG.exception("Nexus could not look for the answer of an agent.")
-        self._asked.pop(turn.turn_id, None)
+        if open_.get(turn.agent_id) is entry:
+            del open_[turn.agent_id]
 
-    def _waits_for_answer(self, turn: ConsoleTurn, entered: str) -> bool:
+    def _answered(self, entry: Entry) -> bool:
         with self._factory.unit_of_work(write=False) as uow:
-            return not self._repository.wrote_to(uow, agent_id=turn.agent_id, recipient_id=turn.sender_id,
-                                                 message_id=turn.message_id, since=entered)
+            return self._repository.wrote_to(uow, agent_id=entry.turn.agent_id, recipient_id=entry.turn.sender_id,
+                                             message_id=entry.turn.message_id, since=entry.since)
 
     # -- one answer ------------------------------------------------------
 

@@ -82,6 +82,16 @@ def _identity(turn: ConsoleTurn) -> str:
 _REMINDER = "-answer"
 
 
+@dataclass(frozen=True)
+class Entry:
+    """A message that entered an open terminal."""
+
+    turn: ConsoleTurn
+    at: float
+    since: str
+    terminal: str
+
+
 def _identities(sessions) -> list[str]:
     return [item for session in sessions for item in (session.native_session_id, session.copied_from) if item]
 
@@ -104,6 +114,8 @@ class AgentConsoleService:
         self._free = lambda: None
         self._opening: dict[str, asyncio.Lock] = {}
         self._turns: dict[str, _Work] = {}
+        #: The last message of the person in each open terminal, while Nexus can still ask the agent for its answer.
+        self.unanswered: dict[str, Entry] = {}
         # Separate sessions by turn. They never hold the conversation of the agent.
         self._calls: dict[int, _Work] = {}
         # What each computer told last. A computer that is away keeps it.
@@ -290,7 +302,8 @@ class AgentConsoleService:
                     "open_conversation": state["open"] if state else None,
                     "answering": agent_id in self._turns, "waiting_messages": waiting,
                     "calls": sum(work.turn.agent_id == agent_id for work in list(self._calls.values())),
-                    "answers_paused": waiting > 0 and recent >= MAX_TURNS_PER_WINDOW})
+                    "answers_paused": waiting > 0 and recent >= MAX_TURNS_PER_WINDOW,
+                    "answer_pending": agent_id in self.unanswered})
         return result
 
     def _activity(self, uow, agent_id: str, found: dict[str, Any] | None) -> dict[str, Any]:
@@ -614,13 +627,26 @@ class AgentConsoleService:
             return turn.agent_id in machine.live() and await machine.deliver(
                 turn.agent_id, text, _identity(turn) + (_REMINDER if reminder else ""))
 
-    async def at_rest(self, agent_id: str) -> float | None:
-        """When the harness in the open terminal ended its work, if that was after the last message entered."""
-        profile, folder, _ = await asyncio.to_thread(self._read_agent, agent_id)
-        found = (await self._machines.get(profile.machine_id).overview(
-            {agent_id: {"harness": profile.harness, "folder": folder, "conversations": []}})).get(agent_id)
-        ended = found is not None and found["state"] == IDLE and found["entered"] and found["since"] > found["entered"][1]
-        return found["since"] if ended else None
+    def watch(self, turn: ConsoleTurn, at: float, since: str) -> None:
+        """Only Core on the computer of Nexus tells enough for :meth:`ended`. On another one, the chat alone says
+        that no answer came."""
+        terminal = self._machines.get(None).terminals.current(turn.agent_id)
+        if terminal is not None:
+            self.unanswered[turn.agent_id] = Entry(turn, at, since, terminal)
+
+    async def ended(self, entry: Entry, *, rest: float) -> bool | None:
+        """Whether the harness said that its work ended, and its terminal is still since then. ``None`` when Nexus must
+        not ask: another conversation is open, or the person was at this terminal and saw the answer or stopped the work."""
+        agent_id, host = entry.turn.agent_id, self._machines.get(None)
+
+        def read():
+            return host.terminals.current(agent_id), host.terminals.signals(agent_id), host.reports.state(agent_id)
+
+        terminal, signals, told = await asyncio.to_thread(read)
+        if terminal != entry.terminal or signals is None or signals[1] >= entry.at:
+            return None
+        # A later message of another agent can start the harness again.
+        return told is not None and told[0] == IDLE and told[1] > entry.at and self._clock.now_epoch() - max(told[1], signals[0]) >= rest
 
     async def place(self, agent_id: str, workspace_id: str, files) -> list:
         """The same files, with the paths that the harness can read."""

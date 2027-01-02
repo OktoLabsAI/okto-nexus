@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from nexus_connector_core.console.harness import MCP_SERVER
 
 from ..errors import ErrorCode, OktoNexusError
+from .approvals import OPERATOR_AGENT_ID
 from .message_files import files_text, request_words
 from .messages import is_lifecycle_notice
 
@@ -224,24 +225,29 @@ def live_prompt(turn: ConsoleTurn, *, sender: str, files=(), missing: int = 0) -
              f"(sender: {turn.sender_id}, message: {turn.message_id}"
              + (", no answer is necessary)" if turn.final else ")"),
              # The instructions of the session say it too, but a long conversation can forget them.
-             None if turn.final else "The sender does not see this terminal. Send your answer with message_create and "
-             f'parent_message_id "{turn.message_id}".']
+             None if turn.final else f"The sender does not see this terminal. Send your answer with {_answer_call(turn)}, "
+             "unless you need something back."]
     return "\n\n".join(part for part in parts if part)
 
 
+def _answer_call(turn: ConsoleTurn) -> str:
+    """A message of another project takes its answer only there."""
+    return (f'message_create, workspace_id "{turn.workspace_id}", parent_message_id "{turn.message_id}" and no_reply true')
+
+
 def needs_answer(turn: ConsoleTurn) -> bool:
-    """Whether the sender waits for a message. The result of a handoff goes through the handoff."""
-    return not turn.final and not is_lifecycle_notice(turn.body)
+    """Whether the person waits for a message. The result of a handoff goes through the handoff."""
+    return turn.sender_id == OPERATOR_AGENT_ID and not turn.final and not is_lifecycle_notice(turn.body)
 
 
 def answer_reminder(turn: ConsoleTurn, *, sender: str) -> str:
     """For a harness that ended its work and sent nothing. Each message brings it once at most."""
     return (f"Reminder for a message from {sender}, received through Okto Nexus.\n\n"
             f"(sender: {turn.sender_id}, message: {turn.message_id})\n\n"
-            "You sent no answer to this message, and the sender does not see this terminal. If you wrote the answer here, "
-            f'send all of it now with message_create and parent_message_id "{turn.message_id}". Do not do the work again. '
-            "If your work still runs, tell the sender that in one sentence. If no answer is necessary, or your answer waits "
-            "for an approval, do nothing.")
+            "The sender got no answer to this message yet and does not see this terminal. If you wrote the answer here, send "
+            f"all of it now with {_answer_call(turn)}. Do not do the work again. If a part of the work still runs, send the "
+            "answer when it ends. If another message of yours already answers it, if no answer is necessary, or if your "
+            "answer waits for an approval, do nothing.")
 
 
 def fit_answer(text: str, limit: int) -> str:

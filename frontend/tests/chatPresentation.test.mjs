@@ -29,11 +29,14 @@ test('one line says what happens with the last message', () => {
   const asked = chat.chatStatus({id: 'reviewer', name: 'Reviewer', console: own({open_conversation: 'x', nexus_tools: true})}, [{from_agent_id: 'operator', deliveries: []}]);
   assert.equal(asked, 'Reviewer received this in its terminal.');
   // The harness ended its work after the message, and the last message is still the one of the person.
-  const after = (state, since) => chat.chatStatus({id: 'reviewer', name: 'Reviewer', console: own({open_conversation: 'x', nexus_tools: true, activity: {state, since}})},
-    [{from_agent_id: 'operator', deliveries: [], created_at: '2026-01-02T10:00:00.5Z'}]);
+  const after = (state, since, extra = {answers_messages: true}) => chat.chatStatus({id: 'reviewer', name: 'Reviewer', console: own({open_conversation: 'x', nexus_tools: true, activity: {state, since}, ...extra})},
+    [{from_agent_id: 'operator', deliveries: [{recipient_agent_id: 'reviewer', status: 'unread'}], created_at: '2026-01-02T10:00:00.5Z'}]);
   assert.equal(after('idle', '2026-01-02T10:00:09Z'), 'Reviewer sent no answer here. Look at its terminal.');
   assert.equal(after('idle', '2026-01-02T09:59:00Z'), 'Reviewer received this in its terminal.');
   assert.equal(after('open', null), 'Reviewer received this in its terminal.');
+  // Nexus asks the agent for its answer first.
+  assert.equal(after('idle', '2026-01-02T10:00:09Z', {answers_messages: true, answer_pending: true}), 'Reviewer received this in its terminal.');
+  assert.equal(after('idle', '2026-01-02T10:00:09Z', {answers_messages: false}), 'Reviewer reads this the next time it checks Nexus.');
   assert.match(say({waiting_messages: 1, answers_paused: true}), /hourly limit/);
   assert.equal(say({waiting_messages: 1}), 'Waiting…');
   const outside = (from, status) => chat.chatStatus({id: 'laptop', name: 'Laptop', console: null}, [{from_agent_id: from, deliveries: [{recipient_agent_id: 'laptop', status}]}]);
