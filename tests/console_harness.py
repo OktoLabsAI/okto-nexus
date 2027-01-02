@@ -93,6 +93,11 @@ def receive():  # Claude Code runs the background hook again after each message.
         print("WOKEN " + json.dumps(done.stderr), flush=True)
         if "stay in your terminal" in done.stderr:  # It works and writes its answer, but uses no tool of Nexus.
             tell("UserPromptSubmit", prompt=done.stderr); tell("Stop")
+            if "Keep working" in done.stderr and "Reminder" not in done.stderr:
+                def more():
+                    for _ in range(20): print(".", end="", flush=True); time.sleep(.2)
+                    print("WORK ENDED", flush=True); tell("PostToolUse"); tell("Stop")
+                threading.Thread(target=more, daemon=True).start()
 threading.Thread(target=receive, daemon=True).start()
 def tell(event, **data):  # The hooks that report what the harness does.
     settings = json.loads(args[args.index("--settings") + 1]) if "--settings" in args else {}

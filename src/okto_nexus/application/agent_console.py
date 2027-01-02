@@ -81,6 +81,7 @@ def _identity(turn: ConsoleTurn) -> str:
 
 #: The reminder of a message enters a terminal beside the message itself.
 _REMINDER = "-answer"
+_MOVES_SECONDS = 60.0
 
 
 @dataclass
@@ -647,10 +648,19 @@ class AgentConsoleService:
         """Whether the harness said that its work ended, and for how long. ``None`` when Nexus must not ask: the terminal
         ended, or the person used it and so saw the answer or stopped the work."""
         agent_id, host = entry.turn.agent_id, self._machines.get(None)
-        if agent_id not in host.running() or self._typed.get(agent_id, 0) >= entry.at:
+
+        def read():
+            return host.terminals.signals(agent_id), host.reports.state(agent_id)
+
+        signals, told = await asyncio.to_thread(read)
+        if signals is None or self._typed.get(agent_id, 0) >= entry.at:
             return None
-        told = await asyncio.to_thread(host.reports.state, agent_id)
-        return told is not None and told[0] == IDLE and told[1] > entry.latest and self._clock.now_epoch() - told[1] >= rest
+        if told is None or told[0] != IDLE or told[1] <= entry.latest:
+            return False
+        # A hook of the person can send the harness back to work, and it says so only after its next step. Until then, its
+        # terminal shows the work. One that never rests, for example with a clock, does not hold the reminder for long.
+        last = max(told[1], min(signals[0], told[1] + _MOVES_SECONDS))
+        return self._clock.now_epoch() - last >= rest
 
     async def place(self, agent_id: str, workspace_id: str, files) -> list:
         """The same files, with the paths that the harness can read."""

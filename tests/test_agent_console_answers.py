@@ -305,15 +305,15 @@ def opened(world, client, name="Reviewer", **changes):
     return agent
 
 
-def received(client, agent, count):
-    """What the harness got from its hook, as its terminal shows it."""
+def received(client, agent, count, *, whole=False):
+    """What the harness got from its hook, as its terminal shows it. ``whole``: with everything else."""
     text = ""
     with client.websocket_connect(f"ws://127.0.0.1:8202/api/v1/consoles/{agent}/stream",
                                   headers={"origin": "http://127.0.0.1:8202"}) as ws:
         while len(found := re.findall(r"WOKEN (\".*?\")\r?\n", text)) < count:
             message = ws.receive()
             text += (message.get("bytes") or b"").decode(errors="replace")
-    return [json.loads(item) for item in found]
+    return text if whole else [json.loads(item) for item in found]
 
 
 def test_the_reason_of_a_harness_that_cannot_start_reaches_the_sender(tmp_path):
@@ -471,6 +471,38 @@ def test_an_agent_that_waits_for_another_one_gets_the_reminder_after_its_answer(
         assert "8080" in texts[1] and texts[2].startswith("Reminder for a message from ")
         assert f"message: {message})" in texts[2]
         world.wait(lambda: reminded(world) == [])
+
+
+@pytest.mark.parametrize("how", ["stays quiet", "ends the work that it got"])
+def test_an_agent_that_waits_for_nobody_any_more_gets_the_reminder(world, quick_reminders, monkeypatch, how):
+    monkeypatch.setattr(agent_console_answers, "_REST_SECONDS", 1)
+    with world.client() as client:
+        agent = opened(world, client)
+        helper = world.agent(client, "Helper", accepts_calls=True)
+        message = asked(client, agent, "Tell the helper. Please stay in your terminal.")
+        if how == "stays quiet":
+            world.send(agent, helper, "Please stay quiet.")
+        else:
+            world.handoffs.handoff_create(
+                project_root=str(world.project), from_agent_id=agent, payload="Write the notes. Please stay in your terminal.",
+                visibility="public", target={"strategy": "direct", "agent_id": helper}, stateless=True)
+        world.wait(lambda: reminded(world) == [], 12)
+        # The notice about the work that ended comes before.
+        last = received(client, agent, 2 if how == "stays quiet" else 3)[-1]
+        assert last.startswith("Reminder for a message from ") and f"message: {message})" in last
+
+
+def test_a_harness_that_goes_on_after_its_end_gets_no_reminder(world, quick_reminders, monkeypatch):
+    """A hook of the person sends Claude Code back to work, and Claude Code says so only after its next step."""
+    monkeypatch.setattr(agent_console_answers, "_REST_SECONDS", 1)
+    with world.client() as client:
+        agent = opened(world, client)
+        message = asked(client, agent, "Keep working. Please stay in your terminal.")
+        received(client, agent, 1)
+        time.sleep(3)
+        assert reminded(world) == [message]
+        world.wait(lambda: reminded(world) == [])
+        assert "WORK ENDED" in received(client, agent, 2, whole=True).split("Reminder for a message from ")[0]
 
 
 def test_work_that_an_agent_gave_away_is_not_late(world):

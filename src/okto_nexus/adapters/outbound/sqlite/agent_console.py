@@ -173,9 +173,12 @@ class SqliteAgentConsoleRepository:
             (recipient_id, agent_id, since, message_id)).fetchone() is not None
 
     def waits_for_others(self, uow, *, agent_id, since):
+        # `delivered` gives both times of a turn the same value: an open terminal has the message, and its agent can
+        # still answer. Another session ends its turn after its answer. Handoffs have their own state.
         return uow.connection.execute(
             "SELECT 1 FROM messages asked JOIN agent_console_turns t ON t.message_id = asked.message_id AND t.final = 0 "
-            "AND t.state NOT IN ('failed', 'skipped') WHERE asked.from_agent_id = ? AND asked.created_at >= ? AND NOT EXISTS "
+            "AND t.handoff_id IS NULL AND (t.state IN ('waiting', 'running') OR (t.state = 'answered' AND t.started_at = "
+            "t.finished_at)) WHERE asked.from_agent_id = ? AND asked.created_at >= ? AND NOT EXISTS "
             "(SELECT 1 FROM messages m JOIN message_deliveries d ON d.message_id = m.message_id AND d.recipient_agent_id = "
             f"asked.from_agent_id WHERE m.from_agent_id = t.agent_id AND m.created_at >= asked.created_at AND {_WRITTEN}) "
             "UNION ALL SELECT 1 FROM handoffs WHERE from_agent_id = ? AND created_at >= ? AND status NOT IN "

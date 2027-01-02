@@ -231,7 +231,7 @@ def live_prompt(turn: ConsoleTurn, *, sender: str, files=(), missing: int = 0) -
 
 
 #: What a terminal window sends by itself: that it has the focus or lost it, and the answers to questions of the harness.
-_REPORTS = re.compile(r"\x1b(?:\[[IO]|\[[?>=]?[\d;]*[Rcn]|\[\?[\d;]*\$y|[\]P].*?(?:\x07|\x1b\\))", re.DOTALL)
+_REPORTS = re.compile(r"\x1b(?:\[[IO]|\[[?>=]?[\d;]*[Rcn]|\[\?[\d;]*\$y|[\]P][^\x07\x1b]*(?:\x07|\x1b\\))")
 
 
 def is_typed(data: str) -> bool:
