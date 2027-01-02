@@ -9,8 +9,11 @@ reason the guide says never to point one at Nexus.
 """
 from __future__ import annotations
 
+import re
 import socket
+from dataclasses import dataclass
 from ipaddress import ip_address
+from typing import Any
 from urllib.parse import urlsplit
 
 from starlette.requests import HTTPConnection
@@ -19,6 +22,8 @@ from ....domain.server_origin import reachable_host
 
 _PROXY_HEADERS = frozenset({"forwarded", "via", "x-real-ip", "x-client-ip", "x-cluster-client-ip",
     "true-client-ip", "cdn-loop"})
+#: Where the login page sends the browser back to.
+_OWN_HOST = re.compile(r"(127\.0\.0\.1|localhost|\[::1\])(:[0-9]{1,5})?")
 _PROXY_PREFIXES = ("x-forwarded", "x-original-", "cf-", "tailscale-")
 
 
@@ -104,6 +109,34 @@ def from_this_computer(connection: HTTPConnection, *, by_name: bool = False) -> 
     """
     return bool(connection.client and is_loopback(connection.client.host)
                 and _names_this_computer(connection, by_name) and not through_proxy(connection))
+
+
+PHONE = "okto_nexus.phone"
+
+
+@dataclass(frozen=True, eq=False)
+class PhoneMark:
+    """The person of this computer, by a phone that proved itself. Only the gate of the phone port makes one.
+
+    A request is text and this is an object, so no header, address or body can become one.
+    """
+
+    #: Of ``application.phones``. Its end takes the right away, also from an open stream.
+    session: Any
+
+
+def by_phone(connection: HTTPConnection) -> str | None:
+    """The phone that the person uses for this call."""
+    mark = connection.scope.get(PHONE)
+    return mark.session.phone_id if type(mark) is PhoneMark and not mark.session.ended else None
+
+
+def loopback_address(connection: HTTPConnection) -> str | None:
+    """``http://name:port`` as the browser of this computer sees it. Through an SSH tunnel, the port is the one of the tunnel."""
+    if not from_this_computer(connection) or connection.url.scheme != "http":
+        return None
+    host = connection.headers["host"].lower()
+    return f"http://{host}" if _OWN_HOST.fullmatch(host) else None
 
 
 def at_this_computer(connection: HTTPConnection) -> bool:

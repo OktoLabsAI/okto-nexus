@@ -8,6 +8,7 @@
 .agent-action-modal-wide { width: min(1320px, 94vw); height: 92dvh; }
 .agent-action-modal-compact { width: min(560px, 94vw); height: min(300px, 90dvh); }
 .agent-action-modal-compact-tall { width: min(620px, 94vw); height: min(480px, 90dvh); }
+.agent-action-modal-compact-picture { width: min(660px, 94vw); height: min(580px, 90dvh); }
 .agent-action-modal-expanded { width: calc(100vw - 24px); height: calc(100dvh - 24px); }
 .agent-action-modal.agent-action-terminal { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
 .agent-action-terminal .agent-modal-body:has(> .harness-console) { overflow: hidden; padding: 0; }

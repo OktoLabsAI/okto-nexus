@@ -5,10 +5,11 @@ operator account. An agent has a key and no operator session, so nothing changes
 """
 from __future__ import annotations
 
+import anyio.to_thread
 from starlette.requests import HTTPConnection
 from starlette.responses import HTMLResponse, JSONResponse
 
-from .local_request import at_this_computer, own_address
+from .local_request import at_this_computer, from_this_computer, own_address
 from .operator_auth import COOKIE
 
 _PAGES = ("/assets/", "/logos/")
@@ -38,6 +39,16 @@ def signed_in_operator(connection: HTTPConnection) -> str | None:
     if not dashboard_allowed(connection):
         return None
     return connection.app.state.operator_auth.resolve(connection.cookies.get(COOKIE))
+
+
+async def terminal_allowed(connection: HTTPConnection) -> bool:
+    """For everything with the power of a shell: a direct request from this machine that uses a loopback
+    name, or a signed-in operator over HTTPS when remote consoles are enabled."""
+    if getattr(connection.app.state, "local_open", False) and from_this_computer(connection):
+        return True
+    return (connection.app.state.deps.config.console_remote_enabled
+            and connection.url.scheme in ("https", "wss")
+            and bool(await anyio.to_thread.run_sync(signed_in_operator, connection)))
 
 
 def _for_a_person(connection: HTTPConnection) -> bool:

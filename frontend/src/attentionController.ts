@@ -1,7 +1,7 @@
 import type {
-  AttentionFilters, AttentionOccurrence, AttentionPage, AttentionPageQuery,
+  AttentionDeliveryRequest, AttentionFilters, AttentionOccurrence, AttentionPage, AttentionPageQuery,
   AttentionPreferenceResponse, AttentionSeenRequest, AttentionSnoozeRequest,
-  AttentionState, AttentionSummary,
+  AttentionState, AttentionSummary, DeliveryAnswer,
 } from './attentionTypes';
 
 export interface AttentionApi {
@@ -9,6 +9,7 @@ export interface AttentionApi {
   attentionSummary(filters: AttentionFilters, signal?: AbortSignal): Promise<AttentionSummary>;
   attentionSeen(id: string, body: AttentionSeenRequest, signal?: AbortSignal): Promise<AttentionPreferenceResponse>;
   attentionSnooze(id: string, body: AttentionSnoozeRequest, signal?: AbortSignal): Promise<AttentionPreferenceResponse>;
+  attentionDelivery(id: string, body: AttentionDeliveryRequest, signal?: AbortSignal): Promise<unknown>;
 }
 export interface AttentionStreamOptions {
   workspace?: string;
@@ -27,8 +28,8 @@ export interface AttentionControllerDependencies {
 }
 export interface AttentionContext { workspace: string; visible: boolean; enabled: boolean }
 type Mutation = {
-  id: string; item: AttentionOccurrence; body: AttentionSeenRequest | AttentionSnoozeRequest;
-  kind: 'seen' | 'snooze'; promise: Promise<void>; resolve(): void;
+  id: string; item: AttentionOccurrence; body: AttentionSeenRequest | AttentionSnoozeRequest | AttentionDeliveryRequest;
+  kind: 'seen' | 'snooze' | 'delivery'; words?: string; promise: Promise<void>; resolve(): void;
 };
 type Job = { kind: 'refresh' | 'more' | 'mutation'; epoch: number; abort?: AbortController };
 
@@ -37,6 +38,17 @@ export const initialAttentionState = (): AttentionState => ({
   pendingIds: [], error: null, notice: null, streamStatus: 'off',
 });
 const errorInfo = (error: unknown) => error as { status?: number; code?: string; message?: string; name?: string };
+/** The agent confirmed the message meanwhile, or somebody already answered. */
+export const alreadySettled = (error: unknown) => [404, 409].includes(errorInfo(error)?.status ?? 0) && errorInfo(error).code !== 'FEATURE_DISABLED';
+/** One line about an answer to a message that was not confirmed. `words`: how the message begins. */
+export function deliveryOutcome(answer: DeliveryAnswer, agent: string | null, words = '', error?: unknown): string {
+  const again = answer === 'send_again', about = words ? `: ${words.length > 90 ? `${words.slice(0, 90)}…` : words}` : '.';
+  if (!error) return (again ? `Sent again to ${agent ?? 'the agent'}` : 'Dismissed') + about;
+  if (alreadySettled(error)) return `This does not wait any more${about}`;
+  const { status = 0, message } = errorInfo(error);
+  return status >= 400 && status < 500 ? `${again ? 'Not sent again.' : 'Not dismissed.'} ${message}`
+    : 'Nexus did not say if this worked. If the notice is still here, try again.';
+}
 const abortError = () => Object.assign(new Error('Attention request cancelled.'), { name: 'AbortError' });
 const canonicalFilters = (filters: AttentionFilters): string => JSON.stringify(Object.entries(filters).sort());
 
@@ -70,7 +82,7 @@ export class AttentionController {
     return this.context.workspace && this.context.workspace !== 'all' ? { workspace_id: this.context.workspace } : {};
   }
   private emit(patch: Partial<AttentionState> = {}): void {
-    this.state = { ...this.state, ...patch };
+    this.state = { ...this.state, ...('notice' in patch && { noticeIsProblem: false }), ...patch };
     if (!this.disposed) this.deps.onChange?.(this.state, this.getFilters());
   }
   private cancelTimer(name: 'deadline' | 'batch' | 'reconnect'): void {
@@ -132,7 +144,7 @@ export class AttentionController {
     } else if (visibilityChanged && this.canRun()) {
       this.cancelRead();
       this.pageDue = Infinity;
-      this.emit({ page: null, loadingMore: false, status: this.state.summary ? 'ready' : 'loading' });
+      this.emit({ page: null, loadingMore: false, notice: null, status: this.state.summary ? 'ready' : 'loading' });
       this.queueRefresh();
     }
   }
@@ -153,6 +165,7 @@ export class AttentionController {
   refresh(): void {
     if (this.disposed || !this.context.enabled) return;
     if (this.stopped) { this.stopped = false; this.connect(); }
+    if (this.state.notice) this.emit({ notice: null }); // It was about the list before. A window can have changed it.
     this.queueRefresh();
   }
   wake(): void {
@@ -201,19 +214,23 @@ export class AttentionController {
   snooze(item: AttentionOccurrence, until: string | null): Promise<void> {
     return this.mutate(item, 'snooze', { source_revision: item.source_revision, preference_revision: item.seen_state.revision, until });
   }
-  private mutate(item: AttentionOccurrence, kind: Mutation['kind'], body: Mutation['body']): Promise<void> {
+  /** Nexus decides if the message still waits, so the list does not have to hold it. */
+  answerDelivery(item: AttentionOccurrence, answer: DeliveryAnswer, words?: string): Promise<void> {
+    return this.mutate(item, 'delivery', { action: answer, source_revision: item.source_revision }, words);
+  }
+  private mutate(item: AttentionOccurrence, kind: Mutation['kind'], body: Mutation['body'], words?: string): Promise<void> {
     const pending = this.pending.get(item.attention_id);
     if (pending) return pending.promise;
     if (!this.canRun()) return Promise.resolve();
     const current = this.state.page?.items.find(row => row.attention_id === item.attention_id);
-    if (!current || current.source_revision !== item.source_revision || current.seen_state.revision !== item.seen_state.revision) {
+    if (kind !== 'delivery' && (!current || current.source_revision !== item.source_revision || current.seen_state.revision !== item.seen_state.revision)) {
       this.emit({ notice: 'Attention changed. Review the refreshed item.' });
       this.queueRefresh();
       return Promise.resolve();
     }
     let resolve!: () => void;
     const promise = new Promise<void>(done => { resolve = done; });
-    const mutation: Mutation = { id: item.attention_id, item, kind, body, promise, resolve };
+    const mutation: Mutation = { id: item.attention_id, item, kind, body, words, promise, resolve };
     this.pending.set(mutation.id, mutation);
     this.mutations.push(mutation);
     this.emit({ pendingIds: [...this.pending.keys()], error: null, notice: null });
@@ -279,20 +296,26 @@ export class AttentionController {
       if (job.kind === 'refresh') this.emit({ status: this.state.summary ? 'stale' : 'error',
         error: 'Attention changed again. Refresh to obtain the current view.' });
     } else {
-      this.emit({ status: this.state.page || this.state.summary ? 'stale' : 'error',
-        error: info?.message || 'Attention is temporarily unavailable. Refresh to try again.' });
+      this.emit({ status: this.state.page || this.state.summary ? 'stale' : 'error', ...(!info?.status && { notice: null }),
+        error: info?.status && info.message || 'Nexus does not answer. This list comes back when it answers again.' });
     }
     this.summaryDue = this.pageDue = this.deps.now() + 5000;
     return false;
   }
   private async run(job: Job, mutation?: Mutation): Promise<void> {
     if (job.kind === 'mutation' && mutation) {
+      const answer = mutation.kind === 'delivery' ? (mutation.body as AttentionDeliveryRequest).action : null;
       try {
-        await this.request(job, signal => mutation.kind === 'seen'
+        await this.request<unknown>(job, signal => mutation.kind === 'seen'
           ? this.deps.api.attentionSeen(mutation.id, mutation.body as AttentionSeenRequest, signal)
-          : this.deps.api.attentionSnooze(mutation.id, mutation.body as AttentionSnoozeRequest, signal));
-        if (this.current(job)) this.emit({ notice: 'Viewing preference saved.', status: 'stale' });
-      } catch (error) { this.failed(job, error); }
+          : mutation.kind === 'snooze' ? this.deps.api.attentionSnooze(mutation.id, mutation.body as AttentionSnoozeRequest, signal)
+          : this.deps.api.attentionDelivery(mutation.id, mutation.body as AttentionDeliveryRequest, signal));
+        if (this.current(job)) this.emit({ notice: answer ? deliveryOutcome(answer, mutation.item.agent_id, mutation.words) : 'Viewing preference saved.', status: 'stale' });
+      } catch (error) {
+        const settled = this.current(job) && alreadySettled(error), stopped = !(answer && settled) && this.failed(job, error);
+        // The refresh that follows clears an error, so the outcome is a notice.
+        if (answer && !stopped) this.emit({ notice: deliveryOutcome(answer, mutation.item.agent_id, mutation.words, error), noticeIsProblem: !settled, error: null, status: 'stale' });
+      }
       finally {
         if (this.current(job)) {
           this.pending.delete(mutation.id);

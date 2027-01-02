@@ -118,6 +118,9 @@ async def _run(app, *, keep_agents, reset, context):
             machines = getattr(app.state, 'console_machines', None)
             if machines is not None:
                 await machines.forget_all()
+            phones = getattr(app.state, 'phones', None)
+            if phones is not None:
+                await phones.forget_all()
         return dict(deleted=counts, kept_agents=keep_agents, vacuumed=vacuumed, pending=False)
     finally:
         if drained:

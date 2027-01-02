@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "okto-nexus"
-version = "0.6.2"
+version = "0.7.0"
 description = "Run a team of AI agents on your own computer. Claude Code, Codex, Antigravity and Pi share the work, and you talk to all of them in one place."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -69,7 +69,7 @@ serve = [
     "pywin32; sys_platform == 'win32'",
     "keyring; sys_platform != 'win32'",
     "fastapi>=0.110,!=0.137.0",
-    "uvicorn>=0.29",
+    "uvicorn>=0.46",
     "wsproto>=1.2",
     # The port for other computers, which run the harnesses of some agents.
     "websockets>=15,<18",
@@ -90,7 +90,7 @@ serve-lite = [
     "pywin32; sys_platform == 'win32'",
     "keyring; sys_platform != 'win32'",
     "fastapi>=0.110,!=0.137.0",
-    "uvicorn>=0.29",
+    "uvicorn>=0.46",
     "wsproto>=1.2",
     "websockets>=15,<18",
     "cryptography>=43",
@@ -106,7 +106,7 @@ dev = [
     "pytest>=8",
     "pytest-asyncio>=0.23",
     "fastapi>=0.110,!=0.137.0",
-    "uvicorn>=0.29",
+    "uvicorn>=0.46",
     "wsproto>=1.2",
     "websockets>=15,<18",
     "cryptography>=43",

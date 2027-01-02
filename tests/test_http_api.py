@@ -1612,8 +1612,8 @@ def test_operator_unread_count_counts_only_unread_operator_messages(serve_env):
             message_id="m5",
             workspace_id=ws,
             from_agent_id="lead",
-            subject=None,
-            body='{"kind": "message.read_receipt", "read_by": "lead"}',
+            subject="read receipt: s read by lead",
+            body='{"kind": "message.read_receipt", "read_by": "lead", "read_at": "2030-01-01T00:00:05+00:00"}',
             created_at="2030-01-01T00:00:05+00:00",
         )
         deps.repos.deliveries.create(

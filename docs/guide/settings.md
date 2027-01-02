@@ -19,6 +19,7 @@ terminals, the Administrator and `okto-nexus service` need that address, so they
 
 While you [connect another computer](computers.md) or have one connected, Nexus also opens port 8210 on
 the network, even with `--host 127.0.0.1`. That port accepts only the computers that you allowed.
+[Phones](phones.md) have port 8211 in the same way, and only while you enable the mobile app.
 
 ## Run it in the background
 
@@ -89,8 +90,8 @@ ssh -N -L 8202:127.0.0.1:8202 you@nexus-computer
 ```
 
 Then open `http://127.0.0.1:8202` there. SSH encrypts the connection and examines who you are. For Nexus,
-it is the same as if you sat at its computer, with terminals and the Administrator. You do not need to
-change the option above.
+it is the same as if you sat at its computer, with terminals, the Administrator and [Phones](phones.md). You do
+not need to change the option above.
 
 If port 8202 is already in use on the other computer, change the first number, for example
 `-L 9000:127.0.0.1:8202`, and open `http://127.0.0.1:9000`. The second number is the port of Nexus.

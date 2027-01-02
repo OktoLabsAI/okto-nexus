@@ -120,7 +120,7 @@ def test_remote_pool_ready_sessions_run_during_blocked_replenishment(onboarding,
             hold = False
             release.set()
         await until(lambda: len(rows("SELECT * FROM one_shot_slots WHERE state='WARM'")) == 4)
-        assert all(peers[s].stopped for s in original_sessions)
+        await until(lambda: all(peers[s].stopped for s in original_sessions))
 
     monkeypatch.syspath_prepend(str(Path(__file__).parents[1]))
     monkeypatch.setattr(sys.modules[__name__], 'run_one_shot', scenario)

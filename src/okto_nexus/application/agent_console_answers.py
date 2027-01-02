@@ -12,6 +12,7 @@ from ..domain.agent_console import (
     MAX_TURNS_PER_WINDOW,
     TURN_WINDOW_SECONDS,
     ConsoleTurn,
+    answer_reminder,
     fit_answer,
     handoff_prompt,
     live_prompt,
@@ -24,7 +25,7 @@ from ..domain.message_files import notice_with_work, work_files
 from ..domain.messages import is_no_reply, is_server_notice, parse_target
 from ..domain.targets import is_direct_target
 from ..errors import ErrorCode, OktoNexusError
-from .agent_console import AgentConsoleService
+from .agent_console import AgentConsoleService, Entry
 from .console_errors import is_offline
 from .ports import AgentConsoleRepository, Clock
 
@@ -33,11 +34,18 @@ MAX_PARALLEL = 4
 _IDLE_SECONDS = 60.0
 # A harness that just received a message needs a moment before the next one.
 _RETRY_SECONDS = 1.0
+# How often Nexus looks for the answers of the open terminals, and how long a harness
+# rests before it gets a reminder. One that asked another agent can wait for that answer.
+_ANSWER_LOOK_SECONDS = 3.0
+_REST_SECONDS = 5.0
+_OTHERS_SECONDS = 1800.0
 _LOG = logging.getLogger(__name__)
 
 
 class AgentConsoleAnswers:
-    """One owner in the Server process. An answer is a final message: the agent
+    """One owner in the Server process. An open terminal answers with its tools. When
+    its harness ends without that, Nexus asks it once for the answer to the person. Without a
+    terminal, Nexus sends the answer. It is a final message: the agent
     that asked receives it, and what it says then goes to the person and not back
     to the other agent. A final message to a group never starts a harness. The
     hourly limit also stops two agents that keep writing to each other."""
@@ -61,6 +69,8 @@ class AgentConsoleAnswers:
         self._running: dict[int, tuple[ConsoleTurn, asyncio.Task]] = {}
         # The computer of each one that runs. One that is away takes no place from the others.
         self._places: dict[int, str | None] = {}
+        self._waits = asyncio.Event()
+        self._reminder: asyncio.Task | None = None
 
     # -- called by the message service, inside and after its transaction --
 
@@ -95,6 +105,12 @@ class AgentConsoleAnswers:
         return self._repository.enqueue_turn(uow, agent_id=recipient_id, message_id=message.message_id,
                                              final=final, now=self._clock.now_iso())
 
+    def enqueue_again(self, uow, *, message, recipient_id, final) -> None:
+        """The person sends an unconfirmed message again. It keeps the turn that it had."""
+        if (self._repository.reopen_turn(uow, agent_id=recipient_id, message_id=message.message_id)
+                or self.enqueue(uow, message=message, recipient_id=recipient_id, final=final)):
+            uow.after_commit(self.wake)
+
     def enqueue_handoff(self, uow, *, message, recipient_id) -> None:
         """A handoff notice for this agent alone. Its work and its result go
         through the handoff, so no text returns to the other agent."""
@@ -115,13 +131,16 @@ class AgentConsoleAnswers:
         self._loop = asyncio.get_running_loop()
         self._console.on_free(self.wake)
         self._owner = asyncio.create_task(self._run(), name="agent-console-answers")
+        self._reminder = asyncio.create_task(self._look_for_answers(), name="agent-console-reminders")
 
     async def shutdown(self) -> None:
         self._loop = None
-        tasks = [task for task in (self._owner, *(task for _, task in self._running.values())) if task is not None]
+        tasks = [task for task in (self._owner, self._reminder, *(task for _, task in self._running.values())) if task is not None]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        # After a database reset, these messages do not exist any more.
+        self._console.unanswered.clear()
 
     async def _run(self) -> None:
         for turn in await asyncio.to_thread(self._interrupted):
@@ -204,6 +223,7 @@ class AgentConsoleAnswers:
             return  # It stays unread, and enters when the computer returns.
         if delivered:
             await asyncio.to_thread(self._delivered, turn)
+            self._waits.set()
 
     def _delivered(self, turn: ConsoleTurn) -> None:
         with self._factory.unit_of_work() as uow:
@@ -212,6 +232,40 @@ class AgentConsoleAnswers:
             self._inbox.ack(agent_id=turn.agent_id, message_ids=[turn.message_id])
         except OktoNexusError as error:
             _LOG.warning("A delivered message stays unread: %s", error.message)
+
+    async def _look_for_answers(self) -> None:
+        while True:
+            if not self._console.unanswered:
+                self._waits.clear()
+                await self._waits.wait()
+            await asyncio.sleep(_ANSWER_LOOK_SECONDS)
+            await asyncio.gather(*(self._look_for_answer(entry) for entry in list(self._console.unanswered.values())))
+
+    async def _look_for_answer(self, entry: Entry) -> None:
+        """Ask once for the answer that a harness wrote only in its terminal."""
+        turn, open_ = entry.turn, self._console.unanswered
+        try:
+            answered, others = await asyncio.to_thread(self._told, entry)
+            if not answered:
+                ended = await self._console.ended(entry, rest=_OTHERS_SECONDS if others else _REST_SECONDS)
+                if ended is False:
+                    return
+                # A newer message of the person can have come in this time.
+                if ended and open_.get(turn.agent_id) is entry:
+                    sender = await asyncio.to_thread(self._name, turn.sender_id)
+                    if not await self._console.deliver(turn, answer_reminder(turn, sender=sender), reminder=True):
+                        return
+        except Exception:
+            _LOG.exception("Nexus could not look for the answer of an agent.")
+        if open_.get(turn.agent_id) is entry:
+            del open_[turn.agent_id]
+
+    def _told(self, entry: Entry) -> tuple[bool, bool]:
+        """Whether the agent answered, and whether it waits for another agent."""
+        with self._factory.unit_of_work(write=False) as uow:
+            return (self._repository.wrote_to(uow, agent_id=entry.turn.agent_id, recipient_id=entry.turn.sender_id,
+                                              message_id=entry.turn.message_id, since=entry.since),
+                    self._repository.waits_for_others(uow, agent_id=entry.turn.agent_id, since=entry.since))
 
     # -- one answer ------------------------------------------------------
 

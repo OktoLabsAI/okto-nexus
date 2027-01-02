@@ -94,9 +94,11 @@ def project(facts: dict, now: str, policy: dict) -> list[dict]:
     if family == "parked":
         if facts.get("status") != "parked":
             return []
+        # An agent that is off or retired gets no message, so the person can only end the notice.
+        again = ["send_again"] if facts.get("recipient_active") else []
         return [occurrence(**_base(facts, kind="delivery_parked"),
             category="action_required", severity="warning", priority=20,
-            allowed_actions=["inspect_delivery"])]
+            allowed_actions=["inspect_delivery", *again, "dismiss_delivery"])]
     if family == "recovery":
         if facts.get("status") != "attention" or not facts.get("delivery_pending"):
             return []

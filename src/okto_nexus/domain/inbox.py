@@ -53,7 +53,8 @@ __all__ = [
 #: Delivery lanes. ``unread`` (queued) -> ``delivered`` (pulled, in-flight under a
 #: lease) -> ``read`` (acknowledged into history). A delivery whose claim
 #: attempts are exhausted is ``parked`` (dead-letter): it is never redelivered,
-#: so a poison message cannot reoccupy the head of every pull batch.
+#: so a poison message cannot reoccupy the head of every pull batch. Only an
+#: acknowledgement of its recipient takes it out, to ``read``.
 DELIVERY_UNREAD = "unread"
 DELIVERY_DELIVERED = "delivered"
 DELIVERY_READ = "read"

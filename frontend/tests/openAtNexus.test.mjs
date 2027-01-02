@@ -17,6 +17,8 @@ test('the dashboard names the address where Nexus listens', () => {
   assert.match(text('http://[::1]:8202'), /open <code>http:\/\/\[::1\]:8202<\/code>/);
   assert.doesNotMatch(text(null), /open <code>|SSH/);
   assert.match(text(null), /--host 127\.0\.0\.1/);
-  for (const view of ['views/ConsolesView.tsx', 'views/AdministratorView.tsx', 'components/OperatorSignIn.tsx'])
+  for (const view of ['views/ConsolesView.tsx', 'views/AdministratorView.tsx', 'views/PhonesView.tsx', 'components/OperatorSignIn.tsx']) {
     assert.doesNotMatch(source(view), /127\.0\.0\.1/);
+    assert.match(source(view), /<OpenAtNexus\/>/);
+  }
 });

@@ -347,10 +347,10 @@ def message_fanout(events: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     by_strategy: dict[str, int] = {}
     total = 0
     for ev in events:
-        if str(ev.get("type")) != _MESSAGE_CREATED:
-            continue
-        total += 1
         payload = _payload_of(ev)
+        if str(ev.get("type")) != _MESSAGE_CREATED or (payload or {}).get("sent_again"):
+            continue  # The person sent an unconfirmed message again. It is the same message.
+        total += 1
         target = payload.get("target") if payload is not None else None
         strategy = (
             str(target.get("strategy"))

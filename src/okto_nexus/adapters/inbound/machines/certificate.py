@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import os
 import ssl
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from nexus_connector_core.console.pairing import fingerprint
 
 _YEARS = 50
+#: Two ports use it. In a new home folder, both could make one.
+_ONE = threading.Lock()
 
 
 def _create(path: Path) -> None:
@@ -41,8 +44,9 @@ def _create(path: Path) -> None:
 def server_certificate(home: Path) -> tuple[ssl.SSLContext, str]:
     """``(TLS settings, fingerprint)``. The first use creates the certificate."""
     path = Path(home) / "machines" / "certificate.pem"
-    if not path.exists():
-        _create(path)
+    with _ONE:
+        if not path.exists():
+            _create(path)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_3
     context.load_cert_chain(path)

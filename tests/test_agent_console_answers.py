@@ -26,6 +26,7 @@ from okto_nexus.adapters.inbound.mcp.tools.messages import build_service
 from okto_nexus.adapters.outbound.sqlite.agent_console import (
     SqliteAgentConsoleRepository,
 )
+from okto_nexus.application import agent_console_answers
 from okto_nexus.bootstrap.dependencies import bootstrap
 from okto_nexus.domain import agent_console
 from okto_nexus.domain.agent_console import (
@@ -304,15 +305,15 @@ def opened(world, client, name="Reviewer", **changes):
     return agent
 
 
-def received(client, agent, count):
-    """What the harness got from its hook, as its terminal shows it."""
+def received(client, agent, count, *, whole=False):
+    """What the harness got from its hook, as its terminal shows it. ``whole``: with everything else."""
     text = ""
     with client.websocket_connect(f"ws://127.0.0.1:8202/api/v1/consoles/{agent}/stream",
                                   headers={"origin": "http://127.0.0.1:8202"}) as ws:
         while len(found := re.findall(r"WOKEN (\".*?\")\r?\n", text)) < count:
             message = ws.receive()
             text += (message.get("bytes") or b"").decode(errors="replace")
-    return [json.loads(item) for item in found]
+    return text if whole else [json.loads(item) for item in found]
 
 
 def test_the_reason_of_a_harness_that_cannot_start_reaches_the_sender(tmp_path):
@@ -332,11 +333,199 @@ def test_a_message_enters_the_open_conversation_at_once(world):
         world.send("asker", agent, "And the tests?", no_reply=True)
         one, two = received(client, agent, 2)
         assert one == ("Message from asker, received through Okto Nexus.\n\nIs the build green?\n\n"
-                       f"(sender: asker, message: {first})")
+                       f"(sender: asker, message: {first})\n\nThe sender does not see this terminal. Send your answer with "
+                       f'message_create, workspace_id "{item(client, agent)["workspace_id"]}", parent_message_id "{first}" '
+                       "and no_reply true, unless you need something back.")
         assert "And the tests?" in two and two.endswith("no answer is necessary)")
         world.wait(lambda: world.turns() == ["answered", "answered"] and unread(world, agent) == 0)
         assert world.answers("asker") == []  # The agent answers with its tools.
         assert item(client, agent)["open_conversation"] is not None
+
+
+@pytest.fixture
+def quick_reminders(monkeypatch):
+    monkeypatch.setattr(agent_console_answers, "_ANSWER_LOOK_SECONDS", 0.1)
+    monkeypatch.setattr(agent_console_answers, "_REST_SECONDS", 0.3)
+
+
+def reminded(world):
+    """The messages of the person in open terminals that still need an answer."""
+    return [entry.turn.message_id for entry in world.deps.console_answers._console.unanswered.values()]
+
+
+def asked(client, agent, text, **extra):
+    return client.post(f"/api/v1/consoles/{agent}/ask", json={"text": text, **extra}).json()["data"]["message_id"]
+
+
+def test_an_answer_that_stays_in_the_terminal_is_asked_for_once(world, quick_reminders):
+    with world.client() as client:
+        agent = opened(world, client)
+        # A read receipt goes to the sender in the name of the agent. It is not its answer.
+        message = asked(client, agent, "What is open? Please stay in your terminal.")
+        one, two = received(client, agent, 2)
+        call = f'parent_message_id "{message}" and no_reply true'
+        assert "What is open?" in one and one.endswith(f"{call}, unless you need something back.")
+        assert two.startswith("Reminder for a message from ") and "received through Okto Nexus" in two
+        assert f"(sender: operator, message: {message})" in two and call in two
+        world.wait(lambda: reminded(world) == [])
+        assert item(client, agent)["answer_pending"] is False
+        # The terminal still shows the request of the person, and no second turn counts for the hourly limit.
+        assert item(client, agent)["activity"]["tasks"][0]["text"] == "What is open? Please stay in your terminal."
+        assert world.turns() == ["answered"]
+        time.sleep(1)
+        world.send("asker", agent, "The next one.", no_reply=True)
+        assert "The next one." in received(client, agent, 3)[2]
+
+
+def test_only_an_answer_of_the_agent_to_the_person_ends_the_wait(world, quick_reminders, monkeypatch):
+    monkeypatch.setattr(agent_console_answers, "_REST_SECONDS", 60)  # So no reminder ends it.
+    with world.client() as client:
+        agent = opened(world, client)
+        world.send("asker", agent, "Another agent asks. Please stay in your terminal.")
+        received(client, agent, 1)
+        assert reminded(world) == []
+        first = asked(client, agent, "Ready? Please stay in your terminal.")
+        received(client, agent, 2)
+        world.wait(lambda: reminded(world) == [first])
+        assert item(client, agent)["answer_pending"] is True
+        world.send(agent, "operator", json.dumps({"kind": "handoff.completed", "handoff_id": "hof_1"}), no_reply=True)
+        world.send(agent, "asker", "The person wants to know it.", parent_message_id=first)
+        separate = asked(client, agent, "Outside the conversation?", stateless=True)
+        world.wait(lambda: separate in [parent for _, parent in world.answers("operator")])
+        time.sleep(0.5)
+        assert reminded(world) == [first]
+        second = asked(client, agent, "And now? Please stay in your terminal.")
+        received(client, agent, 3)
+        world.wait(lambda: reminded(world) == [second])  # One answer can cover both, so only the last one waits.
+        world.send(agent, "operator", "Yes to the first.", no_reply=True, parent_message_id=first)
+        time.sleep(0.5)
+        assert reminded(world) == [second]
+        world.send(agent, "operator", "Yes to the second.", no_reply=True, parent_message_id=second)
+        world.wait(lambda: reminded(world) == [])
+        third = asked(client, agent, "The last one. Please stay in your terminal.")
+        received(client, agent, 4)
+        world.wait(lambda: reminded(world) == [third])
+        world.send(agent, "operator", "An answer without a number.", no_reply=True)
+        world.wait(lambda: reminded(world) == [])
+        fourth = asked(client, agent, "One more.")
+        world.wait(lambda: reminded(world) == [fourth])
+    assert reminded(world) == []  # After a stop or a reset, this message can be gone.
+
+
+def test_a_harness_that_works_or_ended_gets_no_reminder(world, quick_reminders):
+    with world.client() as client:
+        agent = opened(world, client)
+        message = asked(client, agent, "How long does it take?")  # The harness does not tell that it ended.
+        assert len(received(client, agent, 1)) == 1
+        time.sleep(1)
+        assert reminded(world) == [message] and item(client, agent)["activity"]["state"] == "working"
+        # A new start of the same conversation tells at once that it is idle.
+        client.post(f"/api/v1/consoles/{agent}/end")
+        assert client.post(f"/api/v1/consoles/{agent}/open", json={}).status_code == 200
+        world.wait(lambda: reminded(world) == [])
+        asked(client, agent, "How long now?")
+        world.wait(lambda: len(reminded(world)) == 1)
+        # Another conversation never had this message.
+        assert client.post(f"/api/v1/consoles/{agent}/open", json={"conversation": "new"}).status_code == 200
+        world.wait(lambda: reminded(world) == [])
+        asked(client, agent, "And this?")
+        world.wait(lambda: len(reminded(world)) == 1)
+        client.post(f"/api/v1/consoles/{agent}/end")
+        world.wait(lambda: reminded(world) == [])
+
+
+def test_a_person_at_the_terminal_needs_no_reminder(world, quick_reminders, monkeypatch):
+    """They see the answer there, and a key can also stop the work."""
+    monkeypatch.setattr(agent_console_answers, "_REST_SECONDS", 60)
+    with world.client() as client:
+        agent = opened(world, client)
+        message = asked(client, agent, "What is open? Please stay in your terminal.")
+        received(client, agent, 1)
+        time.sleep(0.5)
+        assert reminded(world) == [message]
+        with client.websocket_connect(f"ws://127.0.0.1:8202/api/v1/consoles/{agent}/stream",
+                                      headers={"origin": "http://127.0.0.1:8202"}) as ws:
+            # A window tells by itself that the person looks at it or goes away, and what kind of terminal it is.
+            for report in ("\x1b[I", "\x1b[O", "\x1b[?1;2c\x1b[12;40R", "\x1b]11;rgb:0000/0000/0000\x1b\\"):
+                ws.send_text(json.dumps({"type": "input", "data": report}))
+            time.sleep(0.5)
+            assert reminded(world) == [message]
+            ws.send_text(json.dumps({"type": "input", "data": "\x1b"}))
+            world.wait(lambda: reminded(world) == [])
+
+
+def test_an_agent_that_waits_for_another_one_gets_the_reminder_after_its_answer(world, quick_reminders, monkeypatch):
+    monkeypatch.setattr(agent_console_answers, "_REST_SECONDS", 60)
+    with world.client() as client:
+        agent = opened(world, client)
+        helper = opened(world, client, "Helper")
+        message = asked(client, agent, "Ask the helper. Please stay in your terminal.")
+        world.wait(lambda: reminded(world) == [message])
+        question = world.send(agent, helper, "Which port is free?")
+        monkeypatch.setattr(agent_console_answers, "_REST_SECONDS", 0.3)
+        time.sleep(1.5)
+        assert reminded(world) == [message]
+        assert len(received(client, agent, 1)) == 1
+        world.send(helper, agent, "8080. Please stay in your terminal.", no_reply=True, parent_message_id=question)
+        texts = received(client, agent, 3)
+        assert "8080" in texts[1] and texts[2].startswith("Reminder for a message from ")
+        assert f"message: {message})" in texts[2]
+        world.wait(lambda: reminded(world) == [])
+
+
+@pytest.mark.parametrize("how", ["stays quiet", "ends the work that it got"])
+def test_an_agent_that_waits_for_nobody_any_more_gets_the_reminder(world, quick_reminders, monkeypatch, how):
+    monkeypatch.setattr(agent_console_answers, "_REST_SECONDS", 1)
+    with world.client() as client:
+        agent = opened(world, client)
+        helper = world.agent(client, "Helper", accepts_calls=True)
+        message = asked(client, agent, "Tell the helper. Please stay in your terminal.")
+        if how == "stays quiet":
+            world.send(agent, helper, "Please stay quiet.")
+        else:
+            world.handoffs.handoff_create(
+                project_root=str(world.project), from_agent_id=agent, payload="Write the notes. Please stay in your terminal.",
+                visibility="public", target={"strategy": "direct", "agent_id": helper}, stateless=True)
+        world.wait(lambda: reminded(world) == [], 12)
+        # The notice about the work that ended comes before.
+        last = received(client, agent, 2 if how == "stays quiet" else 3)[-1]
+        assert last.startswith("Reminder for a message from ") and f"message: {message})" in last
+
+
+def test_a_harness_that_goes_on_after_its_end_gets_no_reminder(world, quick_reminders, monkeypatch):
+    """A hook of the person sends Claude Code back to work, and Claude Code says so only after its next step."""
+    monkeypatch.setattr(agent_console_answers, "_REST_SECONDS", 1)
+    with world.client() as client:
+        agent = opened(world, client)
+        message = asked(client, agent, "Keep working. Please stay in your terminal.")
+        received(client, agent, 1)
+        time.sleep(3)
+        assert reminded(world) == [message]
+        world.wait(lambda: reminded(world) == [])
+        assert "WORK ENDED" in received(client, agent, 2, whole=True).split("Reminder for a message from ")[0]
+
+
+def test_work_that_an_agent_gave_away_is_not_late(world):
+    with world.client() as client:
+        agent, helper = world.agent(client, "Reviewer"), world.agent(client, "Helper")
+        repository, factory = SqliteAgentConsoleRepository(), world.deps.connection_factory
+
+        def waits():
+            with factory.unit_of_work(write=False) as uow:
+                return repository.waits_for_others(uow, agent_id=agent, since="2026-01-01T00:00:00.000Z")
+
+        assert not waits()
+        world.send(agent, helper, "For your information.", no_reply=True)
+        assert not waits()
+        with factory.unit_of_work() as uow:
+            uow.connection.execute(
+                "INSERT INTO handoffs (handoff_id, workspace_id, from_agent_id, target, payload, status, created_at, updated_at) "
+                "SELECT 'hof_1', workspace_id, ?, '{}', '{}', 'OPEN', '2026-06-01T00:00:00.000Z', '2026-06-01T00:00:00.000Z' "
+                "FROM workspaces LIMIT 1", (agent,))
+        assert waits()
+        with factory.unit_of_work() as uow:
+            uow.connection.execute("UPDATE handoffs SET status = 'COMPLETED'")
+        assert not waits()
 
 
 def test_the_answer_of_another_agent_enters_the_open_conversation(world):

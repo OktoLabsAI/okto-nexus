@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode} from 'react';
 import {ArrowRight, ClipboardList, LoaderCircle, MessageCircleDashed, MessagesSquare, SendHorizontal, SquareTerminal, Users} from 'lucide-react';
 import {api, type AgentRow, type ConversationPeer, type MessageRow, type RuntimeFailure} from '../api';
 import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
@@ -16,7 +16,7 @@ import {mcpActivity} from '../mcpConnection';
 import {wordsWithFiles} from '../messageFiles';
 import {useFollowEnd} from '../hooks/useFollowEnd';
 
-const PAGE = 30;
+const PAGE = 30, /** Nexus gives no more messages in one answer. */ MOST = 200;
 /** Not an agent: the person writes to several agents at once. */
 const EVERYONE = '*';
 
@@ -84,9 +84,11 @@ function useMessages(agentId: string, liveTick: number, onError: (message: strin
   const [messages, setMessages] = useState<MessageRow[] | null>(null);
   const [total, setTotal] = useState(0);
   const [size, setSize] = useState(PAGE);
-  const read = useCallback((signal?: AbortSignal) => api.messages({agent: agentId, include_body: 'true', page_size: String(size)}, signal).then(result => {
-    setTotal(result.total);
-    setMessages([...result.items].sort((a, b) => a.created_at.localeCompare(b.created_at)));
+  const read = useCallback((signal?: AbortSignal) => Promise.all(Array.from({length: Math.ceil(size / MOST)}, (_, index) =>
+    api.messages({agent: agentId, include_body: 'true', page_size: String(Math.min(size, MOST)), page: String(index + 1)}, signal))).then(pages => {
+    setTotal(pages[0].total);
+    // A new message moves the others, so one of them can be on two pages.
+    setMessages([...new Map(pages.flatMap(page => page.items).map(item => [item.message_id, item])).values()].sort((a, b) => a.created_at.localeCompare(b.created_at)));
   }).catch(reason => {if (!signal?.aborted) onError((reason as Error).message);}), [agentId, size, onError]);
   useEffect(() => {
     const controller = new AbortController();
@@ -100,15 +102,21 @@ function useMessages(agentId: string, liveTick: number, onError: (message: strin
     const controller = new AbortController(), timer = window.setInterval(() => void read(controller.signal), 2000);
     return () => {window.clearInterval(timer); controller.abort();};
   }, [asks, read]);
-  return {messages, read, more: messages && total > messages.length ? () => setSize(value => value + PAGE * 2) : null};
+  return {messages, read, more: messages && total > messages.length ? () => setSize(value => value < MOST ? Math.min(MOST, value + PAGE * 2) : value + MOST) : null};
 }
 
 function Log({messages, more, empty, children, contact, contacts, who, onFiles, onChanged}: {
   messages: MessageRow[] | null; more: (() => void) | null; empty: string; children?: ReactNode; contact: Contact | null; contacts: Contact[]; who: Who; onFiles: (artifactId: string) => void; onChanged: () => void;
 }) {
   const {box, content, scrolled} = useFollowEnd(messages?.[messages.length - 1]?.message_id);
+  // Earlier messages come above, and the text stays where the person reads.
+  const below = useRef(0);
+  useLayoutEffect(() => {
+    if (below.current && box.current) box.current.scrollTop = box.current.scrollHeight - below.current;
+    below.current = 0;
+  }, [messages?.[0]?.message_id]);
   return <div ref={box} onScroll={scrolled} className="min-h-0 flex-1 overflow-y-auto px-4 py-4" role="log" aria-label="Messages"><div ref={content} className="space-y-3">
-    {more && <p className="text-center"><button className="btn btn-secondary" onClick={more}>Show earlier messages</button></p>}
+    {more && <p className="text-center"><button className="btn btn-secondary" onClick={() => {below.current = box.current!.scrollHeight - box.current!.scrollTop; more();}}>Show earlier messages</button></p>}
     {messages?.length === 0 && <p className="pt-10 text-center text-sm text-surface-500">{empty}</p>}
     {messages?.map((message, index) => <Message key={message.message_id} message={message} messages={messages} contact={contact} contacts={contacts} who={who} follows={continues(messages[index - 1], message)} onFiles={onFiles} onChanged={onChanged}/>)}
     {children}

@@ -26,6 +26,7 @@ export interface ConsoleAgent {
   creates_agents: boolean; creates_elsewhere: boolean; created_by: string | null;
   // `calls` are separate sessions that run now. They leave the conversation alone.
   answering: boolean; calls: number; waiting_messages: number; answers_paused: boolean;
+  /** The last message of the person in the open terminal has no answer yet, and Nexus will ask the agent for it. */ answer_pending?: boolean;
   conversations: ConsoleConversation[]; open_conversation: string | null; activity: ConsoleActivity;
 }
 export interface ConsoleModel {id: string; name: string; description: string | null; group: string | null; thinking: string[]}

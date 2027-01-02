@@ -119,6 +119,80 @@ def device(app, **kwargs):
         client.close()
 
 
+def parked_kinds(env):
+    return data(env.client.get(BASE, params={"kind": "delivery_parked"}))["total"]
+
+
+def test_read_receipt_never_becomes_a_warning(attention_env):
+    env = attention_env
+    inbox = build_inbox(env.deps)
+    sent = build_messages(env.deps).create_message(workspace_id="attention-one", from_agent_id="attention-worker",
+        subject="Fixture", body="text", target={"strategy": "direct", "agent_id": "operator"})
+    inbox.pull(agent_id="operator")
+    inbox.ack(agent_id="operator", message_ids=[sent["message_id"]])
+    seen = []
+    for _ in range(DEFAULT_MAX_DELIVERY_ATTEMPTS + 1):
+        seen.append(inbox.pull(agent_id="attention-worker", lease_seconds=60)["count"])
+        env.clock.advance(61)
+    assert seen == [1] + [0] * DEFAULT_MAX_DELIVERY_ATTEMPTS
+    assert parked_kinds(env) == 0
+
+
+def test_start_settles_receipts_that_an_earlier_version_leased_or_parked(attention_env, tmp_path):
+    env = attention_env
+    real, = parked(env)
+    inbox = build_inbox(env.deps)
+    for _ in range(4):
+        sent = build_messages(env.deps).create_message(workspace_id="attention-one", from_agent_id="attention-worker",
+            subject="Fixture", body="text", target={"strategy": "direct", "agent_id": "operator"})
+        inbox.ack(agent_id="operator", message_ids=[sent["message_id"]])
+    receipts = [item["message_id"] for item in inbox.peek(agent_id="attention-worker")["messages"]]
+    assert len(receipts) == 4
+    with env.deps.connection_factory.unit_of_work() as uow:
+        for message_id, status, kind in zip(receipts, ("parked", "delivered", "unread", "delivered"), ("pull", "pull", "pull", "push")):
+            uow.connection.execute("UPDATE message_deliveries SET status=?,lease_expires_at=?,consumer_kind=?,attempts=5 "
+                "WHERE message_id=?", (status, env.clock.now_iso() if status == "delivered" else None, kind, message_id))
+    assert parked_kinds(env) == 2
+
+    def restart():
+        dependencies.bootstrap({}, ["--home", str(tmp_path / "home"), "--dashboard-local-only", "false",
+            "--feature-harness-integrations", "false", "--embedding-mode", "off"])
+        with env.deps.connection_factory.unit_of_work(write=False) as uow:
+            return {row[0]: tuple(row)[1:] for row in uow.connection.execute(
+                "SELECT d.message_id,d.status,d.read_at,a.state,a.episode FROM message_deliveries d "
+                "JOIN attention_operation_epochs a ON a.source_id=d.delivery_id WHERE d.recipient_agent_id='attention-worker'")}
+    settled = restart()
+    # A managed connection owns the last one.
+    assert [settled[message_id][0] for message_id in receipts] == ["read", "read", "unread", "delivered"]
+    assert all(row[0] == row[2] for row in settled.values())
+    assert settled[real][0] == "parked"
+    env.clock.advance(5)
+    assert restart() == settled
+    assert item(env)["message_id"] == real
+    health = {row["workspace_id"]: row["health"] for row in
+              env.client.get("/api/v1/workspaces").json()["data"]["workspaces"]}["attention-one"]
+    assert (health["parked_messages_deadletter"], health["inbox_backlog_unread"]) == (1, 0)
+
+
+def test_late_acknowledgement_ends_the_parked_warning(attention_env):
+    env = attention_env
+    message_id, = parked(env)
+    assert parked_kinds(env) == 1
+    inbox = build_inbox(env.deps)
+    assert inbox.ack(agent_id="attention-worker", message_ids=[message_id]) == {
+        "acknowledged": 1, "read_message_ids": [message_id]}
+    assert parked_kinds(env) == 0
+
+    # The sender learns it in the usual way: one event and one receipt.
+    delivery, = inbox.message_status(message_id=message_id)["deliveries"]
+    assert delivery["status"] == "read" and delivery["read_at"] == env.clock.now_iso()
+    with env.deps.connection_factory.unit_of_work(write=False) as uow:
+        assert uow.connection.execute("SELECT COUNT(*) FROM events WHERE type='message.read'").fetchone()[0] == 1
+    receipt, = inbox.pull(agent_id="operator")["messages"]
+    assert message_id in receipt["body"]
+    assert inbox.ack(agent_id="attention-worker", message_ids=[message_id])["acknowledged"] == 0
+
+
 def test_empty_list_and_summary_are_explicit_passive_snapshots(attention_env):
     env = attention_env
     before = snapshot(env)

@@ -15,6 +15,14 @@ export const ESSENTIAL: Readonly<Record<string, {label: string; help: string; ch
 export const ACCESS: typeof ESSENTIAL = {
   dashboard_local_only: {label: 'Open Nexus only on this computer', help: 'Other computers cannot open this dashboard, not even with the operator account. Agents and connected computers keep working.'},
 };
+/** The mobile app has its own panel. */
+export const MOBILE: typeof ESSENTIAL = {
+  mobile_app_enabled: {label: 'Enable the mobile app', help: 'The app works in your local network.'},
+};
+/** After the text of the switch, when this Nexus has an address of a sign-in service. */
+export const SIGN_IN_HELP = ' To use it away from home too, sign in on the page Phones.';
+/** Every setting that has the words of a person. */
+export const NAMED: typeof ESSENTIAL = {...ESSENTIAL, ...ACCESS, ...MOBILE};
 const SECURITY = ['trust_mode', 'transport_security', 'remote_machine_policy', 'connection_key_ttl_seconds', 'poll_token_ttl_seconds', 'expose_workspace_path'];
 /** It changed a page that no longer exists, and metrics have their own window. */
 const hidden = (item: SettingItem) => item.key === 'meta_harness_receipt_display' || item.group === 'metrics';
@@ -23,7 +31,7 @@ export const EXPERT_TABS = ['Attention', 'Connections', 'Coordination', 'Observa
 export type ExpertTab = typeof EXPERT_TABS[number];
 
 export function expertTab(item: SettingItem): ExpertTab | null {
-  if (hidden(item) || Object.hasOwn(ESSENTIAL, item.key) || Object.hasOwn(ACCESS, item.key)) return null;
+  if (hidden(item) || Object.hasOwn(NAMED, item.key)) return null;
   if (SECURITY.includes(item.key)) return 'Security';
   if (item.key.startsWith('retention_')) return 'Retention';
   if (item.group === 'interface') return 'Attention';

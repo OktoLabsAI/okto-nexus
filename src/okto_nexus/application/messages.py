@@ -30,10 +30,12 @@ from ..config import (
     DEFAULT_PRESENCE_TTL_SECONDS,
     TRUST_MODE_OPEN,
 )
+from ..domain.approvals import OPERATOR_AGENT_ID
 from ..domain.chain_limits import limit_of
 from ..domain.ids import resolve_realpath, resolve_workspace_id
 from ..domain.messages import (
     MESSAGE_CREATED_TYPE,
+    MESSAGE_DISMISSED_TYPE,
     MESSAGE_STREAM,
     SEED_CHANNEL_NAMES,
     enforce_inline_size,
@@ -97,6 +99,7 @@ from .ports import (
     UnitOfWork,
     WorkspaceRepo,
 )
+from .read_receipts import is_reserved
 from .tags import TagCatalogService
 
 
@@ -377,6 +380,9 @@ class MessageService:
         if _runtime_result_id is None:
             subject = derive_subject(subject, body)
         require_message_fields(from_agent_id, subject, body)
+        if is_reserved(subject, body):
+            raise OktoNexusError(ErrorCode.VALIDATION_ERROR,
+                "Only Nexus writes read receipts. Use another subject for a JSON body.", {"field": "subject"})
         if type(no_reply) is not bool:
             raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "no_reply must be a boolean.", {})
         if type(stateless) is not bool:
@@ -767,6 +773,8 @@ class MessageService:
                 # Payload-borne trace (D1): the event log carries the trace so
                 # trajectories reconstruct without joining the messages table.
                 event_payload["trace_id"] = message.trace_id
+            if no_reply:
+                event_payload["no_reply"] = True
             event_id = self._emitter.emit(
                 uow,
                 workspace_id=workspace_id,
@@ -809,12 +817,8 @@ class MessageService:
             if coordination is not None:
                 coordination_response = coordination.created(message.message_id)
 
-        if runtime_operations and self._runtime_wake:
-            # Notifications are hints. The intent already committed with inbox.
-            try:
-                self._runtime_wake()
-            except Exception:
-                pass
+        if runtime_operations:
+            self._wake_runtime()
 
         if answers_waiting:
             answers.wake()
@@ -834,6 +838,62 @@ class MessageService:
         # here (post-commit) and never inside the write uow.
         self._maybe_notify_inbox_subscribers(recipients=recipients, data=data)
         return coordination_response if coordination_response is not None else data
+
+    def _wake_runtime(self) -> None:
+        """Notifications are hints. The intent already committed with inbox."""
+        if self._runtime_wake:
+            try:
+                self._runtime_wake()
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------ #
+    # A message that its recipient pulled and never confirmed (operator).
+    # ------------------------------------------------------------------ #
+    def send_again(self, uow, *, delivery_id: str, context) -> None:
+        """The same delivery starts over, and its recipient learns of it as of a new message.
+
+        A connection or a terminal of Nexus gets it. Any other agent sees
+        ``message.created``, which goes to this recipient only. A final message
+        starts no turn through a connection, as when it was new.
+        """
+        delivery = self._deliveries.reopen_parked(uow, delivery_id=delivery_id)
+        [message] = self._messages.list_by_ids(uow, message_ids=[delivery.message_id])
+        recipient_id, now, operation_id = delivery.recipient_agent_id, self._clock.now_iso(), None
+        final = self._messages.is_final(uow, message=message)
+        if self._runtime_planner and not final and getattr(self._config, "feature_harness_integrations", False):
+            try:
+                operation_id = self._runtime_planner.send_again(uow, context=context, message=message, delivery=delivery,
+                    now=now, authorization_revision=self.runtime_policy_revision(uow, message.from_agent_id, recipient_id),
+                    governance=self._governance)
+            except OktoNexusError as error:
+                if error.code == ErrorCode.DB_ERROR:
+                    raise
+                # The notice stays. Any other code would say that the notice or the person is the problem.
+                busy = error.code == ErrorCode.QUOTA_EXCEEDED
+                raise OktoNexusError(ErrorCode.QUOTA_EXCEEDED if busy else ErrorCode.VALIDATION_ERROR,
+                    "This agent cannot take more messages now. Try again in a minute." if busy else
+                    "The connection of this agent does not accept the message now. On the computer, look at "
+                    "Advanced > Managed connections.", {"reason": "DELIVERY_REFUSED", "cause": error.message}) from error
+        answers = self._console_answers()
+        if operation_id:
+            uow.after_commit(self._wake_runtime)
+        elif answers is not None:
+            answers.enqueue_again(uow, message=message, recipient_id=recipient_id, final=final)
+        target = {"strategy": "direct", "agent_id": recipient_id}
+        self._emitter.emit(uow, workspace_id=message.workspace_id, stream=MESSAGE_STREAM, type=MESSAGE_CREATED_TYPE,
+            payload={"message_id": message.message_id, "channel_id": message.channel_id, "from_agent_id": message.from_agent_id,
+                     "target": target, "subject": message.subject, "created_at": message.created_at, "sent_again": True}
+                    | ({"trace_id": message.trace_id} if message.trace_id is not None else {})
+                    | ({"no_reply": True} if final else {}),
+            actor_agent_id=OPERATOR_AGENT_ID, visibility="eligible", target=serialize_target(target))
+
+    def dismiss_unconfirmed(self, uow, *, delivery_id: str, message_id: str, workspace_id: str, agent_id: str) -> None:
+        """End the notice. The sender gets no receipt, because the recipient confirmed nothing."""
+        self._deliveries.dismiss_parked(uow, delivery_id=delivery_id, at=self._clock.now_iso())
+        self._emitter.emit(uow, workspace_id=workspace_id, stream=MESSAGE_STREAM, type=MESSAGE_DISMISSED_TYPE,
+            payload={"message_id": message_id, "recipient_agent_id": agent_id}, actor_agent_id=OPERATOR_AGENT_ID,
+            visibility="eligible", target=serialize_target({"strategy": "direct", "agent_id": OPERATOR_AGENT_ID}))
 
     # ------------------------------------------------------------------ #
     # Transport revalidation reuses canonical policy without a second quota.

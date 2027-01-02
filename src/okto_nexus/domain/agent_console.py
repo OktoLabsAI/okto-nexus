@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from nexus_connector_core.console.harness import MCP_SERVER
 
 from ..errors import ErrorCode, OktoNexusError
+from .approvals import OPERATOR_AGENT_ID
 from .message_files import files_text, request_words
 from .messages import is_lifecycle_notice
 
@@ -136,7 +137,8 @@ def system_text(profile: ConsoleProfile, *, stateless: bool, turn: bool, tools: 
         system.append(
             "When you write first, leave no_reply false: " + (
                 "the answer arrives later in this conversation by itself. Do not wait for it and do not look for it."
-                if profile.answers_messages else "the answer arrives later in your inbox. inbox_pull reads it.")
+                if profile.answers_messages else "the answer arrives later in your inbox. inbox_pull gives it to you, and inbox_ack "
+                "with its message_id confirms it.")
             + "\n\nTo give another agent one independent task, set stateless to true in message_create, or in "
             "handoff_create when the work needs a record. A new session of that agent does only this task, answers "
             "and ends. It does not know your conversation or its own, so write everything that it needs. You can start "
@@ -221,8 +223,40 @@ def live_prompt(turn: ConsoleTurn, *, sender: str, files=(), missing: int = 0) -
     parts = [f"Message from {sender}, received through Okto Nexus.",
              f"Subject: {turn.subject}" if turn.subject and turn.subject != turn.body else None, body or None, listed,
              f"(sender: {turn.sender_id}, message: {turn.message_id}"
-             + (", no answer is necessary)" if turn.final else ")")]
+             + (", no answer is necessary)" if turn.final else ")"),
+             # The instructions of the session say it too, but a long conversation can forget them.
+             None if turn.final else f"The sender does not see this terminal. Send your answer with {_answer_call(turn)}, "
+             "unless you need something back."]
     return "\n\n".join(part for part in parts if part)
+
+
+#: What a terminal window sends by itself: that it has the focus or lost it, and the answers to questions of the harness.
+_REPORTS = re.compile(r"\x1b(?:\[[IO]|\[[?>=]?[\d;]*[Rcn]|\[\?[\d;]*\$y|[\]P][^\x07\x1b]*(?:\x07|\x1b\\))")
+
+
+def is_typed(data: str) -> bool:
+    """Whether the person used the terminal, and did not only look at it."""
+    return bool(_REPORTS.sub("", data))
+
+
+def _answer_call(turn: ConsoleTurn) -> str:
+    """A message of another project takes its answer only there."""
+    return (f'message_create, workspace_id "{turn.workspace_id}", parent_message_id "{turn.message_id}" and no_reply true')
+
+
+def needs_answer(turn: ConsoleTurn) -> bool:
+    """Whether the person waits for a message. The result of a handoff goes through the handoff."""
+    return turn.sender_id == OPERATOR_AGENT_ID and not turn.final and not is_lifecycle_notice(turn.body)
+
+
+def answer_reminder(turn: ConsoleTurn, *, sender: str) -> str:
+    """For a harness that ended its work and sent nothing. Each message brings it once at most."""
+    return (f"Reminder for a message from {sender}, received through Okto Nexus.\n\n"
+            f"(sender: {turn.sender_id}, message: {turn.message_id})\n\n"
+            "The sender got no answer to this message yet and does not see this terminal. If you wrote the answer here, send "
+            f"all of it now with {_answer_call(turn)}. Do not do the work again. If a part of the work still runs, send the "
+            "answer when it ends. If another message of yours already answers it, if no answer is necessary, or if your "
+            "answer waits for an approval, do nothing.")
 
 
 def fit_answer(text: str, limit: int) -> str:

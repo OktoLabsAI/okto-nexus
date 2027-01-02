@@ -1,9 +1,11 @@
 """Operator attention projection and auxiliary preferences over canonical facts."""
 
 from functools import partial
+from typing import Literal
 
 import anyio.to_thread
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from ....errors import ErrorCode, OktoNexusError
@@ -25,6 +27,13 @@ class SnoozeBody(BaseModel):
     source_revision: str = Field(min_length=1, max_length=512)
     preference_revision: int = Field(ge=0)
     until: str | None
+
+
+class DeliveryBody(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    action: Literal["send_again", "dismiss"]
+    source_revision: str = Field(min_length=1, max_length=512)
 
 
 def _filters(
@@ -50,13 +59,13 @@ def _query(request, allowed):
                              "The attention query contains an unknown or repeated parameter.", {})
 
 
-async def _call(request, method, *, allowed_query=frozenset(), **kwargs):
+async def _call(request, method, *, allowed_query=frozenset(), respond=_ok, **kwargs):
     try:
         _query(request, allowed_query)
         result = await anyio.to_thread.run_sync(partial(
             getattr(request.app.state.attention, method),
             context=runtime_request_context(), **kwargs))
-        response = _ok(result)
+        response = respond(result)
     except OktoNexusError as exc:
         special_status = {"FEATURE_DISABLED": 409, "ATTENTION_QUERY_BUDGET": 503}.get(exc.code)
         response = (_err(special_status, exc.code, exc.message) if special_status
@@ -93,5 +102,10 @@ def build_router():
     @router.post("/attention/{attention_id}/snooze")
     async def attention_snooze(request: Request, attention_id: str, body: SnoozeBody):
         return await _call(request, "snooze", attention_id=attention_id, **body.model_dump())
+
+    @router.post("/attention/{attention_id}/delivery")
+    async def attention_delivery(request: Request, attention_id: str, body: DeliveryBody):
+        return await _call(request, "answer_delivery", respond=lambda result: JSONResponse({"ok": True, **result}),
+                           attention_id=attention_id, **body.model_dump())
 
     return router

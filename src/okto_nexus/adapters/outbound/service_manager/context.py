@@ -18,6 +18,8 @@ CONTEXT_NAME = 'service-context.json'
 ENVIRONMENT_REFERENCES = ('SystemRoot', 'WINDIR', 'USERPROFILE', 'HOMEDRIVE',
     'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'TEMP', 'TMP', 'HOME',
     'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_RUNTIME_DIR', 'LANG', 'LC_ALL')
+# A later version can have another default. The saved one would hide it from this service for ever.
+DEFAULT_NOT_SAVED = frozenset({'mobile_sign_in_address'})
 
 
 def document_revision(value: dict) -> str:
@@ -70,6 +72,9 @@ def execution_context(config, *, host, port, project_root, log_level, discovery,
         for name, definition in fields.items():
             value = getattr(config, name)
             if value is None:
+                continue
+            if (name in DEFAULT_NOT_SAVED and value == definition[2]
+                    and name not in getattr(config, '_explicit_fields', ())):
                 continue
             if name in _PATH_FIELDS:
                 value = str(Path(value).resolve())

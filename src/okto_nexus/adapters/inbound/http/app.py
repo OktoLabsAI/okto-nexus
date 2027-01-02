@@ -64,7 +64,7 @@ from ..mcp.registration import (
 )
 from . import routes, stream
 from .identity_ctx import console_credential, current_agent
-from .local_request import from_this_computer, host_name, is_loopback, own_address, through_proxy
+from .local_request import by_phone, from_this_computer, host_name, is_loopback, own_address, through_proxy
 from .lock import HEARTBEAT_INTERVAL_SECONDS, ServeLock
 from .mcp_contacts import McpContacts, client_name, local_mcp_url
 
@@ -75,7 +75,8 @@ PUBLIC_PATHS = frozenset(
     {"/", "/healthz", "/api/v1/info", "/api/v1/license",
      "/v1/connections/protocol", "/v1/reach", "/favicon.ico",
      "/api/v1/operator-auth/status", "/api/v1/operator-auth/login",
-     "/api/v1/operator-auth/logout", "/api/v1/operator-auth/account"}
+     "/api/v1/operator-auth/logout", "/api/v1/operator-auth/account",
+     "/phones/signed-in"}  # It has its own rules.
 )
 PUBLIC_PREFIXES = ("/assets/", "/logos/")
 
@@ -379,11 +380,12 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
                 return err(403, 'CROSS_ORIGIN_BLOCKED', 'Use the Nexus dashboard for operator requests.')
         if request.headers.get('x-nexus-operator-session-required') == '1' and not human:
             return err(401, 'AUTH_FAILED', 'An active human operator session is required.')
+        phone = by_phone(request)
         if (
             not is_mcp
             and not is_v1
             and not extract_api_key(request)
-            and (human or (getattr(request.app.state, "local_open", False)
+            and (human or phone or (getattr(request.app.state, "local_open", False)
             and request.client is not None
             and is_loopback(request.client.host)
             and not through_proxy(request)))
@@ -391,7 +393,7 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
             # Same-machine trust, but never for a request that names another host,
             # nor for a cross-origin / DNS-rebound BROWSER request that merely
             # rides the loopback socket (CSRF).
-            if not human and not (from_this_computer(request, by_name=True) and _loopback_trust_ok(request)):
+            if not human and not phone and not (from_this_computer(request, by_name=True) and _loopback_trust_ok(request)):
                 return err(
                     403,
                     "CROSS_ORIGIN_BLOCKED",
@@ -419,7 +421,7 @@ class ApiKeyAuthMiddleware(BaseHTTPMiddleware):
                 response = await call_next(request)
                 if request.method not in ('GET', 'HEAD', 'OPTIONS'):
                     await anyio.to_thread.run_sync(request.app.state.operator_auth.audit,
-                        'administrator' if administrator_call.get() else human or 'local',
+                        'administrator' if administrator_call.get() else human or (f'phone {phone}' if phone else 'local'),
                         request.method, path, response.status_code)
                 return response
             finally:
@@ -749,9 +751,13 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
             async with mcp_server.session_manager.run(), administration_sessions.run():
                 await app.state.console_port.start()  # Its computers use the tools at once.
                 try:
+                    await app.state.phones.apply()
                     yield
                 finally:
-                    await app.state.console_port.shutdown()
+                    try:
+                        await app.state.phones.shutdown()
+                    finally:
+                        await app.state.console_port.shutdown()
         finally:
             # A database reset may have replaced the serve-owned services.
             reset_task = getattr(app.state, 'database_reset_task', None)
@@ -934,13 +940,14 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     app.state.observability = observability
     app.state.search = search_service
     app.state.settings_service = settings_service
+    from ..mcp.tools.messages import build_service as build_messages
     from ....application.attention import AttentionService
     from ...outbound.sqlite.attention import SqliteAttentionQueries
     from ....bootstrap.execution_authority import build_execution_access
     app.state.attention = AttentionService(
         factory=deps.connection_factory, access=build_execution_access(deps),
         queries=SqliteAttentionQueries(decision_registry=deps.approvals.attention_decision_actions),
-        clock=deps.clock, config=deps.config)
+        clock=deps.clock, config=deps.config, messages=build_messages(deps, register_approval_executor=False))
     from ....application.observations import ObservationService
     from ...outbound.sqlite import observation_correlation_projection
     app.state.observations = ObservationService(deps=deps, access=build_execution_access(deps),
@@ -975,6 +982,10 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
                            machines=lambda: app.state.console_machines, keys=app.state.console_keys))
     app.state.console_port = MachineListener(app.state.console_machines, home=deps.config.home_dir,
                                              host=deps.config.machine_host)
+    from ....bootstrap.dependencies import _package_version
+    from ..phones.switch import PhoneSwitch
+    app.state.phones = PhoneSwitch(app, config=deps.config, factory=deps.connection_factory, clock=deps.clock,
+                                   version=_package_version())
     app.state.agent_console = AgentConsoleService(factory=deps.connection_factory,
         repository=SqliteAgentConsoleRepository(), agents=deps.repos.agents, workspaces=deps.repos.workspaces,
         machines=app.state.console_machines, keys=app.state.console_keys, clock=deps.clock)
@@ -1002,7 +1013,6 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     from ..mcp.tools.artifacts import build_service as build_artifacts
     from ..mcp.tools.handoff import build_service as build_handoffs
     from ..mcp.tools.inbox import build_service as build_inbox
-    from ..mcp.tools.messages import build_service as build_messages
     deps.console_answers = AgentConsoleAnswers(factory=deps.connection_factory,
         repository=SqliteAgentConsoleRepository(), console=app.state.agent_console,
         messages=build_messages(deps, register_approval_executor=False),
@@ -1052,7 +1062,9 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
         @app.get("/")
         async def index() -> FileResponse:
             # Ask each time: an update or ``dashboard_local_only`` can change the answer.
-            return FileResponse(index_html, headers={"Cache-Control": "no-cache"})
+            # No other page may show this one in a frame and lead a click to one of its buttons.
+            return FileResponse(index_html, headers={"Cache-Control": "no-cache",
+                                                     "Content-Security-Policy": "frame-ancestors 'none'"})
 
     else:
 
@@ -1098,6 +1110,9 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     app.include_router(observation_publish_router(), prefix="/v1")
     from .agent_console import build_router as agent_console_router
     app.include_router(agent_console_router(), prefix="/api/v1")
+    from .phones import build_return_router, build_router as phones_router
+    app.include_router(phones_router(), prefix="/api/v1")
+    app.include_router(build_return_router())
     from .administrator import build_router as administrator_router
     app.include_router(administrator_router(), prefix="/api/v1")
     app.include_router(stream.build_router(), prefix="/api/v1")

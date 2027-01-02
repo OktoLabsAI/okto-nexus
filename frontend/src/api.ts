@@ -5,7 +5,7 @@
 import type {TeamLink, TeamWork} from './teamPresentation';
 import type { OperatorUnread } from "./operatorUnread";
 import type {
-  AttentionFilters, AttentionPage, AttentionPageQuery, AttentionPreferenceResponse,
+  AttentionDeliveryRequest, AttentionFilters, AttentionPage, AttentionPageQuery, AttentionPreferenceResponse,
   AttentionSeenRequest, AttentionSnoozeRequest, AttentionSummary,
 } from './attentionTypes';
 import type { ObservationDetail, ObservationFilters, ObservationPage, ObservationPageQuery, ObservationSummary } from './observationTypes';
@@ -690,7 +690,7 @@ export interface MessageRow {
   // A question that a new session answers outside the conversation of each agent in `asked`, or the answer to that question.
   separate?: {asked?: {agent_id: string; state: 'waiting' | 'running' | 'answered' | 'failed' | 'skipped'}[]; answers?: string};
   // The attached files, also those of handed over work. A file that is gone has only its id.
-  files?: {artifact_id: string; name?: string; media_type?: string | null; size_bytes?: number}[];
+  files?: {artifact_id: string; name?: string; filename?: string | null; media_type?: string | null; size_bytes?: number}[];
   // Trajectory correlation (R-I1): non-null only when the feature stamped one.
   trace_id?: string | null;
   deliveries: {
@@ -1110,6 +1110,9 @@ export const api = {
       {method: 'POST', body: JSON.stringify(body), signal}),
   attentionSnooze: (id: string, body: AttentionSnoozeRequest, signal?: AbortSignal) =>
     call<AttentionPreferenceResponse>(`/api/v1/attention/${encodeURIComponent(id)}/snooze`,
+      {method: 'POST', body: JSON.stringify(body), signal}),
+  attentionDelivery: (id: string, body: AttentionDeliveryRequest, signal?: AbortSignal) =>
+    call<{action: string; delivery_id: string; message_id: string; agent_id: string}>(`/api/v1/attention/${encodeURIComponent(id)}/delivery`,
       {method: 'POST', body: JSON.stringify(body), signal}),
   inspectRuntimeMaintenance: (maintenanceId: string, signal?: AbortSignal) =>
     call<RuntimeMaintenanceInspection>('/api/v1/harness/artifacts',

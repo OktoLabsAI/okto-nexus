@@ -13,6 +13,7 @@ from typing import Any
 
 from .delivery_failures import failure_of
 from ....application.ports import UnitOfWork
+from ....application.read_receipts import read_receipt_sql
 from ....domain.approvals import OPERATOR_AGENT_ID
 from ....domain.handoff import (
     EVENT_CLAIMED,
@@ -23,7 +24,6 @@ from ....domain.handoff import (
     work_text,
 )
 from ....domain.message_files import work_files
-from ....domain.messages import READ_RECEIPT_KIND
 from ....errors import OktoNexusError, db_error_from_exception
 from .handoff_repo import dependency_aggregates_for
 
@@ -39,19 +39,6 @@ MESSAGE_PREVIEW_CHARS = 120
 HANDOFF_TEXT_CHARS = 2000
 #: Characters of the work in a list that shows one line of each.
 WORK_LINE_CHARS = 400
-
-
-def _is_receipt_sql(body: str) -> str:
-    """SQL predicate: ``body`` is a read/processing receipt notification.
-
-    The ``instr`` test is a cheap pre-filter. CASE keeps ``json_extract`` safe
-    for a non-JSON body, and COALESCE keeps ``NOT (...)`` true for a NULL body.
-    """
-    return (
-        f"COALESCE(instr({body}, '{READ_RECEIPT_KIND}') > 0 "
-        f"AND json_extract(CASE WHEN json_valid({body}) THEN {body} "
-        f"ELSE '{{}}' END, '$.kind') = '{READ_RECEIPT_KIND}', 0)"
-    )
 
 
 # A recipient can be represented by a direct routing target or by the common
@@ -121,11 +108,11 @@ def _message_files(conn, named: dict[str, list[str]]) -> dict[tuple[str, str], d
     for start in range(0, len(wanted), 500):
         part = wanted[start:start + 500]
         for row in conn.execute(
-                "SELECT workspace_id, artifact_id, COALESCE(name, filename, artifact_id) AS name, media_type, size_bytes "
+                "SELECT workspace_id, artifact_id, COALESCE(name, filename, artifact_id) AS name, filename, media_type, size_bytes "
                 f"FROM artifacts WHERE artifact_id IN ({','.join('?' * len(part))})", part):
             found[row["workspace_id"], row["artifact_id"]] = {
-                "artifact_id": row["artifact_id"], "name": row["name"], "media_type": row["media_type"],
-                "size_bytes": row["size_bytes"] or 0}
+                "artifact_id": row["artifact_id"], "name": row["name"], "filename": row["filename"],
+                "media_type": row["media_type"], "size_bytes": row["size_bytes"] or 0}
     return found
 
 
@@ -235,7 +222,7 @@ class SqliteObservabilityQueries:
             "SELECT 1 FROM messages rm WHERE rm.message_id = "
             "json_extract(CASE WHEN json_valid(events.payload) "
             "THEN events.payload ELSE '{}' END, '$.message_id') AND "
-            + _is_receipt_sql("rm.body")
+            + read_receipt_sql("rm")
             + "))"
         )
         params: list[Any] = []
@@ -262,11 +249,13 @@ class SqliteObservabilityQueries:
         # workspace_unread_by_agent. ``None`` = all workspaces (no filter).
         # 'read'/'parked' are excluded: this is pending-attention depth, not
         # lifetime volume. Agents with none are absent (the node reads 0).
+        # A read receipt waits for nobody, so it does not count.
         sql = (
             "SELECT d.recipient_agent_id AS agent_id, COUNT(*) AS n "
             "FROM message_deliveries d "
             "JOIN messages m ON m.message_id = d.message_id "
-            "WHERE d.status IN ('unread', 'delivered')"
+            "WHERE d.status IN ('unread', 'delivered') AND NOT "
+            + read_receipt_sql("m")
         )
         params: list[Any] = []
         if workspace_id is not None:
@@ -328,7 +317,7 @@ class SqliteObservabilityQueries:
             JOIN messages m ON m.message_id = d.message_id
             WHERE m.created_at >= ?
         """
-        sql += " AND NOT " + _is_receipt_sql("m.body")
+        sql += " AND NOT " + read_receipt_sql("m")
         params: list[Any] = [since_iso]
         if workspace_id is not None:
             sql += " AND m.workspace_id = ?"
@@ -593,7 +582,7 @@ class SqliteObservabilityQueries:
             where.append("m.message_id = ?")
             params.append(message_id)
         elif not include_receipts:
-            where.append("NOT " + _is_receipt_sql("m.body"))
+            where.append("NOT " + read_receipt_sql("m"))
         if between_agents:
             where.append("m.from_agent_id <> ? AND EXISTS (SELECT 1 FROM message_deliveries db "
                          "WHERE db.message_id = m.message_id AND db.recipient_agent_id <> ?)")
@@ -665,7 +654,7 @@ class SqliteObservabilityQueries:
                 f"""
                 SELECT m.message_id, m.workspace_id, m.channel_id, m.from_agent_id,
                        m.created_at, m.subject, m.body, m.target, m.artifacts,
-                       m.trace_id, {_is_receipt_sql("m.body")} AS is_receipt
+                       m.trace_id, {read_receipt_sql("m")} AS is_receipt
                 FROM messages m WHERE {where_sql}
                 ORDER BY m.created_at DESC, m.rowid DESC
                 LIMIT ? OFFSET ?
@@ -768,12 +757,8 @@ class SqliteObservabilityQueries:
         timestamp.
         """
         # A read receipt is a notification about a message, not a message.
-        # CASE keeps json_extract away from bodies that are not JSON.
-        where = (
-            "d.recipient_agent_id = ? AND d.status = 'unread' "
-            "AND NOT COALESCE(CASE WHEN json_valid(m.body) "
-            "THEN json_extract(m.body, '$.kind') END = 'message.read_receipt', 0)"
-        )
+        where = ("d.recipient_agent_id = ? AND d.status = 'unread' "
+                 "AND NOT " + read_receipt_sql("m"))
         params: list[Any] = [agent_id]
         if since_iso is not None:
             where += " AND d.created_at > ?"
@@ -1073,11 +1058,12 @@ class SqliteObservabilityQueries:
         # to messages on workspace_id. Physical lane (same basis as inbox_counts).
         try:
             rows = uow.connection.execute(
-                """
+                f"""
                 SELECT d.status AS status, COUNT(*) AS n
                 FROM message_deliveries d
                 JOIN messages m ON m.message_id = d.message_id
                 WHERE m.workspace_id = ? AND d.status IN ('unread', 'parked')
+                  AND NOT {read_receipt_sql("m")}
                 GROUP BY d.status
                 """,
                 (workspace_id,),
@@ -1135,16 +1121,17 @@ class SqliteObservabilityQueries:
 
         Deliveries are global (ADR 0001), so this JOINs to ``messages`` on
         ``workspace_id`` - the same basis as ``workspace_delivery_health``,
-        broken down by recipient. Ordered by count DESC (agent_id ASC on
-        ties, for determinism).
+        broken down by recipient, without read receipts. Ordered by count DESC
+        (agent_id ASC on ties, for determinism).
         """
         try:
             rows = uow.connection.execute(
-                """
+                f"""
                 SELECT d.recipient_agent_id AS agent_id, COUNT(*) AS n
                 FROM message_deliveries d
                 JOIN messages m ON m.message_id = d.message_id
                 WHERE m.workspace_id = ? AND d.status = 'unread'
+                  AND NOT {read_receipt_sql("m")}
                 GROUP BY d.recipient_agent_id
                 ORDER BY n DESC, d.recipient_agent_id
                 """,

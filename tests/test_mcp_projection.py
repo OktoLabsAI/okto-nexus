@@ -162,6 +162,11 @@ def test_inbox_summary_drops_contextuals_keeps_message_id():
     assert omitted == 9
 
 
+def test_inbox_summary_of_a_read_item_points_to_the_history():
+    out, _, _ = project_inbox_item({**raw_inbox(), "status": "read"}, "summary")
+    assert out["status"] == "read" and out["follow_up"]["target_ref"] == "inbox_history"
+
+
 def test_inbox_summary_peek_keeps_preview_no_follow_up():
     # peek item: body_preview/body_bytes instead of body; nothing heavy omitted.
     item = raw_inbox()

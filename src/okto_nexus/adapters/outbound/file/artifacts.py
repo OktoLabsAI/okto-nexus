@@ -27,6 +27,8 @@ from ....errors import ErrorCode, OktoNexusError
 
 _MANIFEST = "manifest.json"
 _SAFE_SEGMENT = re.compile(r"[^A-Za-z0-9._-]+")
+#: With its dot. A longer one is a part of a sentence.
+_MAX_EXTENSION = 16
 _EXTENSIONS = {
     "json": ".json",
     "markdown": ".md",
@@ -38,6 +40,16 @@ _MEDIA_TYPES = {
     "markdown": "text/markdown",
     "text": "text/plain",
     "html": "text/html",
+}
+#: The list of the system differs: Windows with Python 3.11 knows no Markdown, and Excel renames CSV there.
+_MEDIA_TYPES_BY_EXTENSION = {
+    ".md": "text/markdown",
+    ".markdown": "text/markdown",
+    ".csv": "text/csv",
+    ".webp": "image/webp",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
 
 
@@ -56,13 +68,14 @@ def _payload_filename(
     *, artifact_type: str, name: str | None, source_path: str | None
 ) -> str:
     raw = Path(source_path).name if source_path else Path(name or "artifact").name
-    cleaned = _SAFE_SEGMENT.sub("_", raw).strip("._") or "artifact"
-    if cleaned.lower() == _MANIFEST:
-        cleaned = "artifact-payload"
-    extension = _EXTENSIONS.get(artifact_type, "")
-    if extension and not Path(cleaned).suffix:
-        cleaned += extension
-    return cleaned[:160]
+    cleaned = _SAFE_SEGMENT.sub("_", raw).rstrip("._")
+    # The ending says what the file is. It stays when nothing else of the name does, or when the name is too long.
+    extension = Path(cleaned).suffix if len(Path(cleaned).suffix) <= _MAX_EXTENSION else ""
+    stem = cleaned.removesuffix(extension).lstrip("._") or "artifact"
+    if (stem + extension).lower() == _MANIFEST:
+        stem, extension = "artifact-payload", ""
+    extension = extension or _EXTENSIONS.get(artifact_type, "")
+    return stem[:160 - len(extension)] + extension
 
 
 class LocalArtifactStore:
@@ -158,6 +171,7 @@ class LocalArtifactStore:
             size_bytes = temp_payload.stat().st_size
             media_type = (
                 _MEDIA_TYPES.get(artifact_type)
+                or _MEDIA_TYPES_BY_EXTENSION.get(Path(filename).suffix.lower())
                 or mimetypes.guess_type(filename)[0]
                 or "application/octet-stream"
             )

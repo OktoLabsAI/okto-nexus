@@ -4,6 +4,7 @@ import re
 from datetime import datetime
 
 from ..errors import ErrorCode, OktoNexusError
+from .read_receipts import read_receipt_sql
 
 
 def diagnostic_text(value):
@@ -126,6 +127,7 @@ def read_execution_log(factory, *, workspace_id=None, severity=None, agent_id=No
         AND NOT EXISTS (SELECT 1 FROM agent_endpoints ready WHERE ready.agent_id=ep.agent_id
           AND ready.workspace_id=ep.workspace_id AND ready.enabled=1 AND ready.activation_state='approved'
           AND ready.response_policy='conversation' AND ready.consumption='exclusive')
+        AND NOT """ + read_receipt_sql('m') + """
     ) SELECT * FROM log WHERE 1=1
     """
     params = []

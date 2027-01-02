@@ -248,12 +248,19 @@ class AgentConsoleRepository(Protocol):
     def live_turns(self, uow: UnitOfWork, *, agents: Any, since: str, per_agent: int, online: Any) -> list[Any]: ...
     def enqueue_turn(self, uow: UnitOfWork, *, agent_id: str, message_id: str, final: bool, now: str,
                      tools: bool = False) -> bool: ...
+    def reopen_turn(self, uow: UnitOfWork, *, agent_id: str, message_id: str) -> bool:
+        """The message waits for its agent again. ``False`` when it never had a turn."""
     def claim_turns(self, uow: UnitOfWork, *, busy: Any, terminals: Any, limit: int, since: str, per_agent: int,
                     now: str, online: Any) -> list[Any]: ...
     def turn(self, uow: UnitOfWork, turn_id: Any) -> Any: ...
     def interrupted_turns(self, uow: UnitOfWork) -> list[Any]: ...
     def set_turn(self, uow: UnitOfWork, turn_id: int, state: str, now: str) -> None: ...
     def answer(self, uow: UnitOfWork, *, agent_id: str, message_id: str) -> tuple[str, str | None] | None: ...
+    def wrote_to(self, uow: UnitOfWork, *, agent_id: str, recipient_id: str, message_id: str, since: str) -> bool:
+        """After that time, the agent itself wrote to this recipient, and not as an answer to an earlier message."""
+    def waits_for_others(self, uow: UnitOfWork, *, agent_id: str, since: str) -> bool:
+        """After that time, the agent asked another persistent agent or gave work away, and no answer came yet. Or a
+        message still waits for its terminal."""
     def handoff_payload(self, uow: UnitOfWork, handoff_id: str) -> str | None: ...
     def confirm_version(self, uow: UnitOfWork, *, harness: str, version: str, now: str) -> None: ...
     def confirmed_versions(self, uow: UnitOfWork) -> set[tuple[str, str]]: ...
@@ -325,6 +332,38 @@ class ConsoleMachineRepository(Protocol):
     def agents(self, uow: UnitOfWork) -> dict[str, int]: ...
     def projects(self, uow: UnitOfWork, machine_id: str) -> list[tuple[str, str]]: ...
     def remove(self, uow: UnitOfWork, machine_id: str, *, now: str) -> None: ...
+
+
+class PhoneRepository(Protocol):
+    """The phones that the person allowed, and the numbers of their commands."""
+
+    def all(self, uow: UnitOfWork) -> list[Any]: ...
+    def save(self, uow: UnitOfWork, phone: Any) -> None: ...
+    def seen(self, uow: UnitOfWork, phone_id: str, *, at: str, app_version: str) -> None: ...
+    def delete(self, uow: UnitOfWork, phone_id: str) -> None: ...
+    def forget_commands(self, uow: UnitOfWork, phone_id: str) -> None: ...
+    def command(self, uow: UnitOfWork, phone_id: str, command_id: str, *, after: float) -> tuple[str, str, int | None, bytes | None] | None: ...
+    def begin_command(self, uow: UnitOfWork, phone_id: str, command_id: str, *, method: str, target: str, now: float, after: float) -> bool: ...
+    def finish_command(self, uow: UnitOfWork, phone_id: str, command_id: str, *, status: int, answer: bytes) -> None: ...
+    def undo_command(self, uow: UnitOfWork, phone_id: str, command_id: str) -> None: ...
+
+
+class PhoneSignIn(Protocol):
+    """Ticket service, login page and the file of the sign-in. The values are those of ``phone_account``, which also has
+    the errors of the calls."""
+
+    def load(self) -> Any: ...
+    def save(self, account: Any) -> None: ...
+    def save_end(self) -> None: ...
+    def forget(self) -> None: ...
+    def new_key(self) -> Any: ...
+    async def info(self) -> Any: ...
+    def login_address(self, info: Any, *, key: Any, state: str, secret: str, back: str) -> str: ...
+    async def token(self, info: Any, *, code: str, secret: str, back: str) -> str: ...
+    def email_of(self, token: str) -> str | None: ...
+    async def sign_in(self, key: Any, token: str, contact: str | None) -> Any: ...
+    async def renew(self, account: Any) -> dict[str, Any]: ...
+    async def sign_out(self, account: Any) -> None: ...
 
 
 class WorkspaceRepo(Protocol):
@@ -1388,9 +1427,9 @@ class ObservabilityQueries(Protocol):
         """Per-agent pending-inbox depth as ``{agent_id: count}`` (migration 024).
 
         Counts the PHYSICAL not-yet-read lanes (``unread`` + ``delivered``) per
-        recipient in ONE GROUP-BY (anti-N+1). Scoped to ``workspace_id`` when
-        given (``None`` = all workspaces). Agents with none are ABSENT, so the
-        node reads 0.
+        recipient in ONE GROUP-BY (anti-N+1), without read receipts. Scoped to
+        ``workspace_id`` when given (``None`` = all workspaces). Agents with
+        none are ABSENT, so the node reads 0.
         """
         ...
 
@@ -1559,7 +1598,8 @@ class ObservabilityQueries(Protocol):
         Deliveries are global (ADR 0001), so this JOINs ``message_deliveries``
         to ``messages`` on ``workspace_id``. Counts use the PHYSICAL lane (the
         same basis as ``inbox_counts``); the effective-lane projection is a
-        per-recipient read concern, not a workspace rollup.
+        per-recipient read concern, not a workspace rollup. Read receipts do
+        not count.
         """
         ...
 
@@ -2103,6 +2143,10 @@ class MessageRepo(Protocol):
         """Return the message, or ``None``."""
         ...
 
+    def is_final(self, uow: UnitOfWork, *, message: Message) -> bool:
+        """Whether its sender wants no answer: ``no_reply``, or the captured result of a turn."""
+        ...
+
     def count_since(self, uow: UnitOfWork, *, from_agent_id: str, since: str) -> int:
         """Count messages SENT by ``from_agent_id`` at/after ``since`` (global).
 
@@ -2183,9 +2227,11 @@ class MessageDeliveryRepo(Protocol):
         a pull never touches other recipients' rows. Each claim increments the
         row's ``attempts``; a row that already reached ``max_attempts`` is
         moved to ``parked`` (dead-letter) instead of being redelivered.
+        A read receipt moves to ``read`` at once, without a lease, and takes
+        only the room that messages leave in the page.
         Returns only the rows DELIVERED by this call (``delivered_at = now``,
-        leased until ``lease_expires_at``), oldest first; parked rows are
-        omitted.
+        leased until ``lease_expires_at`` unless ``read``), oldest first;
+        parked rows are omitted.
         """
         ...
 
@@ -2197,10 +2243,26 @@ class MessageDeliveryRepo(Protocol):
         message_ids: Sequence[str],
         read_at: str,
     ) -> list[str]:
-        """Move the recipient's ``unread``/``delivered`` rows for these messages to
-        ``read`` (history). Returns the message_ids actually transitioned
-        (idempotent; already-read/unknown ids are simply absent) - the list
-        backs the ``message.read`` receipt events."""
+        """Move the recipient's ``unread``/``delivered``/``parked`` rows for these
+        messages to ``read`` (history). Returns the message_ids actually
+        transitioned (idempotent; already-read/unknown ids are simply absent) -
+        the list backs the ``message.read`` receipt events."""
+        ...
+
+    def settle_read_receipts(self, uow: UnitOfWork, *, at: str) -> int:
+        """Move every leased or parked read receipt to ``read`` (idempotent).
+
+        Earlier versions leased receipts. Returns the number of rows moved.
+        """
+        ...
+
+    def reopen_parked(self, uow: UnitOfWork, *, delivery_id: str) -> MessageDelivery | None:
+        """Operator path: a ``parked`` row is ``unread`` again, with no lease and
+        no claim. ``None`` when it is not parked any more."""
+        ...
+
+    def dismiss_parked(self, uow: UnitOfWork, *, delivery_id: str, at: str) -> bool:
+        """Operator path: move a ``parked`` row to ``read``, without a receipt."""
         ...
 
     def mark_external_work_ack(self, uow: UnitOfWork, *, operation_id: str,
@@ -2245,7 +2307,8 @@ class MessageDeliveryRepo(Protocol):
         limit: int,
     ) -> list[MessageDelivery]:
         """READ-ONLY list of a recipient's rows whose EFFECTIVE lane at ``now``
-        is in ``statuses`` (an elapsed in-flight lease reads as ``unread``)."""
+        is in ``statuses`` (an elapsed in-flight lease reads as ``unread``).
+        Read receipts come after every message."""
         ...
 
     def counts(

@@ -1,24 +1,25 @@
 /** Presentation only. Existing API authorization and feature checks remain authoritative. */
 export const VIEW_IDS = ['Home', 'Consoles', 'Chat', 'Artifacts', 'Attention', 'Advanced', 'History', 'Handoffs',
-  'Rules', 'Remote', 'Memory', 'Settings', 'Administrator'] as const;
+  'Rules', 'Remote', 'Memory', 'Settings', 'Administrator', 'Phones'] as const;
 export type ViewId = typeof VIEW_IDS[number];
 export type NavigationSection = 'primary' | 'secondary' | 'advanced' | 'utility';
-export interface NavigationFeatures { memoryEnabled: boolean; team?: boolean }
+export interface NavigationFeatures { memoryEnabled: boolean; mobileApp?: boolean }
 export interface NavigationEntry {
   readonly id: ViewId;
   readonly label: string;
   readonly description: string;
   readonly section: NavigationSection;
-  readonly feature?: 'memory' | 'team';
+  readonly feature?: 'memory' | 'mobile';
   /** Pages with several subjects show one at a time. The first one opens first. */
   readonly tabs?: readonly string[];
 }
 export const NAVIGATION_REGISTRY: readonly NavigationEntry[] = [
-  {id: 'Home', label: 'Home', section: 'primary', feature: 'team', description: 'See what your agents do and who talks with whom.'},
+  {id: 'Home', label: 'Home', section: 'primary', description: 'See what your agents do and who talks with whom.'},
   {id: 'Consoles', label: 'Agents', section: 'primary', description: 'Create agents and work in their terminal.'},
   {id: 'Chat', label: 'Conversations', section: 'primary', description: 'Talk to one agent, or to all of them.'},
   {id: 'Artifacts', label: 'Files', section: 'primary', description: 'Find the files that agents delivered.'},
   {id: 'Administrator', label: 'Administrator', section: 'secondary', description: 'Say what you want to change, and it sets up Nexus for you.'},
+  {id: 'Phones', label: 'Phones', section: 'secondary', feature: 'mobile', description: 'Connect your phone, and see which phones have access.'},
   {id: 'Advanced', label: 'Advanced', section: 'secondary', description: 'See the history, the rules, other machines and the settings.'},
   {id: 'Attention', label: 'Needs attention', section: 'utility', description: 'Review questions, approvals and issues requiring attention.'},
   {id: 'Handoffs', label: 'Handoffs', section: 'advanced', description: 'Follow the work that one agent gave to another.'},
@@ -60,7 +61,8 @@ export function resolveDestination(value: unknown): Destination | null {
   return Object.hasOwn(MOVED, value) ? MOVED[value] : null;
 }
 export function isNavigationVisible(entry: NavigationEntry, features: NavigationFeatures): boolean {
-  return entry.feature === 'memory' ? features.memoryEnabled : entry.feature !== 'team' || !!features.team;
+  if (entry.feature === 'memory') return features.memoryEnabled;
+  return entry.feature !== 'mobile' || !!features.mobileApp;
 }
 export function getAdvancedEntries(features: NavigationFeatures): NavigationEntry[] {
   return NAVIGATION_REGISTRY.filter(entry => entry.section === 'advanced' && isNavigationVisible(entry, features));

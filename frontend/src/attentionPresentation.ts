@@ -1,4 +1,4 @@
-import type { AttentionAction, AttentionFilters, AttentionKind, AttentionOccurrence, AttentionPage, AttentionState } from './attentionTypes';
+import type { AttentionAction, AttentionFilters, AttentionKind, AttentionOccurrence, AttentionPage, AttentionState, DeliveryAnswer } from './attentionTypes';
 
 export const attentionKinds: Record<AttentionKind, { title: string; reason: string }> = {
   approval_pending: { title: 'An action needs your approval', reason: 'The agent waits until you approve or refuse it.' },
@@ -7,7 +7,7 @@ export const attentionKinds: Record<AttentionKind, { title: string; reason: stri
   question_waiting_for_agent: { title: 'A question waits for another agent', reason: 'Only that agent can answer it.' },
   verification_pending: { title: 'Finished work needs a check', reason: 'An agent finished a handoff. Somebody must check the result.' },
   execution_outcome_unknown: { title: 'The result of some work is unknown', reason: 'Nexus could not confirm if this work finished. Look at it before you start it again.' },
-  delivery_parked: { title: 'A message was not delivered', reason: 'Nexus stopped trying to deliver this message.' },
+  delivery_parked: { title: 'An agent did not confirm a message', reason: 'It got the message five times, and Nexus does not send it again.' },
   runtime_recovery_attention: { title: 'Work stopped and was not recovered', reason: 'Nexus kept this work after an interruption. It needs a decision.' },
   execution_authority_blocking: { title: 'Work is blocked by a change of permission', reason: 'The permission or the configuration of the agent changed while work was waiting.' },
   executor_disconnected_with_work: { title: 'A machine is offline and has work', reason: 'The work continues when this machine connects again.' },
@@ -24,7 +24,7 @@ export const attentionActionLabels: Record<AttentionAction, string> = {
   inspect_handoff: 'Open handoff', verify_handoff: 'Check the work', inspect_operation: 'See the work',
   inspect_recovery: 'See the work', review_authority: 'See the permission', inspect_executor: 'See the machine',
   inspect_result: 'See the result', inspect_cleanup: 'See the cleanup', inspect_delivery: 'See the message',
-  decide_approval: 'Decide',
+  decide_approval: 'Decide', send_again: 'Send again', dismiss_delivery: 'Dismiss',
   inspect_external_observation: 'See the report',
 };
 
@@ -35,7 +35,12 @@ const actionOrder: AttentionAction[] = [
 ];
 const reviewActions = new Set<AttentionAction>(['respond_native', 'decide_native', 'decide_approval', 'verify_handoff', 'review_authority']);
 
-export function attentionDescription(item: Pick<AttentionOccurrence, 'kind'> & Partial<Pick<AttentionOccurrence, 'resolution'>>) {
+/** The mobile app says the same: src/nexus/waiting.ts. */
+const unconfirmed = (agent: string, again: boolean) => `${agent} got this message five times and did not confirm it. ${again
+  ? 'The work may be done already. If you send the message again, the agent can do it twice.'
+  : 'This agent is disabled, so you cannot send the message again.'}`;
+
+export function attentionDescription(item: Pick<AttentionOccurrence, 'kind'> & Partial<Pick<AttentionOccurrence, 'resolution' | 'agent_id' | 'allowed_actions'>>) {
   const description = Object.hasOwn(attentionKinds, item.kind) ? attentionKinds[item.kind]
     : { title: 'Something needs attention', reason: 'Open it to see its current state.' };
   if (item.kind.startsWith('external_')) return description;
@@ -43,6 +48,8 @@ export function attentionDescription(item: Pick<AttentionOccurrence, 'kind'> & P
   if (item.resolution === 'resolved' && item.kind !== 'result_unseen') {
     return { ...description, reason: 'This is resolved.' };
   }
+  const answers = item.kind === 'delivery_parked' ? deliveryAnswers({ allowed_actions: item.allowed_actions ?? [] }) : [];
+  if (answers.length) return { ...description, reason: unconfirmed(item.agent_id ?? 'The agent', answers.includes('send_again')) };
   return description;
 }
 
@@ -52,6 +59,15 @@ export function primaryAttentionAction(item: Pick<AttentionOccurrence, 'allowed_
   return actionOrder.find(action => item.allowed_actions.includes(action)
     && (item.resolution === 'open' && item.freshness === 'current' || !reviewActions.has(action))) ?? null;
 }
+
+/** What the person can do with a message that the agent did not confirm. Empty when Nexus does not offer it. */
+export function deliveryAnswers(item: Pick<AttentionOccurrence, 'allowed_actions'>): DeliveryAnswer[] {
+  return (['send_again', 'dismiss'] as const).filter(answer => item.allowed_actions.includes(answer === 'dismiss' ? 'dismiss_delivery' : answer));
+}
+
+/** The first line of a message, without the signs of a heading or a list. */
+export const firstLine = (text: string): string =>
+  text.split('\n').map(line => line.replace(/^\s*(?:#+|[-*>])\s+/, '').replaceAll('**', '').trim()).find(Boolean) ?? '';
 
 export function attentionAge(timestamp: string, now = Date.now()): string {
   const start = Date.parse(timestamp);

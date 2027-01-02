@@ -16,6 +16,8 @@ OPTIONS = {
     for name, option in fields.items()
 }
 
+OPTIONS |= {name: (*option[:2], option[2] or "empty") for name, option in config._STRING_FIELDS.items() if name.startswith(("mobile_", "machine_"))}
+
 
 @pytest.mark.parametrize("name", sorted(OPTIONS))
 def test_reference_has_the_option_and_its_default(name: str) -> None:

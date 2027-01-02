@@ -11,7 +11,7 @@ from ....application.service_lifecycle import ServiceLifecycle
 from ....bootstrap.local_discovery import split_discovery_args
 from ....config import load_config
 from ....errors import OktoNexusError
-from ...outbound.service_manager.context import CONTEXT_NAME, execution_context, read_json, validate_context
+from ...outbound.service_manager.context import CONTEXT_NAME, DEFAULT_NOT_SAVED, execution_context, read_json, validate_context
 from ...outbound.service_manager.local import LocalServerLifecycle
 from .serve import ALSO_SERVE_OPTIONS, _split_serve_args
 
@@ -174,6 +174,7 @@ def resolve_local_service(remaining, *, action="connect"):
         # disappeared. Starting or changing it still requires existing paths.
         discovery, rest = split_discovery_args(rest, require_paths=action != 'status')
         config = load_config(environment, rest)
+        explicit_fields |= config._explicit_fields & DEFAULT_NOT_SAVED
         if 'settings_pinned_fields' in previous:
             config._explicit_fields = frozenset(previous['settings_pinned_fields']) | explicit_fields
         else:

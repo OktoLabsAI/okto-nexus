@@ -9,7 +9,7 @@ import uvicorn
 
 from okto_nexus.adapters.inbound.cli import serve
 from okto_nexus.adapters.inbound.http import app as http_app
-from okto_nexus.adapters.inbound.machines.listener import own_address
+from okto_nexus.adapters.inbound.door import own_address
 
 
 def reachable(host):

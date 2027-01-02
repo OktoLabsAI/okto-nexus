@@ -42,6 +42,7 @@ from ..domain.agent_console import (
     ConsoleProfile,
     ConsoleTurn,
     agent_id_from_name,
+    needs_answer,
     system_text,
     validate_instructions,
 )
@@ -78,6 +79,22 @@ def _identity(turn: ConsoleTurn) -> str:
     return f"{turn.turn_id}-{hashlib.sha256(turn.message_id.encode()).hexdigest()[:32]}"
 
 
+#: The reminder of a message enters a terminal beside the message itself.
+_REMINDER = "-answer"
+_MOVES_SECONDS = 60.0
+
+
+@dataclass
+class Entry:
+    """A message of the person that entered an open terminal, as a time of this computer and as one of Nexus."""
+
+    turn: ConsoleTurn
+    at: float
+    since: str
+    #: When the last message of anybody entered there.
+    latest: float
+
+
 def _identities(sessions) -> list[str]:
     return [item for session in sessions for item in (session.native_session_id, session.copied_from) if item]
 
@@ -100,6 +117,10 @@ class AgentConsoleService:
         self._free = lambda: None
         self._opening: dict[str, asyncio.Lock] = {}
         self._turns: dict[str, _Work] = {}
+        #: The last message of the person in each open terminal, while Nexus can still ask the agent for its answer.
+        self.unanswered: dict[str, Entry] = {}
+        #: When the person last used the terminal of each agent.
+        self._typed: dict[str, float] = {}
         # Separate sessions by turn. They never hold the conversation of the agent.
         self._calls: dict[int, _Work] = {}
         # What each computer told last. A computer that is away keeps it.
@@ -286,7 +307,8 @@ class AgentConsoleService:
                     "open_conversation": state["open"] if state else None,
                     "answering": agent_id in self._turns, "waiting_messages": waiting,
                     "calls": sum(work.turn.agent_id == agent_id for work in list(self._calls.values())),
-                    "answers_paused": waiting > 0 and recent >= MAX_TURNS_PER_WINDOW})
+                    "answers_paused": waiting > 0 and recent >= MAX_TURNS_PER_WINDOW,
+                    "answer_pending": agent_id in self.unanswered})
         return result
 
     def _activity(self, uow, agent_id: str, found: dict[str, Any] | None) -> dict[str, Any]:
@@ -316,7 +338,8 @@ class AgentConsoleService:
 
     def _entered(self, uow, agent_id: str, identity: Any) -> ConsoleTurn | None:
         """The message that this agent works on, as its computer told."""
-        number = str(identity).partition("-")[0]
+        identity = str(identity).removesuffix(_REMINDER)
+        number = identity.partition("-")[0]
         turn = self._repository.turn(uow, int(number)) if number.isdecimal() and len(number) < 19 else None
         return turn if turn is not None and turn.agent_id == agent_id and _identity(turn) == identity else None
 
@@ -538,6 +561,7 @@ class AgentConsoleService:
             if agent_id in self._turns:
                 raise OktoNexusError(ErrorCode.CONFLICT, "This agent is answering a message now.", {"answering": True})
             launch = await self._prepare(agent_id, conversation)
+            self.unanswered.pop(agent_id, None)
             await machine.open(launch, columns=columns, rows=rows)
             self._start(self._confirm_terminal(machine, launch), "agent-console-check")
             return launch.session
@@ -602,11 +626,41 @@ class AgentConsoleService:
         """The other computers that are connected now."""
         return self._machines.online()
 
-    async def deliver(self, turn: ConsoleTurn, text: str) -> bool:
+    async def deliver(self, turn: ConsoleTurn, text: str, *, reminder: bool = False) -> bool:
         """``False`` when the harness cannot receive now, for example while it starts."""
         async with self._opening.setdefault(turn.agent_id, asyncio.Lock()):
             machine = await asyncio.to_thread(self._machine_of, turn.agent_id)
-            return turn.agent_id in machine.live() and await machine.deliver(turn.agent_id, text, _identity(turn))
+            at, since = self._clock.now_epoch(), self._clock.now_iso()
+            delivered = turn.agent_id in machine.live() and await machine.deliver(
+                turn.agent_id, text, _identity(turn) + (_REMINDER if reminder else ""))
+            # Only the computer of Nexus tells enough for `ended`. For another one, the chat alone says that no answer came.
+            if delivered and not reminder and machine is self._machines.get(None):
+                if needs_answer(turn):
+                    self.unanswered[turn.agent_id] = Entry(turn, at, since, at)
+                elif turn.agent_id in self.unanswered:
+                    self.unanswered[turn.agent_id].latest = at
+            return delivered
+
+    def typed(self, agent_id: str) -> None:
+        self._typed[agent_id] = self._clock.now_epoch()
+
+    async def ended(self, entry: Entry, *, rest: float) -> bool | None:
+        """Whether the harness said that its work ended, and for how long. ``None`` when Nexus must not ask: the terminal
+        ended, or the person used it and so saw the answer or stopped the work."""
+        agent_id, host = entry.turn.agent_id, self._machines.get(None)
+
+        def read():
+            return host.terminals.signals(agent_id), host.reports.state(agent_id)
+
+        signals, told = await asyncio.to_thread(read)
+        if signals is None or self._typed.get(agent_id, 0) >= entry.at:
+            return None
+        if told is None or told[0] != IDLE or told[1] <= entry.latest:
+            return False
+        # A hook of the person can send the harness back to work, and it says so only after its next step. Until then, its
+        # terminal shows the work. One that never rests, for example with a clock, does not hold the reminder for long.
+        last = max(told[1], min(signals[0], told[1] + _MOVES_SECONDS))
+        return self._clock.now_epoch() - last >= rest
 
     async def place(self, agent_id: str, workspace_id: str, files) -> list:
         """The same files, with the paths that the harness can read."""

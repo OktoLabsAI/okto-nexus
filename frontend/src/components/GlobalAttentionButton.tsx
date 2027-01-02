@@ -10,6 +10,9 @@ export function attentionCount({status, summary}: AttentionState): number | null
   return summary.total - Math.min(summary.counts.priority?.['10'] ?? 0, summary.total);
 }
 
+/** What only the person can do. The rest is there to watch. */
+export const actionCount = (state: AttentionState) => attentionCount(state) === null ? 0 : state.summary!.counts.action_required;
+
 /** `quiet` hides the button while nothing waits for the person. */
 export function GlobalAttentionButton({state, onOpen, quiet = false}: {state: AttentionState; onOpen: () => void; quiet?: boolean}) {
   const summary = state.summary, count = attentionCount(state), usable = summary && count !== null, waiting = count ?? 0;

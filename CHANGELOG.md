@@ -2,6 +2,58 @@
 
 All notable changes to Okto Nexus are documented in this file.
 
+## 0.7.0 - 2027-01-01
+
+Database migration 202. Core is 0.0.21 and Connector is 0.0.21. Update the Connector on your other computers too.
+
+**Update:** stop Nexus (`okto-nexus service stop`), run `uv tool upgrade okto-nexus` and start it again.
+
+### Your phone
+
+- Use Nexus from your phone with the mobile app. It is off until you enable it in **Advanced → System settings**, and until then
+  Nexus opens no port and no connection for it. A phone connects with a QR code, and you allow it on the computer. Away
+  from home it uses a server, after you sign in on the page **Phones**. That needs an invitation and a sign-in service, and this
+  version has no address of one. The server passes on encrypted bytes and cannot read them. See [Phones](docs/guide/phones.md).
+- See the files that agents uploaded on your phone too. They go out in pieces, so a large file does not fill
+  the memory of Nexus.
+- Each file of a message also has the field `filename`, because the name that an agent gives can be without an ending.
+- Find the files of an agent by the name that you gave the agent, and not only by its id. Your own files are under `you`.
+- A file keeps its ending when its name has only letters that Nexus does not keep, or is very long. Before, `отчёт.pdf` became
+  a file without a type.
+- Give Markdown, CSV, WebP and Office files their type on every system. On Windows with Python 3.11, a Markdown
+  file had none.
+- No other page can show the dashboard in a frame.
+- Show the exit code of a program that ended in a terminal, as the field `exit`.
+
+### Home and messages
+
+- Show Home always, as the first item of the menu, and open it first when you have an agent. It appeared only
+  with three or more agents. With one agent, it shows your latest messages with it instead of the map.
+- Stop the warnings about read receipts. Nexus writes a receipt when an agent reads a message. An agent that did
+  not confirm the receipt got it five times, and Nexus then said that a message was not delivered. A receipt now
+  comes once and needs no confirmation. The warnings of earlier versions end at the first start.
+- Say what happened when an agent got a message five times and did not confirm it: "An agent did not confirm a
+  message". Nexus said that the message was not delivered. The agent can still confirm it, and the warning ends.
+- Send such a message again or dismiss the warning, on the page **Needs attention** and in the mobile app. **Send again**
+  gives the same message to the agent as a new one, without a copy in the conversation. The agent can do the work
+  again. **Dismiss** ends the warning, and the sender gets no receipt.
+- Bring the answer of an agent with an open terminal to the conversation. Such an agent sends its answer itself,
+  and some wrote it only in the terminal. Each message now says that the sender does not see the terminal. When
+  the agent ends its work without an answer to a message of the person, Nexus asks it once to send it. If nothing
+  comes, the chat says so.
+- Show all messages of a conversation with more than 200. **Show earlier messages** stopped there. The text now also stays
+  at its place when earlier messages come.
+- Tell an agent that reads its messages itself to confirm them. Its instructions named only `inbox_pull`.
+- Leave read receipts out of the numbers of waiting messages.
+- Show Home also when an answer of Nexus takes more than three seconds, and keep an error on the page until it is
+  solved. Home could stay at "Loading…".
+- Correct Help about Home and about the states of a message. The MCP surface revision is 71.
+
+### Connector 0.0.21
+
+- Read the events of a session without writing to the disk. With several sessions, a busy disk could end a connection.
+- Wait for the other program on Windows when both use the file with the keys of the Connector.
+
 ## 0.6.2 - 2026-12-31
 
 No database migration. Core is 0.0.21 and Connector is 0.0.20. Update the Connector on your other computers too.

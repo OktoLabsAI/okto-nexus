@@ -110,6 +110,12 @@ SETTING_SPECS: tuple[SettingSpec, ...] = (
         "also with the operator account. Agents with a key and connected computers keep working.",
     ),
     SettingSpec(
+        "mobile_app_enabled", "bool",
+        "Enable the mobile app. Off (default) does nothing for phones: no open port and no connection. On opens the port "
+        "for phones while one is connected or you connect one. Changing it needs the computer that runs Nexus.",
+        group="mobile",
+    ),
+    SettingSpec(
         "transport_security", "enum",
         "Allow HTTP/HTTPS and WS/WSS (default), or require HTTPS/WSS. "
         "Configure TLS before selecting HTTPS only. Applies to new requests and connections; "

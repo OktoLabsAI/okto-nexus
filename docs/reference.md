@@ -9,7 +9,7 @@ settings, the database and the error codes. To use Nexus, read the [guide](guide
 | MCP surface | Use `tools/list` for the active configuration |
 | MCP resources | 12 versioned reference resources |
 | MCP prompts | 0 |
-| Surface revision | 70 |
+| Surface revision | 71 |
 | Database schema | Read the installed revision through `nexus_info` |
 | Storage | Local SQLite/WAL catalog, and artifact files |
 
@@ -148,6 +148,7 @@ Important boundaries:
 | MCP `/mcp` | Active `nxs_` key required | Active `nxs_` key required |
 | MCP `/administration/mcp` | Key of the present request of the Administrator | Refused |
 | EPT monitor endpoints | Scoped `nxsept_` accepted | Scoped `nxsept_` accepted |
+| Port 8211, for [phones](guide/phones.md) | Phone that you allowed | Phone that you allowed |
 
 MCP-over-HTTP connections always represent an agent. The dashboard/REST loopback trust path represents
 the local operator. Browser-origin checks protect mutating operator routes, and
@@ -182,6 +183,36 @@ session hashes, and bounded human-action audit records, without agent keys.
 Startup no longer issues an agent key for dashboard login. `okto-nexus serve` has
 no HTTPS, so use an [SSH tunnel](guide/settings.md#use-everything-also-from-another-network)
 across a network that you do not trust.
+
+### Phones
+
+While `mobile_app_enabled` is off (default), Nexus does nothing for phones. While it is on, port 8211 is open as long as a
+phone is connected to this Nexus, or you connect one. It uses TLS 1.3 with the certificate of the port for computers.
+
+- A phone proves its own key and gets a session for at most 24 hours. Sessions end with Nexus.
+- The port answers `/phone/v1/*` and the fixed list of calls that the mobile app uses, and refuses everything else. With them the
+  phone is the person at this computer, also for terminals and the Administrator, and also while `dashboard_local_only` is on. No
+  header can make a request look like that. The audit shows `phone <id>`.
+- A file that an agent uploaded goes to the phone in pieces while Nexus reads it, and one `Range` can ask for a part. A phone loads
+  at most two files at the same time, beside its four connections for everything else. A download ends when you remove the phone,
+  when you switch the mobile app off, when Nexus stops, or when the phone takes less than about half a megabyte of it in 90 seconds.
+- Each change has a number (`Okto-Command`) and a time (`Okto-Time`). Nexus keeps the number and its answer for 24 hours, so a
+  change that arrives twice runs once, and one that is older than 30 seconds does not run.
+- Away from home, the phones use a relay: a server that passes on encrypted bytes. It sees the network addresses, the times and the amount
+  of data. Nexus opens an outgoing connection to it, only while the port must be open.
+- With `mobile_sign_in_address`, a person signs in on the page **Phones** (code flow with PKCE, return to `/phones/signed-in` on
+  `127.0.0.1`, `localhost` or `[::1]`). The service then gives this computer a ticket for some days and the names of the relays. Nexus
+  proves its own key for each next ticket and keeps no token of the account. Before somebody selects **Sign in**, Nexus never
+  contacts the service, and later only when a phone needs the relay. The file `phones/sign-in.json` in the home of Nexus has this
+  key, the ticket and the e-mail address. **Sign out** deletes it, and a reset of the database does not. Each sign-in makes a new
+  key, and ends the sessions of all phones, so that they learn the relays at their next entry at home.
+- With `mobile_server_address`, Nexus uses this relay and there is no sign-in. The number that the relay knows belongs to the key
+  `phones/relay-key.pem` in the home of Nexus, and the page **Phones** shows it.
+- After you remove a phone, its access ends at once. The port and the connection to the relay stay until the phone knows it, for at
+  most seven days, so that the phone can delete its data.
+- `mobile_app_enabled` changes only where Nexus also opens terminals, and only there a person can sign in or out. A phone, the
+  Administrator and a key of `operator` from another computer cannot do it. Who resets all settings switches the app off,
+  also from there.
 
 Permanent agent keys can authenticate REST and MCP, but helper monitors should
 receive only a short-lived ephemeral poll token (`nxsept_...`). EPTs are bound
@@ -230,14 +261,30 @@ Each recipient gets a durable delivery row in its global inbox. The lanes are:
 |---|---|
 | `unread` | Available to pull |
 | `delivered` | Pulled and protected by an in-flight lease |
-| `read` | Acknowledged |
-| `parked` | Dead-lettered after exhausting delivery claims; not redelivered automatically |
+| `read` | Acknowledged, or a read receipt that was pulled |
+| `parked` | Dead-lettered after exhausting delivery claims; not redelivered automatically. `inbox_ack` still moves it to `read` |
+
+Attention shows each `parked` delivery to the operator, who can answer it there
+or in the phone app. **Send again** makes the same delivery `unread` again, with
+five new tries. No copy of the message appears. The recipient gets it in the same
+way as a new message: through its connection, through its terminal, or through a
+`message.created` event for this recipient only, with `sent_again: true`. A
+message that started no turn the first time (sent with `no_reply`, a result, or a
+notice of Nexus) starts none now.
+**Dismiss** moves the delivery to `read` without `message.read` and without a
+receipt to the sender. Nexus then emits `message.dismissed` for the operator.
+`message_status` shows `read` in both cases, so only `message.read` or a receipt
+proves that the agent confirmed the message.
 
 An expired `delivered` lease becomes pullable again. Delivery is therefore
 at-least-once until acknowledgement. `message_status` lets the sender inspect
 each recipient's lane. Every pull/redelivery emits `message.delivered`; ack
 emits `message.read`. By default, ack also sends one synthetic read-receipt
 message to the sender; receipts do not recursively create receipts.
+`inbox_pull` returns a read receipt once, already `read`: it has no lease, needs
+no ack and emits no event. Only Nexus writes them: `message_create` refuses a
+JSON body under a subject that starts with `read receipt: ` or
+`runtime processing receipt: `.
 
 Channels are organizational labels, not ACLs or delivery mechanisms. Access
 still intersects with permissions, policy, guardrails, and communication
@@ -514,11 +561,11 @@ require a valid `session_id` and `session_secret` in both modes.
 | URI | Version |
 |---|---:|
 | `okto-nexus://reference/preflight` | 4 |
-| `okto-nexus://reference/communication` | 3 |
+| `okto-nexus://reference/communication` | 4 |
 | `okto-nexus://reference/monitoring` | 5 |
 | `okto-nexus://reference/target-grammar` | 5 |
 | `okto-nexus://reference/tool-docs/messages` | 9 |
-| `okto-nexus://reference/tool-docs/inbox` | 5 |
+| `okto-nexus://reference/tool-docs/inbox` | 6 |
 | `okto-nexus://reference/tool-docs/events` | 3 |
 | `okto-nexus://reference/tool-docs/handoff` | 8 |
 | `okto-nexus://reference/tool-docs/identity` | 33 |
@@ -609,6 +656,7 @@ an explicit value such as `--feature-trace true`.
 | `OKTO_NEXUS_RUNTIME_UPDATE_POLICY` | `--runtime-update-policy` | `review` | A runtime has a newer build: `review` holds it, `follow` adopts it |
 | `OKTO_NEXUS_DASHBOARD_LOCAL_ONLY` | `--dashboard-local-only` | `true` | Open the dashboard only on the computer that runs Nexus |
 | `OKTO_NEXUS_CONSOLE_MESSAGE_CHOICE` | `--console-message-choice` | `false` | Show **Receive messages at once** in the form of an agent |
+| `OKTO_NEXUS_MOBILE_APP_ENABLED` | `--mobile-app-enabled` | `false` | Enable the [mobile app](guide/phones.md). Applies at once |
 
 The limits of one message chain are in [Chain limits](#chain-limits).
 
@@ -705,6 +753,12 @@ The dashboard does not change these. Restart Nexus to apply them.
 | `OKTO_NEXUS_HOST` | `--host` | `0.0.0.0` | `serve` |
 | `OKTO_NEXUS_MACHINE_PORT` | `--machine-port` | 8210 | Port for [other computers](guide/computers.md) |
 | `OKTO_NEXUS_MACHINE_HOST` | `--machine-host` | `0.0.0.0` | Address of that port |
+| `OKTO_NEXUS_MOBILE_PORT` | `--mobile-port` | 8211 | Port for [phones](guide/phones.md) |
+| `OKTO_NEXUS_MOBILE_HOST` | `--mobile-host` | `0.0.0.0` | Address of that port. The QR code shows it, unless it is `0.0.0.0` |
+| `OKTO_NEXUS_MOBILE_SIGN_IN_ADDRESS` | `--mobile-sign-in-address` | empty | Service for the sign-in of the mobile app, for example `tickets.example.com`. Empty: no sign-in, and the app works only in the local network |
+| `OKTO_NEXUS_MOBILE_SERVER_ADDRESS` | `--mobile-server-address` | empty | An own relay for the mobile app, for example `relay1.example.com`. With it, there is no sign-in |
+| `OKTO_NEXUS_MOBILE_SERVER_TICKET` | `--mobile-server-ticket` | empty | Ticket for the own relay, if its list does not have the number of this computer. Use the variable: other users of this computer can see a flag |
+| `OKTO_NEXUS_MOBILE_SERVER_CA` | `--mobile-server-ca` | empty | File with the certificate authority of an own relay or an own sign-in service |
 | `OKTO_NEXUS_CONSOLE_REMOTE_ENABLED` | `--console-remote-enabled` | `false` | Open terminals and the Administrator from another computer over HTTPS. It also needs `OKTO_NEXUS_DASHBOARD_LOCAL_ONLY=false`. `okto-nexus serve` has no HTTPS, so use an SSH tunnel |
 | `OKTO_NEXUS_RUNTIME_RECOVERY_INTERVAL_SECONDS` | `--runtime-recovery-interval-seconds` | 30 | Time between attempts to recover runtimes; 1 to 86400 |
 | `OKTO_NEXUS_RUNTIME_HANDOFF_AUTO_CLAIM_ENABLED` | `--runtime-handoff-auto-claim-enabled` | `true` | Agents that allow it can claim handoffs by themselves |
@@ -916,7 +970,8 @@ The domain/MCP contract has a closed catalog of 29 canonical codes:
 
 REST adapters also use transport-specific codes such as `AUTH_FAILED`,
 `CROSS_ORIGIN_BLOCKED`, `DASHBOARD_LOCAL_ONLY`, `INVALID_PARAM`, `INVALID_WINDOW`,
-`INVALID_SETTING`, `EMBEDDINGS_UNAVAILABLE`, and `INTERNAL`.
+`INVALID_SETTING`, `EMBEDDINGS_UNAVAILABLE`, and `INTERNAL`. The port for phones also uses `COMMAND_INVALID`,
+`COMMAND_EXPIRED`, `COMMAND_REUSED`, `COMMAND_RUNNING`, `COMMAND_INTERRUPTED`, and `SHUTTING_DOWN`.
 
 ## Managed connections
 

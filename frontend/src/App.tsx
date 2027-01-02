@@ -45,7 +45,7 @@ import {
 } from "./operatorUnread";
 import { useTheme } from "./hooks/useTheme";
 import {HomeView} from './views/HomeView';
-import {isTeam} from './teamPresentation';
+import {firstPage} from './teamPresentation';
 import {agentIdentity} from './agentIdentity';
 import {clearHomeContinuationRequests} from "./components/home/continuation";
 import {OperationalHome} from "./components/home/OperationalHome";
@@ -58,6 +58,7 @@ import { MessagesView } from "./views/MessagesView";
 import { HandoffsView } from "./views/HandoffsView";
 import { ChatView } from './views/ChatView';
 import {AdministratorView} from './views/AdministratorView';
+import {PhonesView} from './views/PhonesView';
 import { EventsView } from "./views/EventsView";
 import { MemoryView } from "./views/MemoryView";
 import { ArtifactsView } from "./views/ArtifactsView";
@@ -81,7 +82,7 @@ import {getNavigationBreadcrumb, getNavigationEntry, type ViewId} from './naviga
 import {AdvancedView} from './views/AdvancedView';
 import {useScopedAttentionSummary} from './hooks/useScopedAttentionSummary';
 import {NavigationSidebar} from './components/NavigationSidebar';
-import {GlobalAttentionButton, attentionCount} from './components/GlobalAttentionButton';
+import {GlobalAttentionButton, actionCount} from './components/GlobalAttentionButton';
 import {OperatorSignIn} from './components/OperatorSignIn';
 import {clearConversationDrafts} from './components/SessionConversation';
 
@@ -172,10 +173,11 @@ function Dashboard({
   homeAttentionReturn: {current: HomeAttentionReturn | null};
 }) {
   const { theme, toggle } = useTheme();
-  // The last answer decides the first page at once. The start page is for several agents.
-  const [team, setTeam] = useState(() => localStorage.getItem('okto-nexus-team') === 'yes');
-  const [view, setViewState] = useState<View>(team ? 'Home' : 'Consoles');
-  const started = useRef(false);
+  // No page is open until the list of agents says which one is first. A page that the person chose stays.
+  // The sign-in of the mobile app comes back to #phones.
+  const [openView, setViewState] = useState<View | null>(() => window.location.hash === '#phones' ? 'Phones' : null);
+  const view = openView ?? 'Home';
+  useEffect(() => {if (window.location.hash === '#phones') window.history.replaceState(null, '', window.location.pathname + window.location.search);}, []);
   const names = useRef(new Map<string, string>());
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 767px)').matches);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -209,17 +211,17 @@ function Dashboard({
     if (!mayLeavePanel()) return;
     if (!settingsPending.current || window.confirm('Discard unsaved settings and leave this page?')) {
       settingsPending.current = false;
-      started.current = true;
       setViewState(next);
       if (tab) setTabs(current => ({...current, [next]: tab}));
       setMobileMenuOpen(false);
     }
   }, []);
   // The everyday pages show only what a person can act on. The rest is in Advanced.
-  const simple = view === 'Home' || view === 'Consoles' || view === 'Chat' || view === 'Artifacts' || view === 'Attention' || view === 'Administrator';
+  const simple = view === 'Home' || view === 'Consoles' || view === 'Chat' || view === 'Artifacts' || view === 'Attention' || view === 'Administrator' || view === 'Phones';
   const [chatAgent, setChatAgent] = useState<string | null>(null);
   const [openFile, setOpenFile] = useState<string | null>(null);
   const [terminalAgent, setTerminalAgent] = useState<string | null>(null);
+  const [newAgent, setNewAgent] = useState(false);
   const openChat = useCallback((agentId: string) => {setChatAgent(agentId); setView('Chat');}, [setView]);
   const [info, setInfo] = useState<NexusInfo | null>(null);
   const homeEnabled = info?.features?.feature_home !== false;
@@ -359,6 +361,8 @@ function Dashboard({
     return next;
   }, []);
 
+  const reloadInfo = useCallback(() => {loadInfo().catch(() => undefined);}, [loadInfo]);
+
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
@@ -370,9 +374,7 @@ function Dashboard({
   }, []);
 
 
-  useEffect(() => {
-    loadInfo().catch(() => undefined);
-  }, [loadInfo, refreshTick]);
+  useEffect(reloadInfo, [reloadInfo, refreshTick]);
 
   useEffect(() => {
     if (!memoryEnabled && view === "Memory") setView("Advanced");
@@ -390,12 +392,9 @@ function Dashboard({
     let active = true;
     api.agents().then(({items}) => {
       if (!active) return;
-      const next = isTeam(items);
       names.current = new Map(items.map(item => [item.agent_id, agentIdentity(item).name]));
-      localStorage.setItem('okto-nexus-team', next ? 'yes' : 'no');
-      setTeam(next);
-      if (!started.current) {started.current = true; setViewState(next ? 'Home' : 'Consoles');}
-    }).catch(() => undefined);
+      setViewState(current => current ?? firstPage(items));
+    }).catch(() => {if (active) setViewState(current => current ?? 'Home');});
     return () => {active = false;};
   }, [view, refreshTick]);
 
@@ -764,18 +763,20 @@ function Dashboard({
         data-testid="nav-sidebar"
       >
         <div className="w-56 flex flex-col h-full">
-          <NavigationSidebar view={view} onNavigate={setView} unread={operatorUnread} team={team}/>
+          <NavigationSidebar view={openView} onNavigate={setView} unread={operatorUnread} mobileApp={!!info?.features?.mobile_app}/>
         </div>
       </aside>
 
       <main className="flex-1 min-w-0 overflow-hidden">
-          {view === 'Home' && <HomeView liveTick={liveTick} waiting={attentionCount(globalAttention.state) ?? 0} onChat={openChat} onHandoffs={() => setView('Handoffs')}
-            onTerminal={agentId => {setTerminalAgent(agentId); setView('Consoles');}} onAttention={() => {globalAttention.refresh(); setView('Attention');}}/>}
+          {!openView && <p className="p-4 text-sm text-surface-500 md:p-6">Loading…</p>}
+          {openView === 'Home' && <HomeView liveTick={liveTick} waiting={actionCount(globalAttention.state)} onChat={openChat} onHandoffs={() => setView('Handoffs')}
+            onCreate={() => {setNewAgent(true); setView('Consoles');}} onTerminal={agentId => {setTerminalAgent(agentId); setView('Consoles');}} onAttention={() => {globalAttention.refresh(); setView('Attention');}}/>}
           {view === 'Consoles' && <ConsolesView projects={workspaces.flatMap(item => item.root_realpath && !item.path_redacted ? [item.root_realpath] : [])}
-            open={terminalAgent} onOpened={() => setTerminalAgent(null)} onMessage={openChat}/>}
+            open={terminalAgent} create={newAgent} onOpened={() => {setTerminalAgent(null); setNewAgent(false);}} onMessage={openChat}/>}
           {view === 'Chat' && <ChatView selected={chatAgent} onSelect={setChatAgent} liveTick={liveTick} onAgents={() => setView('Consoles')} onFiles={artifactId => {setOpenFile(artifactId); setView('Artifacts');}}
             onOpenTerminal={agentId => {setTerminalAgent(agentId); setView('Consoles');}}/>}
           {view === 'Administrator' && <AdministratorView/>}
+          {view === 'Phones' && <PhonesView onSettings={() => setView('Settings')} onOff={reloadInfo}/>}
           {view === 'Advanced' && <AdvancedView memoryEnabled={memoryEnabled} onNavigate={setView}/>}
           {view === 'Attention' && <div className="h-full flex flex-col min-h-0">
             {attention.state.status === 'disabled' && <div className="px-4 pt-3 flex flex-wrap gap-2">
@@ -786,7 +787,7 @@ function Dashboard({
             state={{...attention.state, notice: attention.state.notice ?? attentionNavigationNotice}}
             filters={attention.filters} onFiltersChange={attention.setFilters}
             onRefresh={attention.refresh} onLoadMore={attention.loadMore}
-            onSeen={attention.markSeen} onSnooze={attention.snooze} onOpen={openAttention}
+            onSeen={attention.markSeen} onSnooze={attention.snooze} onAnswerDelivery={attention.answerDelivery} onOpen={openAttention}
           /></div></div>}
           {view === "Handoffs" && (
             <HandoffsView
@@ -825,7 +826,7 @@ function Dashboard({
           {view === "Artifacts" && (
             <ArtifactsView workspace={workspace} liveTick={liveTick} open={openFile} onOpened={() => setOpenFile(null)} />
           )}
-          {view === "Settings" && <SettingsView onSettingsApplied={loadInfo} onPendingChange={onSettingsPending}/>}
+          {view === "Settings" && <SettingsView onSettingsApplied={loadInfo} onPendingChange={onSettingsPending} onPhones={() => setView('Phones')}/>}
       </main>
       </div>
       {attentionInspection && attention.state.status !== 'forbidden' && attention.state.status !== 'disabled' &&

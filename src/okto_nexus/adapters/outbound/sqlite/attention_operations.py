@@ -163,8 +163,9 @@ SELECT json_object(
     'family','parked','source_type','message_delivery','source_id',d.delivery_id,
     'episode',a.episode,'source_revision',json_array(a.episode,d.status),
     'first_detected_at',a.first_detected_at,'last_changed_at',a.last_changed_at,
-    'workspace_id',m.workspace_id,'agent_id',d.recipient_agent_id,'message_id',m.message_id,'status',d.status)
-FROM message_deliveries d JOIN messages m USING(message_id)
+    'workspace_id',m.workspace_id,'agent_id',d.recipient_agent_id,'message_id',m.message_id,'status',d.status,
+    'recipient_active',g.is_active)
+FROM message_deliveries d JOIN messages m USING(message_id) LEFT JOIN agents g ON g.agent_id=d.recipient_agent_id
 JOIN attention_operation_epochs a ON a.source_type='message_delivery' AND a.source_id=d.delivery_id
 WHERE d.status='parked' AND (:workspace_id IS NULL OR m.workspace_id=:workspace_id)
     AND (:agent_id IS NULL OR d.recipient_agent_id=:agent_id)

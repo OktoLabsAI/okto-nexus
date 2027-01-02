@@ -10,9 +10,10 @@ from ..errors import ErrorCode, OktoNexusError
 
 
 class AttentionService:
-    def __init__(self, *, factory, access, queries, clock, config):
+    def __init__(self, *, factory, access, queries, clock, config, messages=None):
         self.factory, self.access, self.queries = factory, access, queries
         self.clock, self.config = clock, config
+        self.messages = messages
 
     def _authorize(self, uow, context):
         if context is None or not self.access.authenticate(context, uow=uow, require_feature=False):
@@ -108,3 +109,28 @@ class AttentionService:
     def snooze(self, *, context, attention_id, source_revision, preference_revision, until):
         return self._preference(context=context, attention_id=attention_id, source_revision=source_revision,
                                 preference_revision=preference_revision, until=until, snooze=True)
+
+    def answer_delivery(self, *, context, attention_id, source_revision, action):
+        """The person sends a message again that an agent did not confirm, or ends the notice."""
+        identity(attention_id)
+        identity(source_revision)
+        if action not in ('send_again', 'dismiss'):
+            invalid('Use send_again or dismiss.')
+        with self.factory.unit_of_work() as uow:
+            self._authorize(uow, context)
+            item = self.queries.get(uow, attention_id=attention_id, now=stamp(self.clock.now_iso()),
+                                    config=deepcopy(self.config), access=self.access, context=context)
+            if item is None:
+                raise OktoNexusError(ErrorCode.NOT_FOUND, 'The attention episode is no longer available. Refresh the view.', {})
+            if item['source_revision'] != source_revision:
+                raise OktoNexusError(ErrorCode.CONFLICT, 'The occurrence changed. Refresh before continuing.',
+                                     {'reason': 'ATTENTION_REVISION_CHANGED'})
+            if ('dismiss_delivery' if action == 'dismiss' else action) not in item['allowed_actions']:
+                invalid('This agent is disabled, so Nexus cannot send the message again.' if item['kind'] == 'delivery_parked'
+                        else 'This notice does not offer this action.')
+            delivery = dict(delivery_id=item['source_id'], message_id=item['message_id'], agent_id=item['agent_id'])
+            if action == 'dismiss':
+                self.messages.dismiss_unconfirmed(uow, workspace_id=item['workspace_id'], **delivery)
+            else:
+                self.messages.send_again(uow, delivery_id=item['source_id'], context=context)
+            return dict(action=action, **delivery)

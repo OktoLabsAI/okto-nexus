@@ -5,7 +5,13 @@ from __future__ import annotations
 import json
 
 from ....domain.agent_console import ConsoleProfile, ConsoleTurn, NativeSession
+from ....domain.handoff import TERMINAL_STATUSES
+from ....domain.messages import LIFECYCLE_NOTICE_KIND_PREFIX, READ_RECEIPT_KIND
 
+# Nexus writes read receipts and handoff notices in the name of an agent.
+_WRITTEN = ("COALESCE(CASE WHEN json_valid(m.body) THEN json_extract(m.body, '$.kind') END, '') <> "
+            f"'{READ_RECEIPT_KIND}' AND COALESCE(CASE WHEN json_valid(m.body) THEN json_extract(m.body, '$.kind') END, '') "
+            f"NOT GLOB '{LIFECYCLE_NOTICE_KIND_PREFIX}*'")
 _PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages, nexus_tools, thinking, accepts_calls, machine_id, folder, creates_agents, created_by, creates_elsewhere"
 _SESSION = "native_session_id, agent_id, workspace_id, harness, created_at, last_opened_at, copied_from"
 _SESSION_LIMIT = 50
@@ -73,6 +79,15 @@ class SqliteAgentConsoleRepository:
             "INSERT INTO agent_console_turns (agent_id, message_id, final, created_at) "
             "SELECT agent_id, ?, ?, ? FROM agent_console_profiles WHERE agent_id = ? AND answers_messages = 1 "
             "AND nexus_tools >= ?", (message_id, int(final), now, agent_id, int(tools))).rowcount > 0
+
+    def reopen_turn(self, uow, *, agent_id, message_id):
+        """One that runs at this moment stays as it is: it confirms the message itself. An open terminal
+        ignores a turn that it already had, so the turn gets a new number. The earlier start counts for the hour."""
+        uow.connection.execute(
+            "UPDATE agent_console_turns SET turn_id = (SELECT MAX(turn_id) + 1 FROM agent_console_turns), state = 'waiting', "
+            "finished_at = NULL WHERE agent_id = ? AND message_id = ? AND state <> 'running' AND agent_id IN "
+            "(SELECT agent_id FROM agent_console_profiles WHERE answers_messages = 1)", (agent_id, message_id))
+        return self.answer(uow, agent_id=agent_id, message_id=message_id) is not None
 
     def _waiting(self, uow, *, since, per_agent, online):
         """Waiting turns of the agents that are below their hourly limit. ``online`` are
@@ -145,6 +160,32 @@ class SqliteAgentConsoleRepository:
             "AND r.from_agent_id = t.agent_id ORDER BY r.rowid DESC LIMIT 1) FROM agent_console_turns t "
             "WHERE t.agent_id = ? AND t.message_id = ?", (agent_id, message_id)).fetchone()
         return tuple(row) if row is not None else None
+
+    def wrote_to(self, uow, *, agent_id, recipient_id, message_id, since):
+        """Nexus writes the read receipts, the handoff notices and the answers of separate sessions in the name of
+        the agent, so they do not count."""
+        return uow.connection.execute(
+            "SELECT 1 FROM messages m JOIN message_deliveries d ON d.message_id = m.message_id AND d.recipient_agent_id = ? "
+            "LEFT JOIN messages parent ON parent.message_id = m.parent_message_id WHERE m.from_agent_id = ? AND m.created_at >= ? "
+            f"AND {_WRITTEN} AND (parent.message_id IS NULL OR parent.created_at >= "
+            "(SELECT created_at FROM messages WHERE message_id = ?)) AND NOT EXISTS (SELECT 1 FROM agent_console_turns t WHERE "
+            "t.message_id = m.parent_message_id AND t.agent_id = m.from_agent_id AND t.stateless = 1) LIMIT 1",
+            (recipient_id, agent_id, since, message_id)).fetchone() is not None
+
+    def waits_for_others(self, uow, *, agent_id, since):
+        # `delivered` gives both times of a turn the same value: an open terminal has the message, and its agent can
+        # still answer. Another session ends its turn after its answer. Handoffs have their own state.
+        return uow.connection.execute(
+            "SELECT 1 FROM messages asked JOIN agent_console_turns t ON t.message_id = asked.message_id AND t.final = 0 "
+            "AND t.handoff_id IS NULL AND (t.state IN ('waiting', 'running') OR (t.state = 'answered' AND t.started_at = "
+            "t.finished_at)) WHERE asked.from_agent_id = ? AND asked.created_at >= ? AND NOT EXISTS "
+            "(SELECT 1 FROM messages m JOIN message_deliveries d ON d.message_id = m.message_id AND d.recipient_agent_id = "
+            f"asked.from_agent_id WHERE m.from_agent_id = t.agent_id AND m.created_at >= asked.created_at AND {_WRITTEN}) "
+            "UNION ALL SELECT 1 FROM handoffs WHERE from_agent_id = ? AND created_at >= ? AND status NOT IN "
+            "(SELECT value FROM json_each(?)) "
+            # That answer, or another message, enters the terminal now.
+            "UNION ALL SELECT 1 FROM agent_console_turns WHERE agent_id = ? AND state = 'waiting' AND stateless = 0 LIMIT 1",
+            (agent_id, since, agent_id, since, json.dumps(sorted(TERMINAL_STATUSES)), agent_id)).fetchone() is not None
 
     def handoff_payload(self, uow, handoff_id):
         row = uow.connection.execute("SELECT payload FROM handoffs WHERE handoff_id = ?", (handoff_id,)).fetchone()

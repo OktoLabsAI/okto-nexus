@@ -19,6 +19,7 @@ import {
   Settings,
   Shield,
   ShieldAlert,
+  Smartphone,
   Tags,
   TerminalSquare,
   X,
@@ -177,6 +178,27 @@ const SECTIONS: Section[] = [
         <H>Access</H>
         <P>The connection is encrypted and each computer has its own credential. This Nexus can run programs there with your
           account, so connect only computers that you trust to it. <b>Remove</b> ends the access at once.</P>
+      </>
+    ),
+  },
+  {
+    id: 'phones',
+    title: 'Phones',
+    icon: <Smartphone size={14}/>,
+    content: (
+      <>
+        <H>Use Nexus from your phone</H>
+        <P>Select <b>Enable the mobile app</b> in <b>Advanced → System settings</b> and save. The page <b>Phones</b> then appears in the
+          menu. <b>Connect a phone</b> shows a QR code for the Okto Nexus app. Both screens then show the same six characters.
+          Compare them and select <b>Allow</b>.</P>
+        <H>Away from home</H>
+        <P>Without the sign-in, the app works only in your local network. To use it away from home too, you need an invitation. Select
+          <b> Sign in</b> on the page <b>Phones</b>, and then open the app once at home. The sign-in counts for this computer and all its
+          phones. The server on the way passes on encrypted data and cannot read it.</P>
+        <P>The page shows <b>Sign in</b> only when this Nexus knows a sign-in service.</P>
+        <H>Access</H>
+        <P>A phone that you allowed can do what you can do at this computer, also use terminals. <b>Phones → Remove</b> ends its access
+          at once.</P>
       </>
     ),
   },
@@ -401,10 +423,10 @@ okto-nexus-connector proxy show`}</Code>
     icon: <House size={14} />,
     content: (
       <>
-        <H>When it appears</H>
+        <H>When it opens</H>
         <P>
-          Home is the first page when you have three or more agents. With one or
-          two, <b>Conversations</b> already shows everything.
+          Home is the first item of the menu, and the first page when you have
+          an agent. Without an agent, <b>Agents</b> opens first.
         </P>
         <H>Now</H>
         <P>
@@ -419,7 +441,8 @@ okto-nexus-connector proxy show`}</Code>
           The map joins the agents that exchanged messages in the last 24 hours.
           A wider line means more messages, and a line moves for one minute after
           a message. Below it are the last messages between agents. Select one to
-          open the conversation.
+          open the conversation. With one agent, Home shows your latest messages
+          with it instead.
         </P>
         <H>Handoffs</H>
         <P>
@@ -445,10 +468,14 @@ okto-nexus-connector proxy show`}</Code>
             ack it returns to unread).
           </Li>
           <Li>
-            <b>read</b>: confirmed via inbox_ack.
+            <b>read</b>: confirmed via inbox_ack. A read receipt is read when
+            the agent pulls it.
           </Li>
           <Li>
-            <b>parked</b>: set aside by the recipient for later.
+            <b>parked</b>: the agent got it five times and did not confirm it.
+            Nexus does not send it again on its own. In <b>Needs attention</b>{" "}
+            you can send it again or dismiss it. A late inbox_ack still moves
+            it to read.
           </Li>
         </ul>
         <H>History</H>

@@ -12,6 +12,7 @@ import {AgentDefinitionForm, type ChosenSession} from '../components/AgentDefini
 import {AgentIdentityForm} from '../components/AgentIdentityForm';
 import {ConnectComputer} from '../components/ConnectComputer';
 import {ConnectHarness} from '../components/ConnectHarness';
+import {FirstAgent} from '../components/FirstAgent';
 import {OpenAtNexus} from '../components/OpenAtNexus';
 import {OtherComputers} from '../components/OtherComputers';
 import {MCP_CLIENTS, mcpActivity, type McpClient} from '../mcpConnection';
@@ -20,15 +21,15 @@ type Panel = {kind: 'connect'; startWith?: McpClient; startOn?: string | null} |
   | {kind: 'form'; agent: ConsoleAgent | null; from?: ChosenSession; machine?: string} | {kind: 'identity'; agent: AgentRow} | {kind: 'console' | 'remove' | 'access'; agentId: string} | null;
 
 /** Agents that work in the harnesses of this computer, or of another one, and keep their conversations there. */
-export function ConsolesView({projects, open, onOpened, onMessage}: {
-  projects: string[]; open: string | null; onOpened: () => void; onMessage: (agentId: string) => void;
+export function ConsolesView({projects, open, create, onOpened, onMessage}: {
+  projects: string[]; open: string | null; create: boolean; onOpened: () => void; onMessage: (agentId: string) => void;
 }) {
   const [data, setData] = useState<ConsoleList | null>(null);
   const [computers, setComputers] = useState<MachineList | null>(null);
   const [connected, setConnected] = useState<AgentRow[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [panel, setPanel] = useState<Panel>(open ? {kind: 'console', agentId: open} : null);
-  useEffect(() => {if (open) onOpened();}, []);
+  const [panel, setPanel] = useState<Panel>(open ? {kind: 'console', agentId: open} : create ? {kind: 'form', agent: null} : null);
+  useEffect(() => {if (open || create) onOpened();}, []);
   const request = useRef(0);
   const load = useCallback(() => {
     const id = ++request.current;
@@ -75,12 +76,8 @@ export function ConsolesView({projects, open, onOpened, onMessage}: {
       <p key={harness.id} role="status" className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-900/30 dark:text-amber-100">
         {harness.label} {harness.version} was not tested with this version of Nexus. Open one of its agents: this note goes away when the harness connects.</p>)}
     {!data && !error && <p className="text-sm text-surface-500">Loading…</p>}
-    {data?.allowed && items.length === 0 && <div className="panel mx-auto mt-10 max-w-md p-8 text-center">
-      <div className="mb-3 flex justify-center gap-2" aria-hidden="true"><AgentAvatar agent={{id: 'a', color: '#0ea5e9', avatar: 'face:hub'}} size={44}/>
-        <AgentAvatar agent={{id: 'b', color: '#8b5cf6', avatar: 'face:okto'}} size={56}/><AgentAvatar agent={{id: 'c', color: '#f97316', avatar: 'face:visor'}} size={44}/></div>
-      <h2 className="font-semibold">Create your first agent</h2>
-      <p className="mb-5 mt-1 text-sm text-surface-500">Choose a harness and a project folder. You work with it in its own terminal.</p>
-      <button className="btn btn-primary" onClick={() => setPanel({kind: 'form', agent: null})}><Plus size={15}/>New agent</button></div>}
+    {data?.allowed && items.length === 0 && <FirstAgent onCreate={() => setPanel({kind: 'form', agent: null})}>
+      Choose a harness and a project folder. You work with it in its own terminal.</FirstAgent>}
     <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map(agent => {
       const activity = agentActivity(agent), identity = consoleIdentity(agent);
       return <li key={agent.agent_id} className="panel flex flex-col p-4">
@@ -119,7 +116,7 @@ export function ConsolesView({projects, open, onOpened, onMessage}: {
       onSession={(machine, harness, session) => setPanel({kind: 'form', agent: null, from: {machine, harness, session}})} onClose={() => {setPanel(null); void load();}} onChanged={load}/>}
     {panel?.kind === 'computer' && <ConnectComputer onClose={() => {setPanel(null); void load();}} onChanged={() => void load()}
       onNewAgent={machine => void load().then(() => setPanel({kind: 'form', agent: null, machine}))}/>}
-    {panel?.kind === 'form' && data && <AgentDefinitionForm agent={panel.agent} from={panel.from} machine={panel.machine} machines={machines} others={everyone} harnesses={data.harnesses} messageChoice={data.message_choice}
+    {panel?.kind === 'form' && data?.allowed && <AgentDefinitionForm agent={panel.agent} from={panel.from} machine={panel.machine} machines={machines} others={everyone} harnesses={data.harnesses} messageChoice={data.message_choice}
       projects={projectsOn} onClose={() => setPanel(null)} onAccess={agentId => setPanel({kind: 'access', agentId})}
       onOtherSession={() => setPanel({kind: 'connect', startOn: panel.from?.machine, startWith: MCP_CLIENTS.find(item => item.harness === panel.from?.harness)?.id})}
       onSaved={agentId => {const created = !panel.agent; void load().then(() => setPanel(created ? {kind: 'console', agentId} : null));}}/>}

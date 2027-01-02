@@ -235,14 +235,15 @@ add_resource(
     slug="tool-docs/inbox",
     name="Tool docs - inbox",
     description="Full reference for the per-recipient inbox tools (pull/ack/extend/peek/count/history/message_status).",
-    version="5",
+    version="6",
     body=f"""\
 The inbox is GLOBAL (keyed by agent_id): a direct message reaches you regardless
 of which workspace it was sent in. At-least-once: pulled messages are leased; if
 you do not ack them before the lease elapses they are redelivered; a delivery
 that exhausts its {DEFAULT_MAX_DELIVERY_ATTEMPTS} claim attempts is parked
 (dead-letter - excluded from inbox_count; see it via inbox_peek
-include_parked=true).
+include_parked=true). A late inbox_ack is accepted: the message_id of an earlier
+pull is enough.
 
 # inbox_pull
 Take your unread messages (and your own lease-expired redeliveries) into
@@ -253,6 +254,10 @@ inbox_lease_ttl_seconds knob - clamped
 {MIN_LEASE_SECONDS}..{MAX_LEASE_SECONDS}) or renew with inbox_extend.
 Pulling emits a ``message.delivered`` receipt to each message's sender. In
 trust_mode=strict pass session_id + session_secret.
+
+A ``message.read_receipt`` notification comes with ``status`` = ``read`` and no
+lease. The pull itself moves it to history: it needs no inbox_ack, never comes
+again and emits no event. Messages take the page first; receipts fill the rest.
 """
     + """\
 
@@ -261,7 +266,9 @@ Acknowledge messages into history (read). Returns ``{acknowledged, read_message_
 - the ids that ACTUALLY transitioned. Each transitioned message emits a
 ``message.read`` receipt to its sender; unless the operator opted out
 (inbox_read_receipts) the sender also gets a compact ``message.read_receipt``
-notification in its own inbox. Receipts never generate receipts.
+notification in its own inbox. Receipts never generate receipts, and the id of a
+read receipt is a harmless no-op here. A parked message can still be
+acknowledged; that ends its delivery warning.
 """
     + f"""\
 
@@ -269,7 +276,7 @@ notification in its own inbox. Receipts never generate receipts.
 Renew the lease on in-flight messages you pulled but have not finished. New
 lease = now + extend_seconds (clamped {MIN_LEASE_SECONDS}..{MAX_LEASE_SECONDS}).
 All-or-nothing: if any id is not in-flight the call fails with a per-message
-reason and nothing is extended.
+reason and nothing is extended. Read receipts have no lease and are skipped.
 
 # inbox_peek
 READ-ONLY triage of pending (unread + in-flight) WITHOUT consuming. Envelope-only

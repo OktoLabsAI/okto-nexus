@@ -3,15 +3,16 @@ import { SettingsDrafts, type SettingsDraft } from "../components/SettingsDrafts
 // Server are in the expert view. Precedence: CLI > environment > saved > default.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Moon, RotateCcw, Save, Sun, Trash2 } from "lucide-react";
-import { api, type NexusInfo, type SettingItem } from "../api";
+import { Moon, RotateCcw, Save, Smartphone, Sun, Trash2 } from "lucide-react";
+import { api, ApiError, type NexusInfo, type SettingItem } from "../api";
+import { phonesApi } from "../phonesApi";
 import { browserNotifyEnabled, setBrowserNotify } from "../operatorUnread";
 import { useConfirm } from "../components/Confirm";
 import { useTheme } from "../hooks/useTheme";
 import { OperatorAccess } from "../components/OperatorAccess";
 import { RuntimePolicy } from "../components/RuntimePolicy";
 import { TabbedPage } from "../components/TabbedPage";
-import { ACCESS, cleanupSummary, ESSENTIAL, EXPERT_TABS, expertItems, type ExpertTab } from "../settingsLayout";
+import { ACCESS, cleanupSummary, ESSENTIAL, EXPERT_TABS, expertItems, MOBILE, NAMED, SIGN_IN_HELP, type ExpertTab } from "../settingsLayout";
 
 function labelOf(key: string): string {
   return key
@@ -29,19 +30,22 @@ function choiceLabel(item: SettingItem, choice: string): string {
       ? "HTTP + HTTPS / WS + WSS (default)"
       : "HTTPS / WSS only";
   }
-  const named = ESSENTIAL[item.key]?.choices?.[choice];
+  const named = NAMED[item.key]?.choices?.[choice];
   if (named) return named;
   return choice;
 }
 
-function SettingField({
+export function SettingField({
   item,
   draft,
   onChange,
+  more = "",
 }: {
   item: SettingItem;
   draft: unknown;
   onChange: (value: unknown) => void;
+  /** After the normal text. */
+  more?: string;
 }) {
   const value = draft ?? item.value;
   const outOfRange =
@@ -50,12 +54,12 @@ function SettingField({
       (item.min !== null && Number(value) < item.min) ||
       (item.max !== null && Number(value) > item.max));
   const dirty = draft !== undefined && draft !== item.value;
-  const essential = ESSENTIAL[item.key] ?? ACCESS[item.key];
+  const named = NAMED[item.key];
 
   return (
     <div data-testid={`setting-${item.key}`}>
       <label htmlFor={`setting-input-${item.key}`} className="text-xs font-medium text-surface-700 dark:text-surface-200 mb-0.5 flex items-center gap-2">
-        {essential?.label ?? labelOf(item.key)}
+        {named?.label ?? labelOf(item.key)}
         {!item.editable && (
           <span className="chip bg-surface-200 text-surface-600 dark:bg-surface-700 dark:text-surface-300">
             cli/env
@@ -70,7 +74,7 @@ function SettingField({
           <span className="w-1.5 h-1.5 rounded-full bg-accent-500" title="modified" />
         )}
       </label>
-      <p className="mb-1.5 text-xs text-surface-500">{essential?.help ?? item.description}</p>
+      <p className="mb-1.5 text-xs text-surface-500 dark:text-surface-400">{named?.help ?? item.description}{more}</p>
       <div className="flex items-center gap-2">
         {item.type === "bool" ? (
           <input
@@ -122,10 +126,11 @@ function SettingField({
 }
 
 export function SettingsView({
-  onSettingsApplied, onPendingChange,
+  onSettingsApplied, onPendingChange, onPhones,
 }: {
   onSettingsApplied?: () => void | Promise<unknown>;
   onPendingChange?: (pending: boolean) => void;
+  onPhones?: () => void;
 }) {
   const { theme, toggle } = useTheme();
   const [themeDraft, setThemeDraft] = useState(theme);
@@ -143,6 +148,8 @@ export function SettingsView({
   const [keepAgents, setKeepAgents] = useState(true);
   const [report, setReport] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [signIn, setSignIn] = useState(false);
+  const [elsewhere, setElsewhere] = useState(false);
 
   const loadSettings = () =>
     api
@@ -158,6 +165,10 @@ export function SettingsView({
       .info()
       .then(setInfo)
       .catch(() => undefined);
+    phonesApi
+      .list()
+      .then((list) => setSignIn(list.way === "sign_in"))
+      .catch((exc) => setElsewhere(exc instanceof ApiError && exc.status === 403));
     loadSettings();
   }, []);
 
@@ -222,9 +233,11 @@ export function SettingsView({
   const change = (item: SettingItem) => (value: unknown) => {
     setDrafts((current) => ({ ...current, [item.key]: value }));
   };
-  const field = (item: SettingItem) => <SettingField key={item.key} item={item} draft={drafts[item.key]} onChange={change(item)} />;
+  const field = (item: SettingItem) => <SettingField key={item.key} item={item} draft={drafts[item.key]} onChange={change(item)}
+    more={item.key === "mobile_app_enabled" && signIn ? SIGN_IN_HELP : undefined} />;
   const listed = (group: typeof ESSENTIAL) => Object.keys(group).flatMap(key => items.filter(item => item.key === key));
   const localOnly = items.find(item => item.key === 'dashboard_local_only');
+  const mobile = listed(MOBILE);
   const shown = expertItems(items, tab, drafts);
 
   return (
@@ -245,6 +258,11 @@ export function SettingsView({
           </button>
         </section>
         <OperatorNotifications />
+        <section className="panel p-5 space-y-5" data-testid="mobile-settings"><h2 className="text-sm font-semibold">Mobile app</h2>
+          {elsewhere && <p className="text-xs text-surface-500">Change this on the computer that runs Nexus.</p>}
+          <fieldset disabled={elsewhere} className="space-y-5">{mobile.map(field)}</fieldset>
+          {mobile[0]?.value === true && !elsewhere && <button className="btn btn-secondary" onClick={onPhones}><Smartphone size={14}/>Open Phones</button>}
+        </section>
         <section className="panel p-5 space-y-5" data-testid="essential-settings"><h2 className="text-sm font-semibold">Agents and data</h2>
           {listed(ESSENTIAL).map(field)}
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-200 pt-4 text-sm dark:border-surface-700">

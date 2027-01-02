@@ -1,13 +1,18 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Bell, Check, Clock3, Eye, RefreshCw } from 'lucide-react';
-import type { AttentionAction, AttentionCategory, AttentionFilters, AttentionKind, AttentionOccurrence, AttentionPriority, AttentionState } from '../attentionTypes';
-import { attentionActionLabels, attentionAge, attentionDescription, attentionKinds, attentionSnoozeUntil, attentionSourceLabel, changeAttentionFilter, nextAttentionFocus, primaryAttentionAction, visibleAttentionPage } from '../attentionPresentation';
+import { api } from '../api';
+import type { AttentionAction, AttentionCategory, AttentionFilters, AttentionKind, AttentionOccurrence, AttentionPriority, AttentionState, DeliveryAnswer } from '../attentionTypes';
+import { attentionActionLabels, attentionAge, attentionDescription, attentionKinds, attentionSnoozeUntil, attentionSourceLabel, changeAttentionFilter, deliveryAnswers, firstLine, nextAttentionFocus, primaryAttentionAction, visibleAttentionPage } from '../attentionPresentation';
+import { messageContent } from '../chatPresentation';
+import { DeliveryAnswers } from '../components/DeliveryAnswers';
 import { PageContainer } from '../components/PageContainer';
 import { useWorkspaceName } from '../components/WorkspaceNames';
 import { observationSourceLabels } from '../observationPresentation';
+import { useRest } from '../rest';
 
 const inputClass = 'w-full rounded-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-900 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-accent-500';
 const focusClass = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-surface-900';
+const problemClass = 'rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950 p-3 text-sm text-red-800 dark:text-red-200';
 
 export interface AttentionViewProps {
   state: AttentionState;
@@ -17,6 +22,7 @@ export interface AttentionViewProps {
   onLoadMore: () => void;
   onSeen: (item: AttentionOccurrence, seen: boolean) => Promise<void>;
   onSnooze: (item: AttentionOccurrence, until: string | null) => Promise<void>;
+  onAnswerDelivery: (item: AttentionOccurrence, answer: DeliveryAnswer, words?: string) => Promise<void>;
   onOpen: (item: AttentionOccurrence, action: AttentionAction) => void;
 }
 
@@ -25,15 +31,34 @@ function fullTime(value: string): string {
   return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString() : 'Unknown time';
 }
 
-function AttentionCard({ item, pending, editable, onSeen, onSnooze, onOpen }: {
+/** Who wrote the message, and its first line. The occurrence has only an id. `null`: it cannot be read. */
+function useMessageLine(id: string | null) {
+  const [line, setLine] = useState<{ from: string; text: string } | null>({ from: '', text: '' });
+  useEffect(() => {
+    if (!id) return;
+    const controller = new AbortController();
+    api.message(id, controller.signal).then(message => setLine({ from: message.from_agent_id === 'operator' ? 'you' : message.from_agent_id,
+      text: firstLine(messageContent(message).text) || message.subject || 'A message without text' }))
+      .catch(() => {if (!controller.signal.aborted) setLine(null);});
+    return () => controller.abort();
+  }, [id]);
+  return id ? line : null;
+}
+
+function AttentionCard({ item, pending, editable, onSeen, onSnooze, onAnswerDelivery, onOpen }: {
   item: AttentionOccurrence; pending: boolean; editable: boolean;
-} & Pick<AttentionViewProps, 'onSeen' | 'onSnooze' | 'onOpen'>) {
+} & Pick<AttentionViewProps, 'onSeen' | 'onSnooze' | 'onAnswerDelivery' | 'onOpen'>) {
   const [duration, setDuration] = useState(60);
   const workspaceName = useWorkspaceName(item.workspace_id);
   const description = attentionDescription(item);
   const action = primaryAttentionAction(item);
   const titleId = `${item.attention_id}-title`;
   const controlsDisabled = pending || !editable;
+  // Only these two end the notice. To mark it as read would change nothing.
+  const answers = deliveryAnswers(item), again = answers.includes('send_again'), line = useMessageLine(item.kind === 'delivery_parked' ? item.message_id : null);
+  const open = action && <button type="button" className={`btn min-h-11 sm:min-h-0 ${again ? 'btn-secondary' : 'btn-primary'} ${focusClass}`} onClick={() => onOpen(item, action)} data-testid={`attention-open-${item.attention_id}`}>
+    {attentionActionLabels[action]}<ArrowUpRight size={15} aria-hidden="true" />
+  </button>;
   const outdated = item.freshness !== 'current' || !editable;
   return <article aria-labelledby={titleId} aria-busy={pending} className="rounded-xl border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-900 p-4 sm:p-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -48,20 +73,22 @@ function AttentionCard({ item, pending, editable, onSeen, onSnooze, onOpen }: {
         </div>
         <h3 id={titleId} className="font-semibold text-surface-900 dark:text-surface-100">{description.title}</h3>
         <p className="mt-1 text-sm text-surface-600 dark:text-surface-300">{description.reason}</p>
+        {line && <div className="mt-3 border-l-2 border-surface-200 pl-3 dark:border-surface-700" data-testid="attention-message-line">
+          <p className="truncate text-xs text-surface-500 dark:text-surface-400">{line.from ? `From ${line.from} to ${item.agent_id}` : '\u00a0'}</p>
+          <p className="line-clamp-2 break-words text-sm text-surface-700 dark:text-surface-200">{line.text || '\u00a0'}</p></div>}
       </div>
       <time dateTime={item.first_detected_at} title={`First detected: ${fullTime(item.first_detected_at)}`} className="shrink-0 text-xs text-surface-500 dark:text-surface-400">{attentionAge(item.first_detected_at)}</time>
     </div>
     {item.seen_state.snoozed && item.seen_state.snoozed_until && <p className="mt-3 text-xs text-surface-500 dark:text-surface-400">Hidden until <time dateTime={item.seen_state.snoozed_until}>{fullTime(item.seen_state.snoozed_until)}</time>.</p>}
     <div className="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-surface-100 dark:border-surface-800">
-      {action ? <button type="button" className={`btn btn-primary ${focusClass}`} onClick={() => onOpen(item, action)} data-testid={`attention-open-${item.attention_id}`}>
-        {attentionActionLabels[action]}<ArrowUpRight size={15} aria-hidden="true" />
-      </button> : <span className="text-xs text-surface-500 dark:text-surface-400">There is nothing to do from here.</span>}
-      <button type="button" className={`btn btn-secondary ${focusClass}`} disabled={controlsDisabled} onClick={() => { void onSeen(item, !item.seen_state.seen).catch(() => {}); }}
+      {!again && (open ?? <span className="text-xs text-surface-500 dark:text-surface-400">There is nothing to do from here.</span>)}
+      {answers.length ? <><DeliveryAnswers item={item} disabled={controlsDisabled} className={focusClass} onAnswer={answer => { void onAnswerDelivery(item, answer, line?.text).catch(() => {}); }} />{again && open}</>
+        : <button type="button" className={`btn btn-secondary ${focusClass}`} disabled={controlsDisabled} onClick={() => { void onSeen(item, !item.seen_state.seen).catch(() => {}); }}
         aria-label={`${item.seen_state.seen ? 'Mark as unread' : 'Mark as read'}: ${description.title}, ${item.source_id}`}>
         <Eye size={15} aria-hidden="true" />{item.seen_state.seen ? 'Mark as unread' : 'Mark as read'}
-      </button>
+      </button>}
       {item.seen_state.snoozed ? <button type="button" className={`btn btn-secondary ${focusClass}`} disabled={controlsDisabled} onClick={() => { void onSnooze(item, null).catch(() => {}); }}>Show again</button>
-        : <div className="flex items-center gap-2 sm:ml-auto">
+        : !answers.length && <div className="flex items-center gap-2 sm:ml-auto">
           <label htmlFor={`${item.attention_id}-duration`} className="sr-only">Reminder time for {description.title}, {item.source_id}</label>
           <select id={`${item.attention_id}-duration`} value={duration} disabled={controlsDisabled} onChange={event => setDuration(Number(event.target.value))} className={`${inputClass} !w-auto !py-1.5 !text-xs`}>
             <option value={15}>15 minutes</option><option value={60}>1 hour</option><option value={1440}>1 day</option>
@@ -89,7 +116,7 @@ function AttentionCard({ item, pending, editable, onSeen, onSnooze, onOpen }: {
   </article>;
 }
 
-export function AttentionView({ state, filters, onFiltersChange, onRefresh, onLoadMore, onSeen, onSnooze, onOpen }: AttentionViewProps) {
+export function AttentionView({ state, filters, onFiltersChange, onRefresh, onLoadMore, onSeen, onSnooze, onAnswerDelivery, onOpen }: AttentionViewProps) {
   const page = visibleAttentionPage(state, filters);
   const restricted = state.status === 'forbidden' || state.status === 'disabled';
   const groups: { key: AttentionCategory; label: string; items: AttentionOccurrence[] }[] = [
@@ -100,11 +127,12 @@ export function AttentionView({ state, filters, onFiltersChange, onRefresh, onLo
   const priorIds = useRef<string[]>([]);
   const focused = useRef<{ id: string; element: HTMLElement } | null>(null);
   const rows = useRef(new Map<string, HTMLLIElement>());
-  const heading = useRef<HTMLHeadingElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null), box = useRef<HTMLDivElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtered = !!(filters.agent_id || filters.category || filters.kind || filters.priority
     || (filters.state ?? 'active') !== 'active' || (filters.seen ?? 'all') !== 'all');
   const showFilters = filtersOpen || filtered;
+  useRest(box);
   useLayoutEffect(() => {
     const previous = focused.current;
     if (previous && !previous.element.isConnected && document.activeElement === document.body) {
@@ -118,7 +146,7 @@ export function AttentionView({ state, filters, onFiltersChange, onRefresh, onLo
     onFiltersChange(changeAttentionFilter(filters, key, value));
   }
   return <PageContainer testId="attention-view" className="space-y-5">
-    <div onFocusCapture={event => {
+    <div ref={box} onFocusCapture={event => {
       const target = event.target as HTMLElement;
       const row = target.closest<HTMLElement>('[data-attention-id]');
       focused.current = row ? { id: row.dataset.attentionId!, element: target } : null;
@@ -156,10 +184,12 @@ export function AttentionView({ state, filters, onFiltersChange, onRefresh, onLo
           </select></label>
         </fieldset>
         <p className="text-xs text-surface-600 dark:text-surface-400">Mark as read and Remind me later change only this list. They do not approve, stop or finish any work.</p></>}
-        <div aria-live="polite" aria-atomic="true" className="space-y-2">
-          {state.status === 'stale' && <p className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm text-amber-900 dark:text-amber-200">This list may be out of date. Select Refresh to read it again.</p>}
-          {state.error && <p role="alert" className="rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-3 text-sm text-red-800 dark:text-red-200">{state.error}</p>}
-          {state.notice && <p className="rounded-lg bg-surface-100 dark:bg-surface-800 p-3 text-sm">{state.notice}</p>}
+        {/* The list reads itself again at once while the stream is live. A notice stays in view when the page is scrolled. */}
+        <div aria-live="polite" aria-atomic="true" className={`space-y-2 ${state.notice ? 'sticky -top-6 z-10' : ''}`}>
+          {state.status === 'stale' && !state.error && !state.loading && state.streamStatus !== 'live' && <p className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm text-amber-900 dark:text-amber-200">This list may be out of date. Select Refresh to read it again.</p>}
+          {state.error && <p role="alert" className={problemClass}>{state.error}</p>}
+          {state.notice && (state.noticeIsProblem ? <p role="alert" className={problemClass}>{state.notice}</p>
+            : <p className="break-words rounded-lg bg-surface-100 dark:bg-surface-800 p-3 text-sm shadow-sm">{state.notice}</p>)}
         </div>
         {!page ? <section role="status" aria-busy={state.loading} className="rounded-xl border border-dashed border-surface-300 dark:border-surface-700 p-8 text-center">
           <h2 className="font-medium">{state.loading || state.status === 'loading' ? 'Loading…' : 'The list could not be loaded'}</h2>
@@ -175,7 +205,7 @@ export function AttentionView({ state, filters, onFiltersChange, onRefresh, onLo
           </section> : groups.filter(group => page.counts[group.key] > 0 || group.items.length > 0).map(group => <section key={group.key} aria-labelledby={`attention-group-${group.key}`} className="space-y-3">
             <h2 id={`attention-group-${group.key}`} className="text-base font-semibold flex items-center gap-2">{group.label}<span className="rounded-full bg-surface-100 dark:bg-surface-800 px-2 py-0.5 text-xs font-medium" aria-label={`${page.counts[group.key]} matching items`}>{page.counts[group.key]}</span></h2>
             <ul className="space-y-3">{group.items.map(item => <li key={item.attention_id} data-attention-id={item.attention_id} data-testid={`attention-item-${item.attention_id}`} tabIndex={-1} className={`rounded-xl ${focusClass}`} ref={node => { if (node) rows.current.set(item.attention_id, node); else rows.current.delete(item.attention_id); }}>
-              <AttentionCard item={item} pending={state.pendingIds.includes(item.attention_id)} editable={state.status === 'ready' && !state.loading} onSeen={onSeen} onSnooze={onSnooze} onOpen={onOpen} />
+              <AttentionCard item={item} pending={state.pendingIds.includes(item.attention_id)} editable={state.status === 'ready' && !state.loading} onSeen={onSeen} onSnooze={onSnooze} onAnswerDelivery={onAnswerDelivery} onOpen={onOpen} />
             </li>)}</ul>
             {!group.items.length && <p className="text-sm text-surface-500 dark:text-surface-400">More items in this group are on the next page.</p>}
           </section>)}
