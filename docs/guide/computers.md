@@ -42,14 +42,19 @@ A restart of the other computer closes its terminals. The conversations stay in 
 
 ## Update
 
-Update Nexus and the Connector together, on every computer:
+Update Nexus and the Connector together, on every computer. Stop the Connector first, because a new
+version cannot stop the process of an old one:
 
 ```bash
+okto-nexus-connector daemon stop
 uv tool upgrade okto-nexus-connector
-okto-nexus-connector daemon restart
+okto-nexus-connector daemon start
 ```
 
-A restart of the Connector closes the terminals on that computer.
+On a Mac where the Connector starts at login, run `okto-nexus-connector service uninstall` before these
+commands, and `okto-nexus-connector service install` in place of `daemon start`.
+
+The stop closes the terminals on that computer.
 
 ## When it does not connect
 
