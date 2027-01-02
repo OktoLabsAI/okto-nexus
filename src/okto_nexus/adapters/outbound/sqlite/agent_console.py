@@ -5,8 +5,13 @@ from __future__ import annotations
 import json
 
 from ....domain.agent_console import ConsoleProfile, ConsoleTurn, NativeSession
+from ....domain.handoff import TERMINAL_STATUSES
 from ....domain.messages import LIFECYCLE_NOTICE_KIND_PREFIX, READ_RECEIPT_KIND
 
+# Nexus writes read receipts and handoff notices in the name of an agent.
+_WRITTEN = ("COALESCE(CASE WHEN json_valid(m.body) THEN json_extract(m.body, '$.kind') END, '') <> "
+            f"'{READ_RECEIPT_KIND}' AND COALESCE(CASE WHEN json_valid(m.body) THEN json_extract(m.body, '$.kind') END, '') "
+            f"NOT GLOB '{LIFECYCLE_NOTICE_KIND_PREFIX}*'")
 _PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages, nexus_tools, thinking, accepts_calls, machine_id, folder, creates_agents, created_by, creates_elsewhere"
 _SESSION = "native_session_id, agent_id, workspace_id, harness, created_at, last_opened_at, copied_from"
 _SESSION_LIMIT = 50
@@ -159,14 +164,25 @@ class SqliteAgentConsoleRepository:
     def wrote_to(self, uow, *, agent_id, recipient_id, message_id, since):
         """Nexus writes the read receipts, the handoff notices and the answers of separate sessions in the name of
         the agent, so they do not count."""
-        kind = "COALESCE(CASE WHEN json_valid(m.body) THEN json_extract(m.body, '$.kind') END, '')"
         return uow.connection.execute(
             "SELECT 1 FROM messages m JOIN message_deliveries d ON d.message_id = m.message_id AND d.recipient_agent_id = ? "
             "LEFT JOIN messages parent ON parent.message_id = m.parent_message_id WHERE m.from_agent_id = ? AND m.created_at >= ? "
-            f"AND {kind} <> ? AND {kind} NOT GLOB ? AND (parent.message_id IS NULL OR parent.created_at >= "
+            f"AND {_WRITTEN} AND (parent.message_id IS NULL OR parent.created_at >= "
             "(SELECT created_at FROM messages WHERE message_id = ?)) AND NOT EXISTS (SELECT 1 FROM agent_console_turns t WHERE "
             "t.message_id = m.parent_message_id AND t.agent_id = m.from_agent_id AND t.stateless = 1) LIMIT 1",
-            (recipient_id, agent_id, since, READ_RECEIPT_KIND, LIFECYCLE_NOTICE_KIND_PREFIX + "*", message_id)).fetchone() is not None
+            (recipient_id, agent_id, since, message_id)).fetchone() is not None
+
+    def waits_for_others(self, uow, *, agent_id, since):
+        return uow.connection.execute(
+            "SELECT 1 FROM messages asked JOIN agent_console_turns t ON t.message_id = asked.message_id AND t.final = 0 "
+            "AND t.state NOT IN ('failed', 'skipped') WHERE asked.from_agent_id = ? AND asked.created_at >= ? AND NOT EXISTS "
+            "(SELECT 1 FROM messages m JOIN message_deliveries d ON d.message_id = m.message_id AND d.recipient_agent_id = "
+            f"asked.from_agent_id WHERE m.from_agent_id = t.agent_id AND m.created_at >= asked.created_at AND {_WRITTEN}) "
+            "UNION ALL SELECT 1 FROM handoffs WHERE from_agent_id = ? AND created_at >= ? AND status NOT IN "
+            "(SELECT value FROM json_each(?)) "
+            # That answer, or another message, enters the terminal now.
+            "UNION ALL SELECT 1 FROM agent_console_turns WHERE agent_id = ? AND state = 'waiting' AND stateless = 0 LIMIT 1",
+            (agent_id, since, agent_id, since, json.dumps(sorted(TERMINAL_STATUSES)), agent_id)).fetchone() is not None
 
     def handoff_payload(self, uow, handoff_id):
         row = uow.connection.execute("SELECT payload FROM handoffs WHERE handoff_id = ?", (handoff_id,)).fetchone()

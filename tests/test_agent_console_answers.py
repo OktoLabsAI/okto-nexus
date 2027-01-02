@@ -419,6 +419,12 @@ def test_a_harness_that_works_or_ended_gets_no_reminder(world, quick_reminders):
         assert len(received(client, agent, 1)) == 1
         time.sleep(1)
         assert reminded(world) == [message] and item(client, agent)["activity"]["state"] == "working"
+        # A new start of the same conversation tells at once that it is idle.
+        client.post(f"/api/v1/consoles/{agent}/end")
+        assert client.post(f"/api/v1/consoles/{agent}/open", json={}).status_code == 200
+        world.wait(lambda: reminded(world) == [])
+        asked(client, agent, "How long now?")
+        world.wait(lambda: len(reminded(world)) == 1)
         # Another conversation never had this message.
         assert client.post(f"/api/v1/consoles/{agent}/open", json={"conversation": "new"}).status_code == 200
         world.wait(lambda: reminded(world) == [])
@@ -439,8 +445,55 @@ def test_a_person_at_the_terminal_needs_no_reminder(world, quick_reminders, monk
         assert reminded(world) == [message]
         with client.websocket_connect(f"ws://127.0.0.1:8202/api/v1/consoles/{agent}/stream",
                                       headers={"origin": "http://127.0.0.1:8202"}) as ws:
+            # A window tells by itself that the person looks at it or goes away, and what kind of terminal it is.
+            for report in ("\x1b[I", "\x1b[O", "\x1b[?1;2c\x1b[12;40R", "\x1b]11;rgb:0000/0000/0000\x1b\\"):
+                ws.send_text(json.dumps({"type": "input", "data": report}))
+            time.sleep(0.5)
+            assert reminded(world) == [message]
             ws.send_text(json.dumps({"type": "input", "data": "\x1b"}))
             world.wait(lambda: reminded(world) == [])
+
+
+def test_an_agent_that_waits_for_another_one_gets_the_reminder_after_its_answer(world, quick_reminders, monkeypatch):
+    monkeypatch.setattr(agent_console_answers, "_REST_SECONDS", 60)
+    with world.client() as client:
+        agent = opened(world, client)
+        helper = opened(world, client, "Helper")
+        message = asked(client, agent, "Ask the helper. Please stay in your terminal.")
+        world.wait(lambda: reminded(world) == [message])
+        question = world.send(agent, helper, "Which port is free?")
+        monkeypatch.setattr(agent_console_answers, "_REST_SECONDS", 0.3)
+        time.sleep(1.5)
+        assert reminded(world) == [message]
+        assert len(received(client, agent, 1)) == 1
+        world.send(helper, agent, "8080. Please stay in your terminal.", no_reply=True, parent_message_id=question)
+        texts = received(client, agent, 3)
+        assert "8080" in texts[1] and texts[2].startswith("Reminder for a message from ")
+        assert f"message: {message})" in texts[2]
+        world.wait(lambda: reminded(world) == [])
+
+
+def test_work_that_an_agent_gave_away_is_not_late(world):
+    with world.client() as client:
+        agent, helper = world.agent(client, "Reviewer"), world.agent(client, "Helper")
+        repository, factory = SqliteAgentConsoleRepository(), world.deps.connection_factory
+
+        def waits():
+            with factory.unit_of_work(write=False) as uow:
+                return repository.waits_for_others(uow, agent_id=agent, since="2026-01-01T00:00:00.000Z")
+
+        assert not waits()
+        world.send(agent, helper, "For your information.", no_reply=True)
+        assert not waits()
+        with factory.unit_of_work() as uow:
+            uow.connection.execute(
+                "INSERT INTO handoffs (handoff_id, workspace_id, from_agent_id, target, payload, status, created_at, updated_at) "
+                "SELECT 'hof_1', workspace_id, ?, '{}', '{}', 'OPEN', '2026-06-01T00:00:00.000Z', '2026-06-01T00:00:00.000Z' "
+                "FROM workspaces LIMIT 1", (agent,))
+        assert waits()
+        with factory.unit_of_work() as uow:
+            uow.connection.execute("UPDATE handoffs SET status = 'COMPLETED'")
+        assert not waits()
 
 
 def test_the_answer_of_another_agent_enters_the_open_conversation(world):

@@ -16,7 +16,6 @@ from ..domain.agent_console import (
     fit_answer,
     handoff_prompt,
     live_prompt,
-    needs_answer,
     refusal,
     turn_prompt,
 )
@@ -36,9 +35,10 @@ _IDLE_SECONDS = 60.0
 # A harness that just received a message needs a moment before the next one.
 _RETRY_SECONDS = 1.0
 # How often Nexus looks for the answers of the open terminals, and how long a harness
-# rests before it gets a reminder.
+# rests before it gets a reminder. One that asked another agent can wait for that answer.
 _ANSWER_LOOK_SECONDS = 3.0
 _REST_SECONDS = 5.0
+_OTHERS_SECONDS = 1800.0
 _LOG = logging.getLogger(__name__)
 
 
@@ -216,7 +216,6 @@ class AgentConsoleAnswers:
         files, missing = await asyncio.to_thread(self._files, turn)
         try:
             files = await self._console.place(turn.agent_id, turn.workspace_id, files)
-            entered = self._clock.now_epoch(), self._clock.now_iso()
             delivered = await self._console.deliver(turn, live_prompt(turn, sender=sender, files=files, missing=missing))
         except OktoNexusError as error:
             if not is_offline(error):
@@ -224,9 +223,7 @@ class AgentConsoleAnswers:
             return  # It stays unread, and enters when the computer returns.
         if delivered:
             await asyncio.to_thread(self._delivered, turn)
-            if needs_answer(turn):
-                self._console.watch(turn, *entered)
-                self._waits.set()
+            self._waits.set()
 
     def _delivered(self, turn: ConsoleTurn) -> None:
         with self._factory.unit_of_work() as uow:
@@ -248,8 +245,9 @@ class AgentConsoleAnswers:
         """Ask once for the answer that a harness wrote only in its terminal."""
         turn, open_ = entry.turn, self._console.unanswered
         try:
-            if not await asyncio.to_thread(self._answered, entry):
-                ended = await self._console.ended(entry, rest=_REST_SECONDS)
+            answered, others = await asyncio.to_thread(self._told, entry)
+            if not answered:
+                ended = await self._console.ended(entry, rest=_OTHERS_SECONDS if others else _REST_SECONDS)
                 if ended is False:
                     return
                 # A newer message of the person can have come in this time.
@@ -262,10 +260,12 @@ class AgentConsoleAnswers:
         if open_.get(turn.agent_id) is entry:
             del open_[turn.agent_id]
 
-    def _answered(self, entry: Entry) -> bool:
+    def _told(self, entry: Entry) -> tuple[bool, bool]:
+        """Whether the agent answered, and whether it waits for another agent."""
         with self._factory.unit_of_work(write=False) as uow:
-            return self._repository.wrote_to(uow, agent_id=entry.turn.agent_id, recipient_id=entry.turn.sender_id,
-                                             message_id=entry.turn.message_id, since=entry.since)
+            return (self._repository.wrote_to(uow, agent_id=entry.turn.agent_id, recipient_id=entry.turn.sender_id,
+                                              message_id=entry.turn.message_id, since=entry.since),
+                    self._repository.waits_for_others(uow, agent_id=entry.turn.agent_id, since=entry.since))
 
     # -- one answer ------------------------------------------------------
 

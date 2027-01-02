@@ -230,6 +230,15 @@ def live_prompt(turn: ConsoleTurn, *, sender: str, files=(), missing: int = 0) -
     return "\n\n".join(part for part in parts if part)
 
 
+#: What a terminal window sends by itself: that it has the focus or lost it, and the answers to questions of the harness.
+_REPORTS = re.compile(r"\x1b(?:\[[IO]|\[[?>=]?[\d;]*[Rcn]|\[\?[\d;]*\$y|[\]P].*?(?:\x07|\x1b\\))", re.DOTALL)
+
+
+def is_typed(data: str) -> bool:
+    """Whether the person used the terminal, and did not only look at it."""
+    return bool(_REPORTS.sub("", data))
+
+
 def _answer_call(turn: ConsoleTurn) -> str:
     """A message of another project takes its answer only there."""
     return (f'message_create, workspace_id "{turn.workspace_id}", parent_message_id "{turn.message_id}" and no_reply true')

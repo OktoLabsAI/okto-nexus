@@ -18,7 +18,7 @@ from nexus_connector_core.console.harness import validate_size
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import HTTPConnection
 
-from ....domain.agent_console import MAX_INSTRUCTIONS
+from ....domain.agent_console import MAX_INSTRUCTIONS, is_typed
 from ....domain.phones import is_fresh
 from ....errors import ErrorCode, OktoNexusError
 from .dashboard_access import terminal_allowed
@@ -143,6 +143,8 @@ async def _receive_input(ws: WebSocket, viewer) -> None:
             if phone and not is_fresh(message.get("time"), now=ws.app.state.deps.clock.now_epoch()):
                 raise _TooOld
             viewer.write(message["data"].encode("utf-8", "surrogatepass"))
+            if is_typed(message["data"]):
+                ws.app.state.agent_console.typed(ws.path_params["agent_id"])
         elif message["type"] == "resize":
             viewer.resize(*validate_size(message["columns"], message["rows"]))
 
