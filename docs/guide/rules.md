@@ -19,6 +19,8 @@ Two pieces are enough:
 The rules then hold everywhere: messages, group messages, replies, files and handoffs. The list of
 agents that an agent reads shows only the ones that it can reach, and what it can do there.
 
+The [group](agents.md#groups) of an agent is not a rule. It only puts agents together in your lists.
+
 You are outside these rules. You always reach every agent, and every agent can answer you.
 
 ## What an agent may do in Nexus
@@ -38,6 +40,9 @@ A policy can require your approval for a message or a handoff. Turn on **Ask for
 
 A guardrail examines the text of messages. It can refuse, for example, a message with a secret. See
 **Advanced → Rules → Guardrails**.
+
+A guardrail can apply to all agents, to a capability or to an agent group of that page. These agent groups are only for guardrails.
+The groups of the page **Agents** are only for the order of your lists.
 
 ## Limits that are always on
 

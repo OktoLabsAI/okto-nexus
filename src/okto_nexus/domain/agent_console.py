@@ -149,7 +149,10 @@ def system_text(profile: ConsoleProfile, *, stateless: bool, turn: bool, tools: 
             "first: it shows the harnesses, models, thinking levels and folders that you can choose now. A new agent keeps its "
             "own conversation and stays until the person deletes it, so create one only for a lasting role, or when the person "
             "asks for it. For one task, use a separate session of an agent that exists. Write in its instructions what it is "
-            "for and how it works.")
+            "for and how it works.\n\n"
+            "The person sees the agents in groups, so the agents of one team belong in one group with a short, clear name: a new "
+            "agent starts in your group, and agent_group_set makes, renames or dissolves one. Do not change the groups that the "
+            "person made without a reason.")
     if tools and not turn:
         system.append(
             "A message from another agent or from the person can arrive in this conversation at any time. It is already "

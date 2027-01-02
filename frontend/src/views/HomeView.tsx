@@ -7,11 +7,13 @@ import {messageContent, workState} from '../chatPresentation';
 import {AgentAvatar, HarnessTag} from '../components/AgentAvatar';
 import {FirstAgent} from '../components/FirstAgent';
 import {TeamMap} from '../components/TeamMap';
+import {GroupChips, TeamViewSwitch} from '../components/TeamViewChoice';
 import {agentColor} from '../graph/agentColor';
 import {useGlidingRows, useTeamMoments} from '../hooks/useTeamMoments';
 import {useLatest} from '../hooks/useLatest';
-import {agentRow, type Mark} from '../teamMoments';
-import {activeAgents, amount, dayLine, elapsed, teamPairs, teamRows, type TeamRow, type TeamTask, type TeamWork} from '../teamPresentation';
+import {useTeamView} from '../hooks/useTeamView';
+import {agentRow, type Mark, type Moment} from '../teamMoments';
+import {activeAgents, amount, dayLine, elapsed, MAP_AGENTS, teamPairs, teamRows, type TeamPair, type TeamRow, type TeamTask, type TeamWork} from '../teamPresentation';
 import './HomeView.css';
 
 const AGENTS_MS = 3000, TEAM_MS = 15_000;
@@ -56,12 +58,14 @@ export function HomePage({people, team, talk, error, waiting, onRetry, onCreate,
   people: People | null; team: TeamSnapshot | null; talk: Talk; error: string | null; waiting: number; onRetry: () => void;
 } & Actions) {
   const present = useMemo(() => people && teamRows(people.consoles, people.agents), [people]);
-  const {playing, said, marks} = useTeamMoments(team, present), nowList = useGlidingRows<HTMLUListElement>(), workList = useGlidingRows<HTMLUListElement>(), talkList = useGlidingRows<HTMLUListElement>();
+  const shows = useRef<(moment: Moment) => boolean>(() => true), {playing, said, marks} = useTeamMoments(team, present, shows), nowList = useGlidingRows<HTMLUListElement>(), workList = useGlidingRows<HTMLUListElement>(), talkList = useGlidingRows<HTMLUListElement>();
   const rows = present ?? [], ids = new Set(rows.map(row => row.id));
   const known = identities(people?.agents ?? [], people?.consoles ?? []);
   const who = (id: string) => id === 'operator' ? {...known(id), name: 'you'} : known(id);
   const only = rows.length === 1 ? rows[0] : null, work = team ? [...team.work.active, ...team.work.ended] : [];
   const pairs = teamPairs(team?.links ?? [], id => ids.has(id)), numbers = team && dayLine(pairs, team.work.completed);
+  const view = useTeamView(rows, pairs, team, {playing, said});
+  shows.current = view.shows;
   return <div className="h-full overflow-y-auto p-4 md:p-6" data-testid="home-view">
     <header className="mb-5 flex flex-wrap items-baseline gap-x-4 gap-y-1"><h1 className="mr-auto font-display text-lg font-semibold">Home</h1>
       {numbers && <p className={`home-numbers text-sm text-surface-500 ${marks.numbers ? 'home-numbers-new' : ''}`}>{numbers}</p>}</header>
@@ -86,12 +90,22 @@ export function HomePage({people, team, talk, error, waiting, onRetry, onCreate,
           {talk.items.map(message => <Exchange key={message.message_id} message={message} change={changing(message.message_id, undefined, who(message.from_agent_id))} who={who} onChat={() => onChat(only.id)}/>)}</ul>
           : <p className="flex min-h-16 items-center gap-3 px-4 py-3 text-sm text-surface-500"><span className="mr-auto">What you and {only.identity.name} write appears here.</span>
             <button className="btn btn-secondary shrink-0" onClick={() => onChat(only.id)}><MessageSquare size={15}/>Message</button></p>}
-      </Section> : <Section title="Between agents">
-        {pairs.length > 0 && <div className="border-b border-surface-200 p-3 last:border-b-0 dark:border-surface-700"><TeamMap rows={rows} pairs={pairs} who={who} onOpen={onChat} playing={playing} said={said}/></div>}
-        {pairs.length + team.exchanges.length === 0 && <p className="px-4 py-3 text-sm text-surface-500">What agents write to each other appears here. There is nothing from the last 24 hours.</p>}
-        {team.exchanges.length > 0 && <ul ref={talkList} className="divide-y divide-surface-200 dark:divide-surface-700" data-testid="team-exchanges">
-          {team.exchanges.map(message => <Exchange key={message.message_id} message={message} change={changing(message.message_id, marks[message.message_id], who(message.from_agent_id))} who={who} onChat={onChat}/>)}</ul>}</Section>}</div>}
+      </Section> : <Section title="Between agents" action={view.sections.length > 0 && <TeamViewSwitch grouped={view.grouped} onChoose={view.show}/>}>
+        {view.grouped && view.sections.length > 1 && <GroupChips sections={view.sections} choice={view.choice} onToggle={view.toggle} onClear={view.clear}/>}
+        {view.pairs.length > 0 && <div className="border-b border-surface-200 p-3 last:border-b-0 dark:border-surface-700"><TeamMap key={view.key} rows={view.rows} pairs={view.pairs} groups={view.groups} who={who} onOpen={onChat} playing={view.playing} said={view.said}/>
+          {view.grouped && (view.choice.length > 0 || view.rows.length > MAP_AGENTS) && <p className="text-center text-xs text-surface-500">{inChoice(view)}</p>}</div>}
+        {view.pairs.length + view.exchanges.length === 0 && <p className="px-4 py-3 text-sm text-surface-500">{view.grouped && view.choice.length ? inChoice(view) : 'What agents write to each other appears here. There is nothing from the last 24 hours.'}</p>}
+        {view.exchanges.length > 0 && <ul ref={talkList} className="divide-y divide-surface-200 dark:divide-surface-700" data-testid="team-exchanges">
+          {view.exchanges.map(message => <Exchange key={message.message_id} message={message} change={changing(message.message_id, marks[message.message_id], who(message.from_agent_id))} who={who} onChat={onChat}/>)}</ul>}</Section>}</div>}
   </div>;
+}
+
+/** What the chosen groups wrote, and what the map leaves out. */
+function inChoice({pairs, outside, rows, choice, groups = []}: {pairs: TeamPair[]; outside: number; rows: TeamRow[]; choice: string[]; groups?: unknown[]}): string {
+  const count = pairs.reduce((sum, pair) => sum + pair.count, 0), others = outside ? `${amount(outside, count ? 'more message' : 'message')} with agents of other groups` : '';
+  if (!count) return `No messages between these agents in the last 24 hours.${others ? ` There ${outside === 1 ? 'is' : 'are'} ${others}.` : ''}`;
+  return [rows.length > MAP_AGENTS ? `The map has room for ${MAP_AGENTS} of ${rows.length} agents.${groups.length > 1 ? ` Choose ${choice.length ? 'fewer ' : ''}groups to see the others.` : ''}` : '',
+    choice.length ? [amount(count, 'message'), others].filter(Boolean).join(' · ') : ''].filter(Boolean).join(' ');
 }
 
 const Problem = ({children, className, onRetry}: {children: string; className: string; onRetry: () => void}) =>
@@ -101,7 +115,7 @@ const Problem = ({children, className, onRetry}: {children: string; className: s
 const SeeAll = ({onClick}: {onClick: () => void}) => <button className="text-xs font-medium text-accent-700 hover:underline dark:text-accent-300" onClick={onClick}>See all</button>;
 
 const Section = ({title, action, children}: {title: string; action?: ReactNode; children: ReactNode}) =>
-  <section className="panel min-w-0 overflow-hidden" aria-label={title}><h2 className="flex items-center border-b border-surface-200 px-4 py-2.5 text-sm font-semibold dark:border-surface-700"><span className="mr-auto">{title}</span>{action}</h2>{children}</section>;
+  <section className="panel min-w-0 overflow-hidden" aria-label={title}><div className="flex items-center border-b border-surface-200 px-4 py-2.5 text-sm font-semibold dark:border-surface-700"><h2 className="mr-auto">{title}</h2>{action}</div>{children}</section>;
 
 const DOTS: Record<TeamRow['doing'], string> = {asks: 'bg-amber-500', working: 'bg-emerald-500', ready: 'bg-surface-400', away: 'bg-transparent ring-1 ring-inset ring-surface-400'};
 
@@ -111,7 +125,7 @@ function Now({row, change: {mark, ...change}, who, onChat, onTerminal}: {row: Te
   return <li {...change} className={`flex items-start gap-3 px-4 py-3 ${mark}`} data-testid={`now-${row.id}`} data-doing={row.doing}>
     <AgentAvatar agent={row.identity} size={40} working={row.doing === 'working'} className={row.doing === 'away' ? 'opacity-60' : ''}/>
     <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onChat(row.id)} title={`Open the conversation with ${row.identity.name}`}>
-      <span className="flex min-w-0 items-center gap-2"><span className="truncate text-sm font-semibold">{row.identity.name}</span><span className="flex shrink-0"><HarnessTag identity={row.identity}/></span></span>
+      <span className={`flex min-w-0 items-center gap-x-2 ${row.group ? 'flex-wrap' : ''}`}><span className="truncate text-sm font-semibold">{row.identity.name}</span><span className={row.group ? 'flex min-w-0 max-w-full' : 'flex shrink-0'}><HarnessTag identity={row.identity}>{row.group && <span className="truncate" title={row.group}>{row.identity.harness.label ? '· ' : ''}{row.group}</span>}</HarnessTag></span></span>
       {(!busy || row.doing === 'asks' || (!own[0]?.text && separate.length === 0)) && <State row={row} time={row.doing === 'asks' ? time : ''}/>}
       {own.map((task, index) => task.text && <Task key={index} task={task} who={who} time={row.doing === 'asks' ? '' : time}/>)}
       {separate.map((task, index) => <Task key={`s${index}`} task={task} who={who} time={elapsed(task.since)}/>)}</button>

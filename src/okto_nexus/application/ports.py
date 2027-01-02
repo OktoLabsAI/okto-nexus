@@ -520,6 +520,14 @@ class AgentRepo(Protocol):
         """
         ...
 
+    def set_group(self, uow: UnitOfWork, *, agent_ids: Sequence[str], group: str | None) -> None:
+        """Overwrite the group in the lists of the person (migration 204); ``None`` = no group."""
+        ...
+
+    def groups(self, uow: UnitOfWork) -> dict[str, str]:
+        """The group of each agent that has one, by agent id, the earliest change of a group first."""
+        ...
+
     def set_avatar(self, uow: UnitOfWork, *, agent_id: str, avatar: str | None) -> None:
         """Overwrite the agent's face (migration 195); ``None`` = a face from the id."""
         ...

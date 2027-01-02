@@ -12,7 +12,9 @@ want:
 
 > Show me what each agent may do.
 
-It can create and change agents, permissions, tags, policies, guardrails, communication styles,
+> Put Atlas and Nova in the group Backend.
+
+It can create and change agents, their groups, permissions, tags, policies, guardrails, communication styles,
 settings and computers.
 
 ![The Administrator asks for permission for eight changes](../assets/administrator.jpg)

@@ -2,6 +2,23 @@
 
 All notable changes to Okto Nexus are documented in this file.
 
+## 0.7.2 - Unreleased
+
+Database migration 204.
+
+### Groups of agents
+
+- Give agents a group, for example one for each team. A group is only a name that puts them together in the lists. It changes
+  no rule, permission or message. See [Groups](docs/guide/agents.md#groups).
+- Open and close each group on **Agents** and in **Conversations**. On **Home**, choose between **All agents**, which is the map as
+  before, and **By group**.
+- Let agents that may create other agents keep the groups in order. A new agent starts in the group of its creator, and the
+  creator can make, rename and dissolve groups with the new tool `agent_group_set`. It sees only the agents that it can reach or
+  that it created. All other agents do not see groups.
+- Ask the Administrator for groups: "Put Atlas and Nova in the group Backend". It does this without a question.
+- Read and change groups over HTTP: the field `group` of an agent, and `PUT /api/v1/agents/group` for several agents at once.
+  The mobile app may use it too.
+
 ## 0.7.1 - 2027-01-02
 
 No database migration. Core is 0.0.21 and Connector is 0.0.21.

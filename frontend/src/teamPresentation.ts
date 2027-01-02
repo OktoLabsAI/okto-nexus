@@ -16,7 +16,7 @@ export interface TeamWork {handoff_id: string; status: string; from: string; to:
 
 export type Doing = 'asks' | 'working' | 'ready' | 'away';
 export interface TeamTask {text: string | null; from: string; separate: boolean; since: string | null}
-export interface TeamRow {id: string; identity: AgentIdentity; doing: Doing; text: string; since: string | null; tasks: TeamTask[]; terminal: boolean}
+export interface TeamRow {id: string; identity: AgentIdentity; doing: Doing; text: string; since: string | null; tasks: TeamTask[]; terminal: boolean; group: string | null}
 
 const ORDER: Doing[] = ['asks', 'working', 'ready', 'away'];
 
@@ -24,7 +24,7 @@ const ORDER: Doing[] = ['asks', 'working', 'ready', 'away'];
 export function teamRows(consoles: ConsoleAgent[], agents: AgentRow[], now = Date.now()): TeamRow[] {
   const who = identities(agents, consoles), own = new Map(consoles.map(item => [item.agent_id, item]));
   return activeAgents(agents).map((agent): TeamRow => {
-    const item = own.get(agent.agent_id), base = {id: agent.agent_id, identity: who(agent.agent_id), terminal: !!item};
+    const item = own.get(agent.agent_id), base = {id: agent.agent_id, identity: who(agent.agent_id), terminal: !!item, group: agent.group ?? null};
     if (!item) {
       const seen = mcpActivity(agent, now);
       return {...base, doing: seen.live ? 'ready' : 'away', text: seen.text, since: null, tasks: []};

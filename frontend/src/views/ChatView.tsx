@@ -1,13 +1,15 @@
-import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode} from 'react';
+import {useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode} from 'react';
 import {ArrowRight, ClipboardList, LoaderCircle, MessageCircleDashed, MessagesSquare, SendHorizontal, SquareTerminal, Users} from 'lucide-react';
 import {api, type AgentRow, type ConversationPeer, type MessageRow, type RuntimeFailure} from '../api';
 import {agentConsoleApi, type ConsoleAgent, type ConsoleList} from '../agentConsoleApi';
 import {agentActivity, conversationLabel, isWorking} from '../agentConsolePresentation';
+import {groupSections, sectionName} from '../agentGroups';
 import {identities, type AgentIdentity} from '../agentIdentity';
 import {askOptions, asksNow, chatStatus, contactList, continues, messageContent, otherRecipients, separateLine, separateSessions, workingLine, type Contact} from '../chatPresentation';
 import {AgentAvatar, HarnessTag} from '../components/AgentAvatar';
 import {CopyMessageButton} from '../components/CopyMessageButton';
 import {DeliveryFailure} from '../components/DeliveryFailure';
+import {consoleState, GroupHeading} from '../components/GroupHeading';
 import {Markdown} from '../components/Markdown';
 import {AttachButton, AttachedFiles, MessageFiles, useAttachments, type Attachments} from '../components/MessageFiles';
 import {NativeQuestions} from '../components/NativeQuestions';
@@ -15,6 +17,8 @@ import {agentColor} from '../graph/agentColor';
 import {mcpActivity} from '../mcpConnection';
 import {wordsWithFiles} from '../messageFiles';
 import {useFollowEnd} from '../hooks/useFollowEnd';
+import {useClosedGroups} from '../hooks/useGroupMemory';
+import {useOpenRow} from '../hooks/useOpenRow';
 
 const PAGE = 30, /** Nexus gives no more messages in one answer. */ MOST = 200;
 /** Not an agent: the person writes to several agents at once. */
@@ -49,6 +53,12 @@ export function ChatView({selected, onSelect, liveTick, onOpenTerminal, onAgents
   const who = useMemo(() => identities(agents ?? [], consoles?.items), [consoles, agents]);
   const everyone = selected === EVERYONE && contacts.length > 1;
   const current = contacts.find(item => item.id === selected) ?? contacts[0];
+  const sections = useMemo(() => groupSections(contacts, item => item.agent.group), [contacts]), groups = useClosedGroups('conversations', sections.map(section => section.key));
+  // The list shows the conversation that opens, and its group opens too when the person chose it, also on another page.
+  const listId = useId(), here = everyone ? EVERYONE : current?.id, list = useOpenRow<HTMLElement>(here, sections, () => {
+    const section = sections.find(item => item.agents.some(agent => agent.id === here));
+    if (section && here === selected && !groups.isOpen(section.key)) groups.change(section.key, true);
+  });
   if (!agents && !error) return <p className="p-6 text-sm text-surface-500">Loading…</p>;
   if (!current) return <div className="p-6" data-testid="chat-view">
     {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p> : <div className="panel mx-auto mt-10 max-w-md p-8 text-center">
@@ -57,17 +67,24 @@ export function ChatView({selected, onSelect, liveTick, onOpenTerminal, onAgents
       <p className="mb-5 mt-1 text-sm text-surface-500">Create an agent, or connect a harness that already runs. Then write to it here.</p>
       <button className="btn btn-primary" onClick={onAgents}>Go to Agents</button></div>}
   </div>;
+  const contactRow = (item: Contact) => {
+    const state = status(item), open = item.id === here;
+    return <button key={item.id} type="button" aria-current={open ? 'true' : undefined} onClick={() => onSelect(item.id)} className={contactStyle(open)}>
+      <AgentAvatar agent={item.identity} size={36} badge live={state.live} className="mr-1"/>
+      <span className="min-w-0"><span className="block truncate font-medium">{item.name}</span>
+        <span className="block truncate text-xs text-surface-500">{item.lastAt ? conversationLabel(item.lastAt) : state.text}</span></span></button>;
+  };
   return <div className="flex h-full min-h-0 flex-col md:flex-row" data-testid="chat-view">
-    <nav aria-label="Agents" className="flex shrink-0 gap-1 overflow-x-auto border-b border-surface-200 p-2 dark:border-surface-700 md:w-60 md:flex-col md:overflow-y-auto md:border-b-0 md:border-r">
+    <nav ref={list} aria-label="Agents" className="flex shrink-0 gap-1 overflow-x-auto border-b border-surface-200 p-2 dark:border-surface-700 md:w-60 md:flex-col md:overflow-y-auto md:border-b-0 md:border-r">
       {contacts.length > 1 && <button type="button" aria-current={everyone ? 'true' : undefined} onClick={() => onSelect(EVERYONE)} className={contactStyle(everyone)}>
         <span className="mr-1 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-surface-200 text-surface-600 dark:bg-surface-700 dark:text-surface-300"><Users size={17} aria-hidden="true"/></span>
         <span className="font-medium">All agents</span></button>}
-      {contacts.map(item => {
-        const state = status(item), here = !everyone && item.id === current.id;
-        return <button key={item.id} type="button" aria-current={here ? 'true' : undefined} onClick={() => onSelect(item.id)} className={contactStyle(here)}>
-          <AgentAvatar agent={item.identity} size={36} badge live={state.live} className="mr-1"/>
-          <span className="min-w-0"><span className="block truncate font-medium">{item.name}</span>
-            <span className="block truncate text-xs text-surface-500">{item.lastAt ? conversationLabel(item.lastAt) : state.text}</span></span></button>;
+      {sections.length === 0 ? contacts.map(contactRow) : sections.map((section, index) => {
+        // The open conversation stays in the list, also when its group is closed.
+        const open = groups.isOpen(section.key), shown = open ? section.agents : section.agents.filter(item => item.id === here);
+        return <div key={section.key} role="group" aria-label={sectionName(section)} className="flex shrink-0 gap-1 max-md:border-l max-md:border-surface-200 max-md:pl-1 max-md:dark:border-surface-700 md:mt-2 md:flex-col" data-testid="contact-group">
+          <GroupHeading compact section={section} states={section.agents.map(item => consoleState(item.console))} open={open} controls={`${listId}-${index}`} onToggle={() => groups.change(section.key, !open)}/>
+          <div id={`${listId}-${index}`} className="contents">{shown.map(contactRow)}</div></div>;
       })}</nav>
     {everyone ? <Everyone contacts={contacts} who={who} liveTick={liveTick} onChanged={load} onFiles={onFiles}/>
       : <Thread key={current.id} contact={current} contacts={contacts} who={who} allowed={!!consoles?.allowed} liveTick={liveTick} onChanged={load} onOpenTerminal={onOpenTerminal} onFiles={onFiles}/>}

@@ -631,6 +631,8 @@ export interface AgentRow {
   color: string | null;
   // "face:okto", "symbol:bug" or null = a face from the id.
   avatar: string | null;
+  // The name that puts it together with others in the lists. It has no other effect.
+  group?: string | null;
 }
 
 export interface AgentRuntimeOverview {
@@ -1304,12 +1306,16 @@ export const api = {
       // explicit null resets to auto-by-identity, omitted leaves it unchanged.
       color?: string | null;
       avatar?: string | null;
+      group?: string | null;
     },
   ) =>
     call<AgentRow>(`/api/v1/agents/${encodeURIComponent(agentId)}`, {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
+  /** Make a group, rename it (all its agents with the new name), or dissolve it (null). */
+  setGroup: (agents: string[], group: string | null) =>
+    call<unknown>("/api/v1/agents/group", {method: "PUT", body: JSON.stringify({agents, group})}),
   presets: () => call<PresetsPayload>("/api/v1/presets"),
   createPreset: (body: {
     name: string;

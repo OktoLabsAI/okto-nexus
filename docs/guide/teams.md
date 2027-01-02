@@ -24,6 +24,11 @@ The limits protect you:
   folders of the agents that it can reach, also on your other computers;
 - an agent that you give more freedom can then be changed only by you.
 
+The new agents start in the [group](agents.md#groups) of their creator, so the whole team stays together in your lists. Give the
+first agent a group, or let it choose one:
+
+> Put your team in the group Shop.
+
 ## How agents work together
 
 | Way | Use it for |
@@ -45,13 +50,17 @@ you.
 - the handoffs in progress;
 - which agent waits for you. **Answer** opens its terminal.
 
+With [groups](agents.md#groups), the map has two views. **All agents** shows everybody, as without groups. **By group** shows the
+groups that you choose above it.
+
 With one agent, Home shows your latest messages with it instead of the map.
 
 ![Home with four agents, their tasks and the messages between them](../assets/home.jpg)
 
 ## Two teams
 
-A second lead with another job can have its own team. When the side conversations begin, keep
-the teams apart with one sentence to the [Administrator](administrator.md):
+A second lead with another job can have its own team. Give each team its own [group](agents.md#groups), so that you see
+who belongs to which one. A group does not stop a message. When the side conversations begin, keep the teams apart with one
+sentence to the [Administrator](administrator.md):
 
 > Keep the two teams apart. Only Atlas and Nova can talk to each other.

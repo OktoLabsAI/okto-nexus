@@ -7,8 +7,10 @@ from nexus_connector_core.console.harness import HARNESS_LABELS, PERMISSION_MODE
 
 from .agent_guard_carry import agent_edit
 from .capabilities import CapabilityCatalogService
+from .list_groups import put_in_group, shown_groups
 from ..domain.agent_console import agent_id_from_name
 from ..domain.approvals import OPERATOR_AGENT_ID, is_reserved_agent_id
+from ..domain.list_groups import group_name
 from ..domain.permissions import validate_permission_flags
 from ..domain.routing import normalize_capabilities
 from ..domain.tag_selector import reachable
@@ -32,7 +34,7 @@ def require_available_id(deps, uow, agent_id):
 
 
 def create_agent_in_uow(deps, uow, auth, *, agent_id, role=None, capabilities=None,
-                        metadata=None, color=None, avatar=None, permissions=None, preset_id=None):
+                        metadata=None, color=None, avatar=None, group=None, permissions=None, preset_id=None):
     """The authenticated operator caller owns authorization and the transaction.
 
     Creation never adopts an existing identity. The canonical key issuer returns
@@ -51,6 +53,8 @@ def create_agent_in_uow(deps, uow, auth, *, agent_id, role=None, capabilities=No
                           metadata=metadata, color=color)
     if avatar is not None:
         agents.set_avatar(uow, agent_id=agent.agent_id, avatar=avatar)
+    if group is not None:
+        put_in_group(agents, uow, [agent.agent_id], group)
     if permissions is not None or preset_id is not None:
         agents.set_permissions(uow, agent_id=agent.agent_id, permissions=permissions, preset_id=preset_id)
     plaintext = auth.issue_key(uow, agent_id=agent.agent_id)
@@ -105,8 +109,11 @@ class AgentCreation:
     """What an agent can do when the person let it create other agents.
 
     A new agent gets the same access as its creator: permissions, policies, tags,
-    capabilities and groups. It never gets more freedom, and it cannot create agents
-    itself. The creator can change the agents that it created, and no other one.
+    capabilities and guardrail groups. It never gets more freedom, and it cannot create
+    agents itself. The creator can change the agents that it created, and no other one.
+
+    The groups in the lists of the person are only names. The creator can set the one of
+    each agent that it knows, and it does not learn that others exist.
     """
 
     def __init__(self, deps, *, auth, console, repository) -> None:
@@ -121,6 +128,15 @@ class AgentCreation:
         others = [place for place in self._console.places(uow) if place[0].agent_id != agent_id and reachable(agent, place[0])
                   ] if profile.creates_elsewhere else []
         return _Creator(agent, profile, [(agent, profile.machine_id, own), *others])
+
+    def _known(self, uow, agent) -> set[str]:
+        """What ``agent_list`` shows to it, and the agents that it created."""
+        created = {profile.agent_id for profile, _ in self._repository.profiles(uow) if profile.created_by == agent.agent_id}
+        return {other.agent_id for other in self._deps.repos.agents.list(uow) if other.agent_id in created or reachable(agent, other)}
+
+    def _groups(self, uow, agent) -> dict[str, str]:
+        known = self._known(uow, agent)
+        return shown_groups({agent_id: group for agent_id, group in self._deps.repos.agents.groups(uow).items() if agent_id in known})
 
     def _read(self, read):
         with self._deps.connection_factory.unit_of_work(write=False) as uow:
@@ -142,9 +158,9 @@ class AgentCreation:
             creator = self._creator(uow, creator_id)
             created = [(profile, folder, self._deps.repos.agents.get(uow, profile.agent_id))
                        for profile, folder in self._repository.profiles(uow) if profile.created_by == creator_id]
-            return creator, created
+            return creator, created, self._groups(uow, creator.agent)
 
-        creator, created = await asyncio.to_thread(self._read, read)
+        creator, created, group_of = await asyncio.to_thread(self._read, read)
         used = frozenset(machine_id for _, machine_id, _ in creator.places)
         computers, never = [], {}
         for item in await self._console.options(creator.places, harness=harness, only=used):
@@ -155,8 +171,12 @@ class AgentCreation:
                 else:
                     offered.append({name: value for name, value in found.items() if name != "permission_modes"})
             computers.append(item | {"computer_id": item["computer_id"] or NEXUS_COMPUTER, "harnesses": offered})
-        return {"you": self._said(creator.profile, creator.folder), "computers": computers,
-                "you_created": [self._said(profile, folder) | {"name": (agent.metadata or {}).get("display_name") or agent.agent_id}
+        groups: dict[str, list[str]] = {}
+        for agent_id, group in group_of.items():
+            groups.setdefault(group, []).append(agent_id)
+        return {"you": self._said(creator.profile, creator.folder, group_of), "computers": computers,
+                "groups": [{"group": group, "agents": agents} for group, agents in groups.items()],
+                "you_created": [self._said(profile, folder, group_of) | {"name": (agent.metadata or {}).get("display_name") or agent.agent_id}
                                 for profile, folder, agent in created if agent is not None],
                 "you_can_create": max(0, MAX_CREATED - len(created)),
                 "note": "In each computer you can use its folders and every folder inside them."} | ({"not_for_you": never} if never else {})
@@ -166,9 +186,10 @@ class AgentCreation:
         return mode if mode in PERMISSION_MODES[harness] else None
 
     @staticmethod
-    def _said(profile, folder: str) -> dict[str, Any]:
+    def _said(profile, folder: str, group_of: dict[str, str]) -> dict[str, Any]:
         return {"agent_id": profile.agent_id, "harness": profile.harness, "model": profile.model, "thinking": profile.thinking,
-                "computer_id": profile.machine_id or NEXUS_COMPUTER, "project_root": folder}
+                "computer_id": profile.machine_id or NEXUS_COMPUTER, "project_root": folder,
+                "group": group_of.get(profile.agent_id)}
 
     async def _place(self, creator: _Creator, project_root: str | None, computer_id: str | None, *, now: tuple[str | None, str]):
         """``(computer, folder)``. ``now`` is where the agent is without a choice."""
@@ -193,7 +214,9 @@ class AgentCreation:
     # -- creation ----------------------------------------------------------
 
     async def create(self, creator_id: str | None, *, name: str, instructions: str, harness: str | None = None, model: str | None = None,
-                     thinking: str | None = None, project_root: str | None = None, computer_id: str | None = None) -> dict[str, Any]:
+                     thinking: str | None = None, project_root: str | None = None, computer_id: str | None = None,
+                     group: str | None = None) -> dict[str, Any]:
+        """Without a group it gets the one of its creator, because this is how a team appears. An empty text is none."""
         creator = await asyncio.to_thread(self._read, lambda uow: self._creator(uow, creator_id))
         profile = creator.profile
         harness = harness or profile.harness
@@ -203,10 +226,10 @@ class AgentCreation:
         await self._console.check_choice(harness, machine_id, model=profile.model if like else model, thinking=thinking, chosen=not like)
         if like:
             model, thinking = profile.model, thinking or profile.thinking
-        return await asyncio.to_thread(self._create, creator_id, name, folder, dict(
+        return await asyncio.to_thread(self._create, creator_id, name, folder, group, dict(
             harness=harness, machine_id=machine_id, model=model or None, thinking=thinking or None, instructions=instructions))
 
-    def _create(self, creator_id: str, name: str, folder: str, definition: dict[str, Any]) -> dict[str, Any]:
+    def _create(self, creator_id: str, name: str, folder: str, group: str | None, definition: dict[str, Any]) -> dict[str, Any]:
         deps, repos = self._deps, self._deps.repos
         with deps.connection_factory.unit_of_work() as uow:
             creator = self._creator(uow, creator_id)  # The person can have changed it in the meantime.
@@ -224,12 +247,13 @@ class AgentCreation:
             if agent.comm_scope:
                 repos.agents.set_comm_scope(uow, agent_id=agent_id, comm_scope=agent.comm_scope)
             repos.policy_bindings.replace(uow, agent_id=agent_id, bindings=repos.policy_bindings.list_for_agent(uow, agent_id=creator_id))
-            for group in repos.agent_groups.list(uow):
-                if repos.agent_groups.get_member(uow, group_id=group.group_id, agent_id=creator_id) is not None:
-                    repos.agent_groups.add_member(uow, group_id=group.group_id, agent_id=agent_id)
+            for checked in repos.agent_groups.list(uow):
+                if repos.agent_groups.get_member(uow, group_id=checked.group_id, agent_id=creator_id) is not None:
+                    repos.agent_groups.add_member(uow, group_id=checked.group_id, agent_id=agent_id)
             profile = self._console.save(uow, agent_id=agent_id, project_root=folder, permission_mode=mode, answers_messages=True,
                                          accepts_calls=True, created_by=creator_id, **definition)
-        return self._said(profile, folder)
+            group_of = self._put(uow, agent, [agent_id], repos.agents.groups(uow).get(creator_id) if group is None else group)
+        return self._said(profile, folder, group_of)
 
     # -- changes -----------------------------------------------------------
 
@@ -246,10 +270,13 @@ class AgentCreation:
 
     async def change(self, creator_id: str | None, agent_id: str, *, name: str | None = None, instructions: str | None = None,
                      harness: str | None = None, model: str | None = None, thinking: str | None = None,
-                     project_root: str | None = None, computer_id: str | None = None) -> dict[str, Any]:
-        """``None`` keeps a value, and an empty model or thinking level is the default of the harness."""
-        if all(item is None for item in (name, instructions, harness, model, thinking, project_root, computer_id)):
+                     project_root: str | None = None, computer_id: str | None = None, group: str | None = None) -> dict[str, Any]:
+        """``None`` keeps a value. An empty model or thinking level is the default of the harness, and an empty group is none."""
+        if all(item is None for item in (name, instructions, harness, model, thinking, project_root, computer_id, group)):
             raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "Send at least one value that changes.", {})
+        group_name(group)  # A wrong name must not end a terminal first.
+        if all(item is None for item in (name, instructions, harness, model, thinking, project_root, computer_id)):
+            return await asyncio.to_thread(self._label, creator_id, agent_id, group)
         creator, _, profile, folder = await asyncio.to_thread(self._read, lambda uow: self._created(uow, creator_id, agent_id))
         harness = harness or profile.harness
         self._check_harness(creator, harness, self._mode(profile.permission_mode, harness) if harness in HARNESS_LABELS else None)
@@ -263,10 +290,11 @@ class AgentCreation:
             thinking = profile.thinking
         if moves:
             await self._console.retire(agent_id)  # Its terminal is on the computer that it leaves.
-        return await asyncio.to_thread(self._change, creator_id, agent_id, name, instructions, folder, dict(
+        return await asyncio.to_thread(self._change, creator_id, agent_id, name, instructions, folder, group, dict(
             harness=harness, machine_id=machine_id, model=model or None, thinking=thinking or None))
 
-    def _change(self, creator_id: str, agent_id: str, name, instructions, folder: str, definition: dict[str, Any]) -> dict[str, Any]:
+    def _change(self, creator_id: str, agent_id: str, name, instructions, folder: str, group: str | None,
+                definition: dict[str, Any]) -> dict[str, Any]:
         with self._deps.connection_factory.unit_of_work() as uow:
             creator, agent, profile, _ = self._created(uow, creator_id, agent_id)
             creator.require_place(definition["machine_id"], folder)
@@ -281,4 +309,25 @@ class AgentCreation:
                 accepts_calls=profile.accepts_calls, nexus_tools=profile.nexus_tools, creates_agents=profile.creates_agents,
                 creates_elsewhere=profile.creates_elsewhere, created_by=profile.created_by,
                 instructions=profile.instructions if instructions is None else instructions, **definition)
-        return self._said(saved, folder)
+            group_of = self._put(uow, creator.agent, [] if group is None else [agent_id], group)
+        return self._said(saved, folder, group_of)
+
+    # -- groups ------------------------------------------------------------
+
+    def _label(self, creator_id: str | None, agent_id: str, group: str) -> dict[str, Any]:
+        """It needs no folder and no computer, so it also works while they are away."""
+        with self._deps.connection_factory.unit_of_work() as uow:
+            creator, _, profile, folder = self._created(uow, creator_id, agent_id)
+            return self._said(profile, folder, self._put(uow, creator.agent, [agent_id], group))
+
+    def _put(self, uow, caller, agent_ids: list[str], group: str | None) -> dict[str, str]:
+        """The group of each agent that the caller knows, after the change."""
+        if agent_ids:
+            put_in_group(self._deps.repos.agents, uow, agent_ids, group, known=self._known(uow, caller))
+        return self._groups(uow, caller)
+
+    def put(self, creator_id: str | None, agent_ids: list[str], group: str | None) -> dict[str, Any]:
+        """Only the label of these agents, for all or for none of them. So their freedom and their folders do not matter."""
+        with self._deps.connection_factory.unit_of_work() as uow:
+            group_of = self._put(uow, self._creator(uow, creator_id).agent, agent_ids, group)
+        return {"agent_ids": list(dict.fromkeys(agent_ids)), "group": group_of.get(agent_ids[0])}

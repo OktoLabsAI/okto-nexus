@@ -55,6 +55,7 @@ from ..errors import ErrorCode, OktoNexusError
 from .agent_console_keys import ConsoleKeys
 from .agent_options import agent_options, refuse_unknown
 from .console_errors import console_errors, is_offline
+from .list_groups import shown_groups
 from .ports import AgentConsoleRepository, Clock, ConsoleMachine, ConsoleMachines
 
 #: How long the first list after a start waits for the installed harnesses.
@@ -284,7 +285,7 @@ class AgentConsoleService:
     def _describe(self, rows) -> list[dict[str, Any]]:
         result, machines = [], self._machines.all()
         with self._factory.unit_of_work(write=False) as uow:
-            avatars = self._agents.avatars(uow)
+            avatars, groups = self._agents.avatars(uow), shown_groups(self._agents.groups(uow))
             counts = self._repository.turn_counts(uow, since=iso_plus(self._clock.now_iso(), -TURN_WINDOW_SECONDS))
             for profile, project, agent, sessions in rows:
                 agent_id, machine = profile.agent_id, machines.get(profile.machine_id)
@@ -295,6 +296,7 @@ class AgentConsoleService:
                     "active": agent.is_active,
                     "color": agent.color,
                     "avatar": avatars.get(agent_id),
+                    "group": groups.get(agent_id),
                     "harness_label": HARNESS_LABELS.get(profile.harness, profile.harness),
                     "project": project,
                     "machine": None if profile.machine_id is None else {
