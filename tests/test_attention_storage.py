@@ -33,6 +33,11 @@ def rows(factory, table):
         return [dict(row) for row in uow.connection.execute('SELECT * FROM "' + table + '" ORDER BY rowid')]
 
 
+def old_columns(before, factory):
+    """The same tables now, without the columns that a later migration added."""
+    return {table: [{name: row[name] for name in (found[0] if found else row)} for row in rows(factory, table)] for table, found in before.items()}
+
+
 @pytest.mark.parametrize('baseline', [160, 161])
 def test_upgrade_from_160_preserves_canonical_rows_and_backfills_only_metadata(tmp_config, tmp_path, baseline):
     old = tmp_path / ('schema-' + str(baseline))
@@ -56,7 +61,7 @@ def test_upgrade_from_160_preserves_canonical_rows_and_backfills_only_metadata(t
         assert 165 in expected and 166 in expected
         assert MigrationRunner(factory).apply() == expected
         assert rows(factory, 'server_effective_policy') == []
-        assert {table: rows(factory, table) for table in tables} == before
+        assert old_columns(before, factory) == before
         anchors = rows(factory, 'attention_operation_epochs')
         assert all(anchor in anchors for anchor in previous_anchors)
         delivery = [anchor for anchor in anchors if anchor['source_type'] == 'message_delivery']
@@ -79,7 +84,7 @@ def test_upgrade_from_160_preserves_canonical_rows_and_backfills_only_metadata(t
         with pytest.raises(OktoNexusError) as error:
             MigrationRunner(factory, migrations_dir=old).apply()
         assert error.value.code == ErrorCode.MIGRATION_ERROR
-        assert {table: rows(factory, table) for table in tables} == before
+        assert old_columns(before, factory) == before
     finally:
         factory.close()
 

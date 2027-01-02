@@ -35,14 +35,14 @@ modules.clear();
 const {HomePage} = load(new URL('../src/views/HomeView.tsx', import.meta.url));
 
 const at = new Date().toISOString(), noop = () => {};
-const agent = agent_id => ({agent_id, is_active: true, metadata: {display_name: agent_id.toUpperCase()}, last_seen_at: null});
+const agent = (agent_id, group = null) => ({agent_id, is_active: true, metadata: {display_name: agent_id.toUpperCase()}, last_seen_at: null, group});
 const message = (from, to, preview) => ({message_id: `${from} ${to} ${preview}`, from_agent_id: from, deliveries: [{recipient_agent_id: to}], preview, created_at: at});
 const terminal = (agent_id, state) => ({agent_id, name: agent_id.toUpperCase(), harness: 'pi', harness_label: 'Pi', active: true, answering: false, calls: 0, waiting_messages: 0,
   answers_paused: false, conversations: [], open_conversation: 'x', machine: null, activity: {state, since: at, tasks: []}});
 const handoff = (from, to, text) => ({handoff_id: text, status: 'OPEN', from, to, text, created_at: at, updated_at: at});
-function page(ids, {messages = [], work = [], waiting = 0, talk = [], problem = null, allowed = true, consoles = []} = {}) {
+function page(ids, {messages = [], work = [], waiting = 0, talk = [], problem = null, allowed = true, consoles = [], groups = {}} = {}) {
   const links = messages.map(item => ({from: item.from_agent_id, to: item.deliveries[0].recipient_agent_id, count: 1, last_at: at}));
-  const html = renderToStaticMarkup(React.createElement(HomePage, {people: {allowed, consoles, agents: [agent('operator'), ...ids.map(agent)]}, talk: {items: talk, error: problem}, error: null, waiting,
+  const html = renderToStaticMarkup(React.createElement(HomePage, {people: {allowed, consoles, agents: [agent('operator'), ...ids.map(id => agent(id, groups[id]))]}, talk: {items: talk, error: problem}, error: null, waiting,
     team: {generated_at: at, window_hours: 24, links, exchanges: messages, work: {active: work, ended: [], active_total: work.length, completed: 0}},
     onRetry: noop, onCreate: noop, onChat: noop, onTerminal: noop, onAttention: noop, onHandoffs: noop}));
   return {html, map: html.includes('data-testid="team-map"'), panels: [...html.matchAll(/<section[^>]*aria-label="([^"]+)"/g)].map(found => found[1])};
@@ -85,6 +85,51 @@ test('what waits for the person is in the first panel', () => {
   assert.ok(html.indexOf('2 items need your attention.') > 0 && html.indexOf('2 items need your attention.') < html.indexOf('data-testid="now-a"'));
   // The agent that waits in its terminal is not one of them.
   assert.match(page(['a', 'b'], {waiting: 1, consoles: [terminal('a', 'asks')]}).html, />1 other item needs your attention\.</);
+});
+
+const remember = values => {window.localStorage = {getItem: key => JSON.stringify(values[key.replace('okto-nexus-', '')] ?? []), setItem() {}};};
+const talk = [message('a', 'b', 'One'), message('b', 'a', 'Two'), message('b', 'c', 'Three'), message('d', 'c', 'Four')];
+const between = html => html.slice(html.indexOf('data-testid="team-map"'), html.indexOf('</ul>', html.indexOf('data-testid="team-exchanges"')));
+const faces = html => [...html.matchAll(/title="Open the conversation with (\w)" class="team-map-agent/g)].map(found => found[1]);
+
+test('without a group Home says nothing about groups, and "All agents" is the same map with them', t => {
+  t.after(() => {delete window.localStorage;});
+  const plain = page(['a', 'b', 'c', 'd'], {messages: talk}), groups = {a: 'Web', c: 'Web', b: 'Api'};
+  assert.doesNotMatch(plain.html, /By group|Without a group|All agents/);
+  const grouped = page(['a', 'b', 'c', 'd'], {messages: talk, groups});
+  assert.match(grouped.html, /aria-pressed="true"[^>]*>All agents<.*aria-pressed="false"[^>]*>By group</);
+  assert.equal(between(grouped.html), between(plain.html));
+  assert.doesNotMatch(grouped.html, /team-group|group-chips/);
+  // The name stands after the harness in "Now".
+  assert.match(grouped.html, /title="Web">Web</);
+  // A page without a group ignores what the browser remembers.
+  remember({'home-view': ['groups'], 'home-groups': ['web']});
+  assert.equal(page(['a', 'b', 'c', 'd'], {messages: talk}).html, plain.html);
+});
+
+test('"By group" puts the groups side by side, and shows only the chosen ones', t => {
+  t.after(() => {delete window.localStorage;});
+  const groups = {a: 'Web', c: 'Web', b: 'Api'}, show = chosen => {remember({'home-view': ['groups'], 'home-groups': chosen}); return page(['a', 'b', 'c', 'd'], {messages: talk, groups}).html;};
+  const all = show([]), chips = html => [...html.slice(html.indexOf('group-chips')).matchAll(/aria-pressed="(\w+)"[^>]*>([^<]+)</g)].map(found => `${found[2]} ${found[1]}`);
+  assert.deepEqual([faces(all), [...all.matchAll(/<title>(\w+)</g)].map(found => found[1])], [['B', 'A', 'C', 'D'], ['Api', 'Web']]);
+  assert.deepEqual(chips(all).slice(0, 4), ['All groups true', 'Api false', 'Web false', 'Without a group false']);
+  const two = show(['web', 'api', 'removed']);
+  assert.deepEqual([faces(two), chips(two).slice(0, 3)], [['B', 'A', 'C'], ['All groups false', 'Api true', 'Web true']]);
+  assert.match(two, /3 messages · 1 more message with agents of other groups/); assert.doesNotMatch(two, />Four</);
+  const one = show(['web']);
+  assert.deepEqual([one.includes('team-map"'), faces(one)], [false, []]);
+  assert.match(one, /No messages between these agents in the last 24 hours\. There are 4 messages with agents of other groups\./);
+});
+
+test('the map gives advice only when other groups can help', t => {
+  t.after(() => {delete window.localStorage;});
+  const ids = [...'abcdefghijklmnop'], messages = ids.slice(1).map(id => message(id, 'a', id));
+  const show = (groups, chosen) => {remember({'home-view': ['groups'], 'home-groups': chosen}); return page(ids, {messages, groups}).html.match(/The map has room for.*?(?=<)/)?.[0];};
+  const one = Object.fromEntries(ids.map(id => [id, 'Web'])), two = {...one, o: 'Api', p: 'Docs'};
+  assert.equal(show(one, []), 'The map has room for 12 of 16 agents.');
+  assert.equal(show(two, ['web']), 'The map has room for 12 of 14 agents. 13 messages · 2 more messages with agents of other groups');
+  assert.equal(show(two, []), 'The map has room for 12 of 16 agents. Choose groups to see the others.');
+  assert.match(show(two, ['web', 'api']), /^The map has room for 12 of 15 agents\. Choose fewer groups to see the others\./);
 });
 
 test('a slow answer shows, an older one never replaces it, and an error stays until a good answer', async () => {

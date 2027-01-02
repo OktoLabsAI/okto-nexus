@@ -26,6 +26,9 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
   const closeButton = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const changed = useRef(onChanged); changed.current = onChanged;
+  /** The harness of this terminal. Somebody can give the agent another one while the window is open. */
+  const [harness, setHarness] = useState(agent.harness);
+  const latest = useRef(agent); latest.current = agent;
 
   useEffect(() => {
     const trigger = document.activeElement as HTMLElement | null;
@@ -34,6 +37,8 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
 
   useEffect(() => {
     let stopped = false, socket: WebSocket | null = null, timer = 0, failures = 0, replaying = false;
+    const {harness: runs, harness_label: label} = latest.current;
+    setHarness(runs);
     const terminal = new Terminal({cursorBlink: true, fontSize: 13, scrollback: 10_000, allowProposedApi: false,
       fontFamily: '"IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace', macOptionIsMeta: true,
       theme: {background: '#0b1120', foreground: '#e2e8f0', cursor: '#38bdf8', selectionBackground: '#33507a'}});
@@ -50,7 +55,7 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
         return false;
       }
       if (event.key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
-        if (event.type === 'keydown') {event.preventDefault(); send({type: 'input', data: newLineSequence(agent.harness)});}
+        if (event.type === 'keydown') {event.preventDefault(); send({type: 'input', data: newLineSequence(runs)});}
         return false;
       }
       return true;
@@ -85,7 +90,7 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
         if (message.type === 'ended' || message.type === 'gone') {
           ended = true;
           setAway(null);
-          setNotice(message.type === 'gone' ? 'The harness is not running.' : endedMessage(message.code, agent.harness_label));
+          setNotice(message.type === 'gone' ? 'The harness is not running.' : endedMessage(message.code, label));
           changed.current();
         }
       };
@@ -113,13 +118,13 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
       if (answering || offline) timer = window.setTimeout(() => setAttempt(value => value + 1), 3000);
     });
     return () => {stopped = true; window.clearTimeout(timer); observer.disconnect(); socket?.close(); terminal.dispose();};
-    // A conversation change or a new attempt starts a new terminal window.
-  }, [agent.agent_id, agent.harness, agent.harness_label, conversation, attempt]);
+    // A conversation change or a new attempt starts a new terminal window. Another harness waits for the person.
+  }, [agent.agent_id, conversation, attempt]);
 
   const show = useCallback((next: string) => {setNotice(null); setConversation(next); setAttempt(value => value + 1);}, []);
   const end = () => {agentConsoleApi.end(agent.agent_id).catch(error => setNotice((error as Error).message));};
   // The current conversation appears in the history only after its first message.
-  const earlier = agent.conversations.filter(item => item.id !== current);
+  const earlier = agent.conversations.filter(item => item.id !== current), moved = harness !== agent.harness;
   const identity = consoleIdentity(agent);
   return createPortal(<div className="agent-console-overlay">
     <section role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid="agent-console"
@@ -147,9 +152,9 @@ export function AgentConsole({agent, onClose, onChanged}: {agent: ConsoleAgent; 
         <p>{away === 'nexus' ? 'Nexus is not answering now. This window keeps trying.'
           : `${agent.machine?.name ?? 'The computer of this agent'} is not connected now. Its terminal continues there, and this window follows it again when the computer is back.`}</p></div>}
       {(notice || connecting) && <div className="agent-console-notice" role="status">
-        <p>{answering ? `${agent.name} is answering a message. The terminal opens when it finishes.` : notice ?? `Opening ${agent.harness_label}…`}</p>
+        <p>{answering ? `${agent.name} is answering a message. The terminal opens when it finishes.` : notice ?? `Opening ${agent.harness_label}…`}{moved && ` ${agent.name} uses ${agent.harness_label} now.`}</p>
         {answering ? <button type="button" onClick={() => {void agentConsoleApi.end(agent.agent_id).then(() => show('last'));}}>Stop it and open</button>
-          : notice && <button type="button" onClick={() => show(current ?? 'last')}>Open again</button>}
+          : notice && <button type="button" onClick={() => show(moved ? 'last' : current ?? 'last')}>{moved ? `Open ${agent.harness_label}` : 'Open again'}</button>}
       </div>}
     </section>
   </div>, document.body);

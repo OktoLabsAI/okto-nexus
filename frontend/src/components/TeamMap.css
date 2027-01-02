@@ -1,4 +1,9 @@
 .team-map-agent { position: absolute; display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -20px); transition: opacity .15s; }
+/* The groups are only the background, so they have no color of their own. */
+.team-group path[stroke-width] { stroke: #f1f5f9; }
+.dark .team-group path[stroke-width] { stroke: #28364a; }
+.team-group text { fill: #526075; font-weight: 500; }
+.dark .team-group text { fill: #a0aec1; }
 .team-link-line { stroke: #cbd5e1; transition: stroke .3s, stroke-width .6s; }
 .dark .team-link-line { stroke: #475569; }
 .team-link-on .team-link-line { stroke: #64748b; }

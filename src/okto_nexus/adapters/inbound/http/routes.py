@@ -22,6 +22,7 @@ from ....application.capabilities import CapabilityCatalogService
 from ....application.comm_preset_catalog import CommPresetCatalogService
 from ....application.governance import GovernanceService
 from ....application.guardrail_admin import GuardrailAdminService
+from ....application.list_groups import put_in_group, shown_groups
 from ....application.memory import MemoryService
 from ....application.observability import DEFAULT_GRAPH_WINDOW_HOURS
 from ....application.policy_catalog import PolicyCatalogService
@@ -264,6 +265,8 @@ class CreateAgentBody(BaseModel):
     # Display color (migration 024): null = auto-by-identity.
     color: str | None = Field(default=None, pattern=_COLOR_PATTERN)
     avatar: str | None = Field(default=None, pattern=_AVATAR_PATTERN)
+    # Only for the lists of the person (migration 204): null or an empty text = no group.
+    group: str | None = None
 
 
 class UpdateAgentBody(BaseModel):
@@ -282,6 +285,8 @@ class UpdateAgentBody(BaseModel):
     # payload (explicit null resets to auto-by-identity).
     color: str | None = Field(default=None, pattern=_COLOR_PATTERN)
     avatar: str | None = Field(default=None, pattern=_AVATAR_PATTERN)
+    # Only for the lists of the person (migration 204): null or an empty text = no group.
+    group: str | None = None
 
 
 class PresetBody(BaseModel):
@@ -1793,13 +1798,14 @@ def build_router() -> APIRouter:
             require_available_id(deps, uow, body.agent_id)
             flags, preset_id = _resolve_permission_payload(
                 deps, uow, preset_id=body.preset_id, permissions=body.permissions)
-            return create_agent_in_uow(deps, uow, auth, agent_id=body.agent_id,
+            agent, plaintext = create_agent_in_uow(deps, uow, auth, agent_id=body.agent_id,
                 role=body.role, capabilities=body.capabilities, metadata=body.metadata,
-                color=body.color, avatar=body.avatar, permissions=flags, preset_id=preset_id)
+                color=body.color, avatar=body.avatar, group=body.group, permissions=flags, preset_id=preset_id)
+            return agent, plaintext, *_look(uow, deps.repos.agents, agent.agent_id)
 
         try:
             _require_operator()
-            agent, plaintext = await _run(request, _create)
+            agent, plaintext, avatar, group = await _run(request, _create)
         except OktoNexusError as exc:
             if (
                 exc.code == ErrorCode.VALIDATION_ERROR
@@ -1817,7 +1823,8 @@ def build_router() -> APIRouter:
                 "preset_id": agent.preset_id,
                 "permissions": agent.permissions,
                 "color": agent.color,
-                "avatar": body.avatar,
+                "avatar": avatar,
+                "group": group,
                 "api_key": plaintext,
             }
         )
@@ -1832,7 +1839,8 @@ def build_router() -> APIRouter:
             from ....adapters.outbound.sqlite.delivery_failures import blocked_agents
             statuses, blocked = agent_connection_statuses(uow, deps.clock.now_iso()), blocked_agents(uow.connection)
             harnesses, avatars = request.app.state.agent_console.harness_names(uow), deps.repos.agents.avatars(uow)
-            return [_public_agent(agent, avatars.get(agent.agent_id)) | {'harness': harnesses.get(agent.agent_id), 'connection': statuses.get(agent.agent_id),
+            groups = _groups(uow, deps.repos.agents)
+            return [_public_agent(agent, avatars.get(agent.agent_id), groups.get(agent.agent_id)) | {'harness': harnesses.get(agent.agent_id), 'connection': statuses.get(agent.agent_id),
                     'runtime_blocked': blocked.get(agent.agent_id),
                     'mcp': contacts.get(agent.agent_id),
                     'presence': connection_presence(statuses.get(agent.agent_id), is_active=agent.is_active)}
@@ -1850,7 +1858,7 @@ def build_router() -> APIRouter:
                 return None
             from ....adapters.outbound.sqlite.delivery_failures import blocked_agents
             connection = agent_connection_statuses(uow, deps.clock.now_iso()).get(agent_id)
-            return _public_agent(agent, deps.repos.agents.avatars(uow).get(agent_id)) | {'connection': connection,
+            return _public_agent(agent, *_look(uow, deps.repos.agents, agent_id)) | {'connection': connection,
                 'runtime_blocked': blocked_agents(uow.connection).get(agent_id),
                 'presence': connection_presence(connection, is_active=agent.is_active)}
         result = await _read(request, _get)
@@ -1873,7 +1881,7 @@ def build_router() -> APIRouter:
             from ....application.agent_guard_carry import agent_edit
             with agent_edit(uow, agent_id) as edit:
                 _apply(uow, agents, existing)
-            return agents.get(uow, agent_id), agents.avatars(uow).get(agent_id), edit.sessions_contained
+            return agents.get(uow, agent_id), _look(uow, agents, agent_id), edit.sessions_contained
 
         def _apply(uow, agents, existing):
             capabilities = _normalise_capabilities(body.capabilities)
@@ -1949,6 +1957,8 @@ def build_router() -> APIRouter:
                 agents.set_color(uow, agent_id=agent_id, color=body.color)
             if "avatar" in sent:
                 agents.set_avatar(uow, agent_id=agent_id, avatar=body.avatar)
+            if "group" in sent:
+                put_in_group(agents, uow, [agent_id], body.group)
 
         try:
             _require_operator()
@@ -1957,12 +1967,12 @@ def build_router() -> APIRouter:
             return _map_error(exc)
         if updated is None:
             return _err(404, "NOT_FOUND", "agent not found")
-        agent, avatar, contained = updated
+        agent, look, contained = updated
         if not agent.is_active:
             await request.app.state.agent_console.retire(agent_id)
         # An authority change ends the open sessions at their next lease
         # renewal. Say so now instead of only in the log (#101).
-        return _ok(_public_agent(agent, avatar) | {"sessions_contained": contained})
+        return _ok(_public_agent(agent, *look) | {"sessions_contained": contained})
 
     @router.post("/agents/{agent_id}/regenerate-key")
     async def regenerate_key(request: Request, agent_id: str) -> JSONResponse:
@@ -3835,7 +3845,18 @@ def build_router() -> APIRouter:
     return router
 
 
-def _public_agent(agent, avatar: str | None) -> dict[str, Any]:
+def _groups(uow, agents) -> dict[str, str]:
+    """Only for the person. An agent with its own key reads these routes too, and only its tools say what it may know of groups."""
+    caller = get_authenticated_agent()
+    return shown_groups(agents.groups(uow)) if caller is None or caller.agent_id == OPERATOR_AGENT_ID else {}
+
+
+def _look(uow, agents, agent_id: str) -> tuple[str | None, str | None]:
+    """The face and the group of one agent, as ``GET /agents`` shows them."""
+    return agents.avatars(uow).get(agent_id), _groups(uow, agents).get(agent_id)
+
+
+def _public_agent(agent, avatar: str | None, group: str | None) -> dict[str, Any]:
     """The agent shape every non-issuing surface returns: NEVER the key.
 
     This is the OPERATOR dashboard surface, so it carries ``comm_scope``
@@ -3858,4 +3879,5 @@ def _public_agent(agent, avatar: str | None) -> dict[str, Any]:
         "policy_audiences": list(agent.policy_audiences),
         "color": agent.color,
         "avatar": avatar,
+        "group": group,
     }

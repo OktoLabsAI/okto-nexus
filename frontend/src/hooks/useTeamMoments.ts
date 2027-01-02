@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject} from 'react';
 import type {TeamSnapshot} from '../api';
 import {agentChanges, teamChanges, type Changes, type Mark, type Moment} from '../teamMoments';
 import type {TeamRow} from '../teamPresentation';
@@ -10,8 +10,9 @@ const GAP_MS = 900, LANDING_MS = 800, WORDS_MS = 5000, MARK_MS = 3500, BACKLOG_M
 /** The person can ask the system for less movement. */
 export const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** Plays each change of the team once. The first reading is the start, so it plays nothing. */
-export function useTeamMoments(team: TeamSnapshot | null, rows: TeamRow[] | null) {
+/** Plays each change of the team once. The first reading is the start, so it plays nothing. `shows`: what the map has in view now. The others do
+ * not wait in the line with these, so they neither delay one nor end its words. */
+export function useTeamMoments(team: TeamSnapshot | null, rows: TeamRow[] | null, shows?: MutableRefObject<(moment: Moment) => boolean>) {
   const [playing, setPlaying] = useState<Moment[]>([]), [said, setSaid] = useState<Moment | null>(null);
   const [marks, setMarks] = useState<Record<string, {as: Mark}>>({});
   const timers = useRef(new Set<number>()), free = useRef(0), lastTeam = useRef<TeamSnapshot | null>(null), lastRows = useRef<TeamRow[] | null>(null);
@@ -29,6 +30,7 @@ export function useTeamMoments(team: TeamSnapshot | null, rows: TeamRow[] | null
     }
     const now = performance.now();
     for (const moment of moments) {
+      if (shows && !shows.current(moment)) continue;
       // An agent that connects usually does something next. That is the news, so this one does not make it wait.
       const small = moment.kind === 'ready', delay = small ? 0 : Math.max(0, free.current - now);
       if (delay > BACKLOG_MS) break;

@@ -30,6 +30,10 @@ continue there while the connection is away, also when Nexus restarts. Each mess
 
 A restart of the other computer closes its terminals. The conversations stay in the harnesses.
 
+An agent that [takes its history to another harness](agents.md#give-an-agent-another-harness) can need a copy of the chat there.
+Nexus empties it when the terminal ends. If the computer is away then, the copy goes at the next start of the
+agent there, or when the Connector starts after 30 days.
+
 ## Security
 
 - The connection is encrypted (TLS 1.3). The code covers the certificate of Nexus, so the Connector
@@ -42,14 +46,19 @@ A restart of the other computer closes its terminals. The conversations stay in 
 
 ## Update
 
-Update Nexus and the Connector together, on every computer:
+Update Nexus and the Connector together, on every computer. Stop the Connector first, because a new
+version cannot stop the process of an old one:
 
 ```bash
+okto-nexus-connector daemon stop
 uv tool upgrade okto-nexus-connector
-okto-nexus-connector daemon restart
+okto-nexus-connector daemon start
 ```
 
-A restart of the Connector closes the terminals on that computer.
+On a Mac where the Connector starts at login, run `okto-nexus-connector service uninstall` before these
+commands, and `okto-nexus-connector service install` in place of `daemon start`.
+
+The stop closes the terminals on that computer.
 
 ## When it does not connect
 

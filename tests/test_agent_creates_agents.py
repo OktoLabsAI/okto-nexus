@@ -5,13 +5,13 @@ import os
 from types import SimpleNamespace
 
 import pytest
-from test_administrator import World, _json, rpc, world  # noqa: F401  (fixture)
+from test_administrator import World, _json, conversations, rpc, world  # noqa: F401  (fixture)
 
 from okto_nexus.application.agent_creation import _inside
 from okto_nexus.application.agent_options import MAX_MODELS, agent_options
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="Consoles use POSIX processes.")
-TOOLS = {"agent_options", "agent_create", "agent_update"}
+TOOLS = {"agent_options", "agent_create", "agent_update", "agent_group_set"}
 LEVELS = ["low", "high"]
 MODELS = {"claude_code": ["opus", "haiku"], "codex": ["gpt-6"], "pi": ["local/qwen"]}
 RULES = {"globals": [], "inline": {"audience": None, "governance": [{"action": "broadcast", "limit_kind": "deny"}]}}
@@ -136,7 +136,7 @@ def test_it_reads_what_it_can_choose(world):  # noqa: F811
     create(world, key, name="Writer", harness="codex")
     found = use(world, key, "agent_options")["data"]
     assert found["you"] == {"agent_id": "chief", "harness": "claude_code", "model": "opus", "thinking": "high",
-                            "computer_id": "nexus", "project_root": folder}
+                            "computer_id": "nexus", "project_root": folder, "group": None}
     assert [(item["agent_id"], item["name"], item["harness"]) for item in found["you_created"]] == [("writer", "Writer", "codex")]
     assert found["you_can_create"] == 9 and "not_for_you" not in found
     computer, = found["computers"]
@@ -214,10 +214,22 @@ def test_it_changes_what_it_created_and_nothing_else(world, tmp_path):  # noqa: 
     assert change(harness="codex", project_root=str(tmp_path / "shop/api"))["data"]["model"] is None
     assert change(model="gpt-6", thinking="low")["data"] | {"next_step": ""} == {
         "agent_id": "helper", "harness": "codex", "model": "gpt-6", "thinking": "low", "computer_id": "nexus",
-        "project_root": world.agents()["helper"]["project"], "next_step": ""}
+        "project_root": world.agents()["helper"]["project"], "group": None, "next_step": ""}
     assert change(model="", thinking="")["data"]["model"] is None
     assert change(harness="pi")["error"]["code"] == "PERMISSION_DENIED"
     assert change(project_root=str(tmp_path))["error"]["code"] == "PERMISSION_DENIED"
+
+
+def test_another_harness_starts_without_the_history_unless_the_agent_says_it(world):  # noqa: F811
+    key = agent(world, creates_agents=True, permission_mode="manual")
+    create(world, key)
+    change = lambda **more: use(world, key, "agent_update", agent_id="helper", **more)  # noqa: E731
+    assert change(harness="codex", history="all")["error"]["code"] == "VALIDATION_ERROR"
+    assert change(history="long")["error"]["code"] == "VALIDATION_ERROR"  # It changes nothing by itself.
+    assert change(instructions="Help more.", history="long")["ok"] and conversations(world, "helper") == []
+    assert change(harness="codex")["ok"] and conversations(world, "helper") == [("codex", None)]
+    assert change(harness="claude_code", history="short")["ok"]
+    assert conversations(world, "helper") == [("claude_code", "short"), ("codex", None)]
 
 
 def test_what_the_person_changed_later_stays_with_the_person(world, tmp_path):  # noqa: F811

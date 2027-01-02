@@ -8,6 +8,7 @@ never holds a database transaction while it waits for a computer.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import uuid
 from dataclasses import asdict, dataclass, replace
@@ -49,16 +50,37 @@ from ..domain.agent_console import (
 from ..domain.approvals import OPERATOR_AGENT_ID
 from ..domain.base import iso_plus
 from ..domain.handoff import work_text
+from ..domain.harness_history import (
+    MAX_MESSAGES,
+    NO_HISTORY,
+    NO_RECORD,
+    Record,
+    before_prompt,
+    make_record,
+    size_list,
+    validate_history,
+)
 from ..domain.ids import resolve_workspace_id
 from ..domain.machines import project_name
 from ..errors import ErrorCode, OktoNexusError
 from .agent_console_keys import ConsoleKeys
 from .agent_options import agent_options, refuse_unknown
 from .console_errors import console_errors, is_offline
+from .list_groups import shown_groups
 from .ports import AgentConsoleRepository, Clock, ConsoleMachine, ConsoleMachines
 
 #: How long the first list after a start waits for the installed harnesses.
 _FIRST_LOOK_SECONDS = 5.0
+#: How long a change waits in all for a computer that the agent leaves. It can be away without a word. A harness that
+#: reacts only to the last signal needs more than 6 seconds.
+_LEAVE_SECONDS = 8
+#: How often Nexus looks if a terminal still has the conversation that it began with. Antigravity names a new one only with
+#: its first message, so the next look must come before the model reads the file.
+_RECORD_SECONDS = 0.5
+
+
+class Moved(Exception):
+    """The agent has another computer now. The files of its message are on the one before."""
 
 
 @dataclass(frozen=True)
@@ -121,6 +143,8 @@ class AgentConsoleService:
         self.unanswered: dict[str, Entry] = {}
         #: When the person last used the terminal of each agent.
         self._typed: dict[str, float] = {}
+        #: The start that reads the file with the earlier conversation of its agent.
+        self._records: dict[str, Launch] = {}
         # Separate sessions by turn. They never hold the conversation of the agent.
         self._calls: dict[int, _Work] = {}
         # What each computer told last. A computer that is away keeps it.
@@ -133,10 +157,11 @@ class AgentConsoleService:
             self._places = {profile.agent_id: profile.machine_id for profile, _ in repository.profiles(uow)}
         machines.on_change(self._machine_changed)
 
-    def _start(self, work, name: str) -> None:
+    def _start(self, work, name: str) -> asyncio.Task:
         task = asyncio.create_task(work, name=name)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
 
     # -- computers ---------------------------------------------------------
 
@@ -284,7 +309,7 @@ class AgentConsoleService:
     def _describe(self, rows) -> list[dict[str, Any]]:
         result, machines = [], self._machines.all()
         with self._factory.unit_of_work(write=False) as uow:
-            avatars = self._agents.avatars(uow)
+            avatars, groups = self._agents.avatars(uow), shown_groups(self._agents.groups(uow))
             counts = self._repository.turn_counts(uow, since=iso_plus(self._clock.now_iso(), -TURN_WINDOW_SECONDS))
             for profile, project, agent, sessions in rows:
                 agent_id, machine = profile.agent_id, machines.get(profile.machine_id)
@@ -295,6 +320,7 @@ class AgentConsoleService:
                     "active": agent.is_active,
                     "color": agent.color,
                     "avatar": avatars.get(agent_id),
+                    "group": groups.get(agent_id),
                     "harness_label": HARNESS_LABELS.get(profile.harness, profile.harness),
                     "project": project,
                     "machine": None if profile.machine_id is None else {
@@ -382,9 +408,11 @@ class AgentConsoleService:
 
     def save(self, uow, *, agent_id, harness, project_root, model=None, instructions=None,
              permission_mode=None, answers_messages=False, nexus_tools=True, thinking=None,
-             accepts_calls=False, machine_id=None, creates_agents=False, creates_elsewhere=False, created_by=None) -> ConsoleProfile:
+             accepts_calls=False, machine_id=None, creates_agents=False, creates_elsewhere=False, created_by=None,
+             history=None) -> ConsoleProfile:
         """Store the definition. The caller owns authorization and the transaction,
-        and it got ``project_root`` from ``project``."""
+        and it got ``project_root`` from ``project``. ``history`` is for ``change``."""
+        validate_history(history)
         with console_errors():
             harness = validate_harness(harness)
             fields = dict(model=validate_model(model), permission_mode=validate_permission_mode(harness, permission_mode),
@@ -400,11 +428,68 @@ class AgentConsoleService:
                                  folder=None if machine_id is None else project_root,
                                  creates_agents=bool(creates_agents), created_by=created_by,
                                  creates_elsewhere=bool(creates_agents and creates_elsewhere))
+        before = self._repository.profile(uow, agent_id)
         self._repository.save_profile(uow, profile, now)
+        if before is not None and before.harness == harness:
+            # No conversation follows to another folder or computer. A history that still waits for its first answer does.
+            last, there = (next(iter(self._own(uow, item)), None) for item in (before, profile))
+            history = last.history if last is not None and (there is None or there.history is None) else None
+        if history is not None:
+            # The agent can have an older conversation in this harness. It stays, but it does not continue by itself.
+            self._repository.add_session(uow, native_session_id=str(uuid.uuid4()), profile=profile, now=now,
+                                         history=None if history == NO_HISTORY else history)
         uow.after_commit(lambda: self._places.update({agent_id: machine_id}))
         if not profile.answers_messages:
             self._repository.drop_waiting_turns(uow, agent_id)
         return profile
+
+    async def change(self, agent_id: str, save, *, harness: str, machine_id: str | None, history: str | None):
+        """``save`` stores another definition of this agent. What runs on a computer that it leaves ends. With a ``history``,
+        another harness starts a new conversation, and the terminal of the earlier one ends: the next message would still go
+        there. Without it, both stay."""
+        validate_history(history)  # Before something ends.
+        until = asyncio.get_running_loop().time() + _LEAVE_SECONDS
+        if await asyncio.to_thread(self.on_another_machine, agent_id) != machine_id:
+            await self.retire(agent_id, until=until)
+        if history is None:
+            return await save()
+        async with self._opening.setdefault(agent_id, asyncio.Lock()):  # No message enters the terminal in between.
+            leaves = await self._leave(agent_id, harness, until)
+            saved = await save()
+            if leaves:
+                with contextlib.suppress(OktoNexusError, TimeoutError):  # It is saved, also when its computer is away.
+                    await self._end_terminal(agent_id, until)
+            return saved
+
+    async def _leave(self, agent_id: str, harness: str, until: float) -> bool:
+        """Whether the agent has another harness now. What the person started inside it stays a conversation of that one."""
+        def read():
+            with self._factory.unit_of_work(write=False) as uow:
+                return self._repository.profile(uow, agent_id)
+
+        before = await asyncio.to_thread(read)
+        if before is None or before.harness == harness:
+            return False
+        with contextlib.suppress(OktoNexusError, TimeoutError):
+            profile, folder, sessions = await asyncio.to_thread(self._read_agent, agent_id)
+            machine = self._machines.get(profile.machine_id)
+            if machine.online:
+                async with asyncio.timeout_at(until):
+                    facts = await machine.inspect(agent_id, profile.harness, folder, _identities(sessions))
+
+                def write():
+                    with self._factory.unit_of_work() as uow:
+                        self._note_report(uow, profile, facts)
+
+                await asyncio.to_thread(write)
+        return True
+
+    def history_sizes(self, agent_id: str) -> list[dict[str, Any]]:
+        """What another harness could take along now."""
+        with self._factory.unit_of_work(write=False) as uow:
+            if self._repository.profile(uow, agent_id) is None:
+                raise OktoNexusError(ErrorCode.NOT_FOUND, "This agent has no console.", {})
+            return size_list(self._repository.history(uow, agent_id, limit=MAX_MESSAGES + 1))
 
     # -- sessions that Nexus did not start --------------------------------
 
@@ -464,10 +549,13 @@ class AgentConsoleService:
         return [s for s in self._repository.sessions(uow, profile.agent_id)
                 if (s.harness, s.workspace_id) == (profile.harness, profile.workspace_id)]
 
-    async def _prepare(self, agent_id: str, conversation: str | None, *, turn: bool = False,
-                       files: tuple[str, ...] = ()) -> Launch:
-        """``conversation=None`` is a request that the harness does not keep."""
+    async def _prepare(self, agent_id: str, conversation: str | None, *, turn: bool = False, files: tuple[str, ...] = (),
+                       place: str | None = None) -> tuple[Launch, Record | None, ConsoleMachine]:
+        """``conversation=None`` is a request that the harness does not keep. The record of the earlier conversation
+        belongs in front of the first message. A terminal has none yet, so it gets a file. ``place`` has the ``files`` of a turn."""
         profile, folder, sessions = await asyncio.to_thread(self._read_agent, agent_id)
+        if turn and profile.machine_id != place:
+            raise Moved
         machine = self._machines.get(profile.machine_id)
         facts = await machine.inspect(agent_id, profile.harness, folder, _identities(sessions))
         if not facts["folder"]:
@@ -475,28 +563,82 @@ class AgentConsoleService:
         if not facts["program"]:
             raise OktoNexusError(ErrorCode.CONFLICT, f"{HARNESS_LABELS[profile.harness]} was not found on {machine.name}. "
                                  "Install it and try again.", {})
-        chosen = {} if conversation is None else await asyncio.to_thread(self._choose, profile, conversation, facts)
+        chosen, size = ({}, None) if conversation is None else await asyncio.to_thread(self._choose, profile, conversation, facts)
+        record, path = None if size is None else await asyncio.to_thread(self._record, agent_id, size), None
+        if record is not None and (not turn or "resume" in chosen):  # Only the harness knows if it read the file before.
+            path, record = await self._record_file(machine, agent_id, record), None
+        elif conversation is not None:
+            await self._drop_record(machine, agent_id)
         tools = profile.nexus_tools and (profile.machine_id is not None or self._keys.address is not None)
         # What the person attaches in this project, also while the terminal is open.
         shared = self._machines.readable(profile.machine_id, profile.workspace_id)
-        shared["readable"] = (*shared.get("readable", ()), *files)
+        shared["readable"] = (*shared.get("readable", ()), *files, *([path] if path else []))
         with console_errors():
-            return Launch(agent_id=agent_id, harness=profile.harness, folder=folder, turn=turn, tools=tools,
-                          model=profile.model, thinking=profile.thinking, permission_mode=profile.permission_mode,
-                          system=system_text(profile, stateless=conversation is None, turn=turn, tools=tools),
-                          **chosen, **shared)
+            launch = Launch(agent_id=agent_id, harness=profile.harness, folder=folder, turn=turn, tools=tools,
+                            model=profile.model, thinking=profile.thinking, permission_mode=profile.permission_mode,
+                            system=system_text(profile, stateless=conversation is None, turn=turn, tools=tools, record=path),
+                            **chosen, **shared)
+        if path:
+            self._records[agent_id] = launch
+        return launch, record, machine
 
-    def _choose(self, profile: ConsoleProfile, conversation: str, facts: dict[str, Any]) -> dict[str, Any]:
-        """Which conversation continues. ``facts`` is what its computer knows about them."""
+    def _record(self, agent_id: str, size: str) -> Record | None:
+        with self._factory.unit_of_work(write=False) as uow:
+            return make_record(self._repository.history(uow, agent_id, limit=MAX_MESSAGES + 1), size)
+
+    async def _record_file(self, machine: ConsoleMachine, agent_id: str, record: Record) -> str:
+        """The path on the computer of the agent. The other agents of the project cannot read that place."""
+        here = self._machines.get(None)
+        if machine is here:
+            return await asyncio.to_thread(here.keep_record, agent_id, record.text)
+        try:
+            await self._send_record(machine, agent_id, NO_RECORD)  # That computer would keep a file of the same size.
+            return await self._send_record(machine, agent_id, record.text)
+        finally:
+            await asyncio.to_thread(here.keep_record, agent_id, NO_RECORD)  # It says that there is a copy.
+
+    async def _send_record(self, machine: ConsoleMachine, agent_id: str, text: str) -> str:
+        path = await asyncio.to_thread(self._machines.get(None).keep_record, agent_id, text)
+        return await machine.send_file(f"history-{hashlib.sha256(agent_id.encode()).hexdigest()[:32]}", "record", "history.md", path)
+
+    async def _drop_record(self, machine: ConsoleMachine | None, agent_id: str, *, known: bool = False) -> None:
+        """The messages stay in that file only while a harness needs them. ``known``: the one that runs still knows the path.
+        The copy on a computer that is away goes at the next start there, or when its Connector removes old files."""
+        self._records.pop(agent_id, None)
+        here = self._machines.get(None)
+        if not await asyncio.to_thread(here.drop_record, agent_id) or machine is None or (machine is here and not known):
+            return
+        await asyncio.to_thread(here.keep_record, agent_id, NO_RECORD)
+        if machine is not here:
+            if not machine.online:
+                return
+            try:
+                async with asyncio.timeout(_LEAVE_SECONDS):
+                    await self._send_record(machine, agent_id, NO_RECORD)
+            except (OktoNexusError, OSError):  # Also a timeout.
+                return
+        if not known:
+            await asyncio.to_thread(here.drop_record, agent_id)
+
+    async def _watch_record(self, machine: ConsoleMachine, launch: Launch, conversation: str | None) -> None:
+        """The file is for the conversation that this terminal began with. The person can start an empty one there."""
+        agent_id, now = launch.agent_id, conversation
+        while now is not None and now == conversation and self._records.get(agent_id) is launch:
+            await asyncio.sleep(_RECORD_SECONDS)
+            try:
+                now = await machine.opened(agent_id)
+            except OktoNexusError as error:
+                now = conversation if is_offline(error) else None
+        async with self._opening.setdefault(agent_id, asyncio.Lock()):
+            if self._records.get(agent_id) is launch:
+                await self._drop_record(machine, agent_id, known=now is not None)
+
+    def _choose(self, profile: ConsoleProfile, conversation: str, facts: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+        """Which conversation continues, and how much of the chat its harness must read first. ``facts`` is what its
+        computer knows about them."""
         now, kept = self._clock.now_iso(), facts["kept"]
         with self._factory.unit_of_work() as uow:
-            # The person may have started another conversation inside the harness.
-            if facts["report"] is not None:
-                identity, at = facts["report"]
-                opened = next(iter(self._repository.sessions(uow, profile.agent_id)), None)
-                if opened is not None and opened.harness == profile.harness:
-                    self._adopt(uow, profile.harness, opened.native_session_id, identity, kept)
-                self._repository.report_session(uow, native_session_id=identity, profile=profile, at=_iso(at))
+            self._note_report(uow, profile, facts)
             sessions = self._own(uow, profile)
             last = sessions[0] if sessions else None
             if conversation == "new":  # The last one is used when it is still empty.
@@ -510,17 +652,29 @@ class AgentConsoleService:
             if chosen is None:
                 native = str(uuid.uuid4())
                 self._repository.add_session(uow, native_session_id=native, profile=profile, now=now)
-                return {"session": native}
-            native = chosen.native_session_id
+                return {"session": native}, None
+            native, history = chosen.native_session_id, chosen.history
             self._repository.touch_session(uow, native, now)
             # A harness writes its history, and also a copy, only after the first message.
             if native in kept:
-                return {"session": native, "resume": True}
+                return {"session": native, "resume": True}, history
+            if conversation == "new" and history is not None:
+                self._repository.drop_history(uow, native)
+                history = None
             if native in facts["spent"]:
                 # It wrote only a mark of its own. It can neither resume that nor start with this identity again.
                 spent, native = native, str(uuid.uuid4())
                 self._repository.renew_session(uow, spent, identity=native)
-        return {"session": native, "copied_from": chosen.copied_from if chosen.copied_from in kept else None}
+        return {"session": native, "copied_from": chosen.copied_from if chosen.copied_from in kept else None}, history
+
+    def _note_report(self, uow, profile: ConsoleProfile, facts: dict[str, Any]) -> None:
+        """The person may have started another conversation inside the harness."""
+        if facts["report"] is not None:
+            identity, at = facts["report"]
+            opened = next(iter(self._repository.sessions(uow, profile.agent_id)), None)
+            if opened is not None and opened.harness == profile.harness:
+                self._adopt(uow, profile.harness, opened.native_session_id, identity, facts["kept"])
+            self._repository.report_session(uow, native_session_id=identity, profile=profile, at=_iso(at))
 
     def _adopt(self, uow, harness: str, chosen: str | None, identity: str, kept) -> None:
         """Nexus names a new conversation before it starts. Some harnesses then give it their own name."""
@@ -529,14 +683,13 @@ class AgentConsoleService:
             if chosen in owners and identity not in owners:
                 self._repository.renew_session(uow, chosen, identity=identity)
 
-    async def _learn(self, agent_id: str, harness: str, folder: str, chosen: str, identity: str) -> None:
+    async def _learn(self, machine: ConsoleMachine, agent_id: str, harness: str, folder: str, chosen: str, identity: str) -> None:
         """The harness gave this identity to the conversation that Nexus chose."""
         def write():
             with self._factory.unit_of_work() as uow:
                 self._adopt(uow, harness, chosen, identity, facts["kept"])
 
         if harness in WITH_COMPANION and chosen != identity:
-            machine = await asyncio.to_thread(self._machine_of, agent_id)
             facts = await machine.inspect(agent_id, harness, folder, [chosen])
             await asyncio.to_thread(write)
 
@@ -560,44 +713,69 @@ class AgentConsoleService:
                 return running
             if agent_id in self._turns:
                 raise OktoNexusError(ErrorCode.CONFLICT, "This agent is answering a message now.", {"answering": True})
-            launch = await self._prepare(agent_id, conversation)
+            launch, _, machine = await self._prepare(agent_id, conversation)
             self.unanswered.pop(agent_id, None)
-            await machine.open(launch, columns=columns, rows=rows)
+            try:
+                await machine.open(launch, columns=columns, rows=rows)
+            except OktoNexusError:
+                await self._drop_record(machine, agent_id)
+                raise
             self._start(self._confirm_terminal(machine, launch), "agent-console-check")
             return launch.session
 
     async def _confirm_terminal(self, machine: ConsoleMachine, launch: Launch) -> None:
         """A harness that reports its conversation accepted what Nexus gave it."""
+        report = None
         try:
             report = await machine.reported(launch.agent_id, launch.session)
             if report is not None:
                 if report[1] == launch.folder:
-                    await self._learn(launch.agent_id, launch.harness, launch.folder, launch.session, report[0])
+                    await self._learn(machine, launch.agent_id, launch.harness, launch.folder, launch.session, report[0])
                 profile, _, _ = await asyncio.to_thread(self._read_agent, launch.agent_id)
                 await self.confirm(launch.harness, profile.machine_id)
         except OktoNexusError:
             pass  # The next start reads the same report.
+        await self._watch_record(machine, launch, report[0] if report is not None else None)
 
-    async def close(self, agent_id: str) -> bool:
+    async def close(self, agent_id: str, *, until: float | None = None) -> bool:
         work = [item for item in (*self._turns.values(), *self._calls.values()) if item.turn.agent_id == agent_id]
         for item in work:
             item.task.cancel()
         if work:
             await asyncio.wait({item.task for item in work})
         async with self._opening.setdefault(agent_id, asyncio.Lock()):
-            # The agent may be gone, or have another computer in its settings.
-            for machine in self._machines.all().values():
-                if agent_id in machine.running() and await machine.close(agent_id):
-                    return True
-            return bool(work)
+            ended = await self._end_terminal(agent_id, until)
+            await self._drop_record(self._machines.all().get(self._places.get(agent_id)), agent_id)
+            return ended or bool(work)
 
-    async def retire(self, agent_id: str, *, erased: bool = False) -> None:
+    async def _end_terminal(self, agent_id: str, until: float | None = None) -> bool:
+        """The agent may be gone, or have had another computer before. One that is away ends the terminal when it returns, so
+        only the person waits for it, and only for the computer of the agent. ``until`` never stops the end of a harness here:
+        it can need the last signal."""
+        async def end(machine_id, machine):
+            if not machine.online and (until is not None or machine_id != self._places.get(agent_id)):
+                return False
+            async with asyncio.timeout_at(None if machine_id is None else until):
+                return await machine.close(agent_id)
+
+        ended = await asyncio.gather(*(end(*item) for item in self._machines.all().items() if agent_id in item[1].running()),
+                                     return_exceptions=True)
+        for problem in ended:
+            if isinstance(problem, BaseException):
+                raise problem
+        return any(ended)
+
+    async def retire(self, agent_id: str, *, erased: bool = False, until: float | None = None) -> None:
         """The agent ends now. A computer that is away ends its terminal when it returns."""
-        try:
-            async with asyncio.timeout(5):
-                await self.close(agent_id)
-        except (OktoNexusError, TimeoutError):
-            pass
+        now = asyncio.get_running_loop().time()
+        until = now + _LEAVE_SECONDS if until is None else until
+
+        async def end():
+            with contextlib.suppress(OktoNexusError, TimeoutError):
+                await self.close(agent_id, until=until)
+
+        # It goes on after that time. Without the last signal, a harness could stay open without an end.
+        await asyncio.wait({self._start(end(), "agent-console-retire")}, timeout=until - now)
         if erased:
             await asyncio.to_thread(self._machines.get(None).forget, agent_id)
 
@@ -609,8 +787,7 @@ class AgentConsoleService:
 
         agents = {work.turn.agent_id for work in (*self._turns.values(), *self._calls.values())}
         agents.update(agent_id for machine in self._machines.all().values() for agent_id in machine.running())
-        if forget:
-            agents.update(await asyncio.to_thread(known))
+        agents.update(await asyncio.to_thread(known))  # A file with messages can be left of any of them.
         await asyncio.gather(*(self.retire(agent_id, erased=forget) for agent_id in agents))
 
     async def attach(self, agent_id: str):
@@ -662,11 +839,12 @@ class AgentConsoleService:
         last = max(told[1], min(signals[0], told[1] + _MOVES_SECONDS))
         return self._clock.now_epoch() - last >= rest
 
-    async def place(self, agent_id: str, workspace_id: str, files) -> list:
-        """The same files, with the paths that the harness can read."""
-        machine = await asyncio.to_thread(self._machine_of, agent_id)
+    async def place(self, agent_id: str, workspace_id: str, files) -> tuple[list, str | None]:
+        """The same files, with the paths that the harness can read, and the computer that has them."""
+        machine_id = await asyncio.to_thread(self.on_another_machine, agent_id)
+        machine = self._machines.get(machine_id)
         return [replace(item, path=await machine.send_file(workspace_id, item.artifact_id, item.name, item.path))
-                for item in files]
+                for item in files], machine_id
 
     # -- answers without a terminal --------------------------------------
 
@@ -681,25 +859,25 @@ class AgentConsoleService:
     def on_free(self, callback) -> None:
         self._free = callback
 
-    async def answer_turn(self, turn: ConsoleTurn, prompt: str, *, files: tuple[str, ...] = (),
+    async def answer_turn(self, turn: ConsoleTurn, prompt: str, *, place: str | None = None, files: tuple[str, ...] = (),
                           again: bool = False) -> dict[str, Any] | None:
         """What the harness answered: ``session``, and an ``answer`` or an ``error``.
 
-        ``None`` when a terminal took the conversation first. ``again``: an
-        earlier Nexus process may have started this turn on the other computer.
+        ``None`` when a terminal took the conversation first. ``place`` is the computer that has the ``files``. Raises
+        ``Moved`` when the agent has another one now. ``again``: an earlier Nexus process may have started this turn there.
         """
-        agent_id = turn.agent_id
+        agent_id, machine, key = turn.agent_id, self._machines.get(place), _identity(turn)
         work = _Work(turn, asyncio.current_task(), self._clock.now_epoch())
-        profile, folder, sessions = await asyncio.to_thread(self._read_agent, agent_id)
-        machine, key = self._machines.get(profile.machine_id), _identity(turn)
-        place, name = (self._calls, turn.turn_id) if turn.stateless else (self._turns, agent_id)
-        result = None
+        running, name = (self._calls, turn.turn_id) if turn.stateless else (self._turns, agent_id)
+        result = chosen = None
         try:
             if again:
-                place[name] = work
+                running[name] = work
+                profile, folder, _ = await asyncio.to_thread(self._read_agent, agent_id)
                 try:
                     result = await machine.turn(key, None, "")
-                    chosen = sessions[0].native_session_id if sessions and not turn.stateless else None
+                    began = None if turn.stateless else await asyncio.to_thread(self._began, turn)
+                    chosen, harness = (began.native_session_id, began.harness) if began else (None, profile.harness)
                 except OktoNexusError as error:
                     if error.code != ErrorCode.NOT_FOUND:
                         raise
@@ -707,17 +885,36 @@ class AgentConsoleService:
                 async with self._opening.setdefault(agent_id, asyncio.Lock()):
                     if not turn.stateless and agent_id in machine.running():
                         return None
-                    launch = await self._prepare(agent_id, None if turn.stateless else "last", turn=True, files=files)
-                    place[name] = work
-                chosen, folder = launch.session, launch.folder
-                result = await machine.turn(key, launch, prompt)
+                    launch, record, machine = await self._prepare(agent_id, None if turn.stateless else "last", turn=True,
+                                                                  files=files, place=place)
+                    running[name] = work
+                # The harness can be another one since the wait for the conversation.
+                chosen, folder, harness = launch.session, launch.folder, launch.harness
+                result = await machine.turn(key, launch, prompt if record is None else before_prompt(record, prompt))
         finally:
-            place.pop(name, None)
+            # A harness on another computer goes on when Nexus stops, and it can still read the file.
+            if chosen is not None and (place is None or not work.task.cancelling()):
+                await self._drop_record(machine, agent_id)
+            running.pop(name, None)
+        if chosen is not None and "error" not in result:
+            await asyncio.to_thread(self._drop_history, chosen)
         if chosen is not None and result["session"] is not None:
-            await self._learn(agent_id, profile.harness, folder, chosen, result["session"])
+            await self._learn(machine, agent_id, harness, folder, chosen, result["session"])
         if "error" not in result:
-            await self.confirm(profile.harness, profile.machine_id)
+            await self.confirm(harness, place)
         return result
+
+    def _began(self, turn: ConsoleTurn) -> Any:
+        """The conversation of a turn that started before. Its start opened it, and every later one is newer. The agent can
+        have another harness by now."""
+        with self._factory.unit_of_work(write=False) as uow:
+            sessions = self._repository.sessions(uow, turn.agent_id)
+        return next((item for item in reversed(sessions) if item.last_opened_at >= (turn.started_at or "")), None)
+
+    def _drop_history(self, conversation: str) -> None:
+        """An answer came with it, so the harness has it."""
+        with self._factory.unit_of_work() as uow:
+            self._repository.drop_history(uow, conversation)
 
     async def end_turn(self, turn: ConsoleTurn, *, stop: bool = False) -> None:
         """Nexus recorded the end of this turn. Its computer does not have to keep the answer."""

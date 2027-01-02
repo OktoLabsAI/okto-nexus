@@ -23,6 +23,8 @@ from ....domain.administrator import Plan
 from ....domain.approvals import OPERATOR_AGENT_ID
 from ....domain.governance import ACTIONS, LIMIT_KINDS, WINDOWS
 from ....domain.guardrails import ENFORCEMENT_MODES, SURFACES
+from ....domain.harness_history import CHOICES, NO_HISTORY, SIZES
+from ....domain.list_groups import MAX_GROUP_NAME, group_key, group_name
 from ....domain.permissions import gained_permissions
 from ....errors import ErrorCode, OktoNexusError
 from .rest import Rest, part
@@ -79,6 +81,8 @@ RULES = _list({"type": "object", "additionalProperties": False, "required": ["ac
     "limit_value": {"type": ["integer", "null"], "description": "The limit, for the kinds that start with max_."},
     "window": {"enum": [*sorted(WINDOWS), None], "description": "Only for max_count."}}},
     "deny forbids the action, require_approval asks the person, and the max_ kinds limit it.")
+GROUP_NAME = {"type": ["string", "null"], "maxLength": MAX_GROUP_NAME, "description": "The group in the lists of the person, for example "
+              "Backend. A new name makes a new group. Null: no group. It changes nothing else."}
 STYLE = {"type": "object", "additionalProperties": False, "description": "Short texts, for example tone: concise.",
          "properties": {name: {"type": "string"} for name in
                         ("tone", "format", "language", "verbosity", "structure", "additional_instructions")}}
@@ -128,7 +132,7 @@ def _reasons(*reasons: str | None) -> str | None:
 
 _DEFINITION = ("harness", "project_root", "model", "instructions", "permission_mode", "thinking", "answers_messages",
                "accepts_calls", "creates_agents", "creates_elsewhere", "nexus_tools")
-_LOOK = ("name", "color", "avatar")
+_LOOK = ("name", "color", "avatar", "group")
 _AGENT_FIELDS = {
     "name": _text("The name that the person sees.", minLength=1, maxLength=100),
     "harness": _text("One that agent_options shows on that computer.", enum=list(PERMISSION_MODES)),
@@ -145,7 +149,7 @@ _AGENT_FIELDS = {
     "color": _text("Its color, for example #2563eb.", pattern="^#[0-9a-fA-F]{6}$"),
     "avatar": _text("Its face or symbol, for example face:scout, face:visor, face:pixel, symbol:code, symbol:docs.",
                     pattern="^(face|symbol):[a-z]{1,20}$"),
-    "computer_id": COMPUTER}
+    "group": GROUP_NAME, "computer_id": COMPUTER}
 
 
 async def _agents(nexus: Rest) -> dict[str, dict[str, Any]]:
@@ -156,10 +160,13 @@ async def _agents(nexus: Rest) -> dict[str, dict[str, Any]]:
 
 
 async def _agent(nexus: Rest, agent_id: str) -> dict[str, Any]:
-    found = (await _agents(nexus)).get(agent_id)
-    if found is None:
+    return _pick(await _agents(nexus), agent_id)
+
+
+def _pick(agents: dict[str, dict[str, Any]], agent_id: str) -> dict[str, Any]:
+    if agent_id not in agents:
         raise OktoNexusError(ErrorCode.NOT_FOUND, f"There is no agent {agent_id!r}. agents_list shows the identities.", {})
-    return found
+    return agents[agent_id]
 
 
 def _called(found: dict[str, Any]) -> str:
@@ -170,7 +177,7 @@ def _called(found: dict[str, Any]) -> str:
 def _summary(found: dict[str, Any]) -> dict[str, Any]:
     agent, console = found["agent"], found["console"]
     said = {"agent_id": agent["agent_id"], "name": _called(found), "active": agent["is_active"], "role": agent["role"],
-            "capabilities": sorted(agent["capabilities"] or {}), "tags": agent["tags"], "preset_id": agent["preset_id"]}
+            "capabilities": sorted(agent["capabilities"] or {}), "tags": agent["tags"], "preset_id": agent["preset_id"], "group": agent["group"]}
     if console is None:
         return said | {"harness": None, "note": "It connects by itself. Nexus does not start it."}
     return said | {name: console[name] for name in ("harness", "model", "thinking", "permission_mode", "answers_messages",
@@ -213,7 +220,7 @@ def _freedom(definition: dict[str, Any], before: dict[str, Any] | None = None) -
         "It can then create them in other projects too." if definition.get("creates_elsewhere") and not before.get("creates_elsewhere") else None)
 
 
-@_operation("List all agents with their harness, folder and access.", reads=True)
+@_operation("List all agents with their harness, folder, group and access.", reads=True)
 async def agents_list(nexus, given):
     return {"agents": [_summary(found) for found in (await _agents(nexus)).values()]}
 
@@ -253,29 +260,38 @@ async def agent_create(nexus, given):
     _check_model(offered, given)
     preset = (await _preset(nexus, given["preset_id"]))["name"] if given.get("preset_id") else None
     body = {name: given[name] for name in (*_DEFINITION, *_LOOK, "preset_id") if name in given}
+    group = body["group"] = group_name(given.get("group"))
     if computer:
         body["machine_id"] = computer["id"]
     return Plan(f"Create the agent “{given['name'].strip()}”", (("POST", "/consoles", body),),
                 _facts(harness=offered["label"], model=given.get("model"), thinking=given.get("thinking"), folder=given["project_root"],
-                       computer=computer["name"] if computer else None, permission_mode=given.get("permission_mode"),
+                       computer=computer["name"] if computer else None, group=group, permission_mode=given.get("permission_mode"),
                        answers_messages=given.get("answers_messages"), accepts_calls=given.get("accepts_calls") or None,
                        creates_agents=given.get("creates_agents") or None, creates_elsewhere=given.get("creates_elsewhere") or None, preset=preset,
                        instructions=given.get("instructions")),
                 _freedom(given))
 
 
-@_operation("Change the definition or the look of an agent. Send only what changes.", required=("agent_id",), agent_id=AGENT, **_AGENT_FIELDS)
+@_operation("Change the definition or the look of an agent. Send only what changes.", required=("agent_id",), agent_id=AGENT, **_AGENT_FIELDS,
+            history=_text("Only with another harness, which starts a new conversation: what it reads of the messages of this agent before its "
+                          "first answer. none: nothing, so it knows only its instructions. short, medium, long: the last 20, 100 or 500 "
+                          "messages. Without it: none. When the person did not say it, ask first.", enum=list(CHOICES)))
 async def agent_update(nexus, given):
     found = await _agent(nexus, given["agent_id"])
     agent, console = found["agent"], found["console"]
     path = part(given["agent_id"])
-    sent = {name: value for name, value in given.items() if name != "agent_id"}
+    sent = {name: value for name, value in given.items() if name not in ("agent_id", "history")}
     if not sent:
         raise _wrong("Send at least one value that changes.")
+    if "group" in sent:
+        sent["group"] = group_name(sent["group"]) or ""  # A line for the person too.
+    if set(sent) == {"group"}:  # It needs no folder and no computer, so it also works while they are away.
+        return Plan(f"Change the agent “{_called(found)}”",
+                    (("PUT", "/agents/group", {"agents": [agent["agent_id"]], "group": sent["group"]}),), _facts(**sent))
     if console is None:
         if not set(sent) <= set(_LOOK):
-            raise _wrong("This agent connects by itself, so Nexus can only change its name, color and avatar.")
-        body = {name: sent[name] for name in ("color", "avatar") if name in sent} | {
+            raise _wrong("This agent connects by itself, so Nexus can only change its name, color, avatar and group.")
+        body = {name: sent[name] for name in ("color", "avatar", "group") if name in sent} | {
             "role": agent["role"], "capabilities": agent["capabilities"],
             "metadata": (agent["metadata"] or {}) | ({"display_name": sent["name"].strip()} if "name" in sent else {})}
         return Plan(f"Change the agent “{_called(found)}”", (("PATCH", f"/agents/{path}", body),), _facts(**sent))
@@ -304,6 +320,12 @@ async def agent_update(nexus, given):
         return f"{before[key] or default} → {value or default}" if key in ("model", "thinking", "project_root") else _shown(value)
 
     lines = tuple((_word(key), line(key, value)) for key, value in changed.items())
+    if after["harness"] != before["harness"]:
+        history = body["history"] = given.get("history", NO_HISTORY)
+        lines += (("Conversation", "Starts without the history" if history == NO_HISTORY else
+                   f"Takes the history along, up to the last {SIZES[history].messages} messages"),)
+        if console["open_conversation"]:
+            lines += (("Open terminal", f"The terminal of {HARNESS_LABELS[before['harness']]} ends"),)
     return Plan(f"Change the agent “{_called(found)}”", (("PUT", f"/consoles/{path}/profile", body),), lines,
                 _reasons(_freedom(after, before),
                          "The agent can then work in another folder." if moves or after["project_root"] != before["project_root"] else None))
@@ -348,6 +370,27 @@ async def agent_access_set(nexus, given):
     return Plan(f"Change the access of “{_called(found)}”", (("PATCH", f"/agents/{part(given['agent_id'])}", body),),
                 _facts(**{name: "nothing" if value is None else value for name, value in shown.items()},
                        new_permissions=", ".join(gained) or None), _reasons(*reasons))
+
+
+@_operation("Put several agents in one group of the lists that the person sees. With a new name they become a new group, with another name for "
+            "all its agents a group is renamed, and with null for all of them it goes away. It changes nothing else.",
+            required=("agent_ids", "group"), agent_ids=_list(AGENT, "All agents that change.", minItems=1, maxItems=200), group=GROUP_NAME)
+async def agent_group_set(nexus, given):
+    agents, name = await _agents(nexus), group_name(given["group"])
+    chosen = {agent_id: _pick(agents, agent_id) for agent_id in given["agent_ids"]}
+    groups = {agent_id: found["agent"]["group"] for agent_id, found in agents.items() if found["agent"]["group"]}
+    earlier = groups.get(next(iter(chosen)))
+    whole = earlier and {agent_id for agent_id, group in groups.items() if group == earlier} == set(chosen)
+    there = name and next((group for group in groups.values() if group_key(group) == group_key(name)), None)
+    one = len(chosen) == 1
+    some = f"“{_called(*chosen.values())}”" if one else f"{len(chosen)} agents"
+    if whole and not name:
+        title = f"Remove the group “{earlier}”"
+    elif whole and there in (None, earlier):
+        title = f"Rename the group “{earlier}” to “{name}”"
+    else:
+        title = f"Put {some} in the group “{there or name}”" if name else f"Take {some} out of {'its group' if one else 'their groups'}"
+    return Plan(title, (("PUT", "/agents/group", {"agents": list(chosen), "group": name}),), _facts(agents=", ".join(map(_called, chosen.values()))))
 
 
 @_operation("Delete an agent. Its terminal ends.", required=("agent_id",), agent_id=AGENT)
@@ -551,7 +594,7 @@ async def _assignment(nexus: Rest, assignment_id: str) -> tuple[dict[str, Any], 
     return item, (await _guardrail(nexus, item["guardrail_id"]))["name"]
 
 
-@_operation("List the guardrails, where each one applies, and the groups of agents.", reads=True)
+@_operation("List the guardrails, where each one applies, and their groups of agents.", reads=True)
 async def guardrails_list(nexus, given):
     items = [await _guardrail(nexus, item["guardrail_id"]) for item in (await nexus("GET", "/guardrails"))["items"]]
     return {"guardrails": [{"guardrail_id": item["guardrail_id"], "name": item["name"], "description": item["description"],
@@ -630,16 +673,16 @@ async def guardrail_assignment_delete(nexus, given):
     return Plan(f"Stop applying “{name}”", (("DELETE", f"/guardrails/assignments/{part(given['assignment_id'])}", None),), (), DELETES)
 
 
-@_operation("Create a group of agents for guardrails.", required=("name",), name=_text("Its name."), description=_text("What it is for."),
-            agent_ids=_list({"type": "string"}, "Its agents."))
+@_operation("Create a group of agents for guardrails. For a group in the lists of the person, use agent_group_set.", required=("name",),
+            name=_text("Its name."), description=_text("What it is for."), agent_ids=_list({"type": "string"}, "Its agents."))
 async def group_create(nexus, given):
-    return Plan(f"Create the group “{given['name']}”",
+    return Plan(f"Create the guardrail group “{given['name']}”",
                 (("POST", "/guardrails/groups", {name: given[name] for name in ("name", "description") if name in given}),
                  *(("POST", "/guardrails/groups/{group_id}/members", {"agent_id": agent}) for agent in dict.fromkeys(given.get("agent_ids", ())))),
                 _facts(agents=", ".join(given.get("agent_ids", ())) or None))
 
 
-@_operation("Rename a group, or add and remove agents.", required=("group_id",), group_id=GROUP, name=_text("Its name."),
+@_operation("Rename a guardrail group, or add and remove its agents.", required=("group_id",), group_id=GROUP, name=_text("Its name."),
             description=_text("What it is for."), add=_list({"type": "string"}, "Agents that enter."), remove=_list({"type": "string"}, "Agents that leave."))
 async def group_update(nexus, given):
     path = f"/guardrails/groups/{part(given['group_id'])}"
@@ -650,15 +693,15 @@ async def group_update(nexus, given):
         ("DELETE", f"{path}/members/{part(agent)}", None) for agent in dict.fromkeys(given.get("remove", ()))]
     if not calls:
         raise _wrong("Send at least one value that changes.")
-    return Plan(f"Change the group “{before['name']}”", tuple(calls),
+    return Plan(f"Change the guardrail group “{before['name']}”", tuple(calls),
                 _facts(**header, add=", ".join(given.get("add", ())) or None, remove=", ".join(given.get("remove", ())) or None),
                 "The guardrails of the group no longer apply to the agents that leave." if given.get("remove") else None)
 
 
-@_operation("Delete a group of agents.", required=("group_id",), group_id=GROUP)
+@_operation("Delete a guardrail group. Its agents stay.", required=("group_id",), group_id=GROUP)
 async def group_delete(nexus, given):
     path = f"/guardrails/groups/{part(given['group_id'])}"
-    return Plan(f"Delete the group “{(await nexus('GET', path))['name']}”", (("DELETE", path, None),), (), DELETES)
+    return Plan(f"Delete the guardrail group “{(await nexus('GET', path))['name']}”", (("DELETE", path, None),), (), DELETES)
 
 
 # -- communication style ---------------------------------------------------------
