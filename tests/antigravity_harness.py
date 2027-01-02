@@ -34,7 +34,7 @@ def write(identity, text, terminal=True):
 def answer(identity, text):
     said = [line for line in text.splitlines() if line.strip()]
     if "stay quiet" in text: return "NO_REPLY"
-    return "Answer %d to: %s" % (log(identity).read_text().count("USER_INPUT"), said[-2] if len(said) > 2 else said[-1])
+    return "Answer %d to: %s" % (log(identity).read_text().count("USER_INPUT"), next((said[n - 1] for n, line in enumerate(said) if n and line.startswith("(sender: ")), said[-2] if len(said) > 2 else said[-1]))
 def note(identity, **more):
     rule = folder / "rules" / "okto-nexus.md"
     with open(os.environ["DEMO_LOG"], "a") as stream:
