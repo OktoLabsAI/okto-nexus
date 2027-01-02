@@ -230,6 +230,17 @@ They cannot call MCP or mutate state.
 ### Workspaces, agents, and sessions
 
 - Agents are global identities; workspaces represent canonical project roots.
+- An agent can have one group, a name that puts agents together in the lists of the person. It is the field `group` of
+  `GET /api/v1/agents` and `GET /api/v1/consoles` (a name or null). `POST /api/v1/consoles`,
+  `PUT /api/v1/consoles/{id}/profile`, `POST /api/v1/agents` and `PATCH /api/v1/agents/{id}` accept it: without the field nothing
+  changes, and null or an empty text removes the group. `PUT /api/v1/agents/group` with
+  `{"agents": ["id"], "group": "Backend"}` sets it for 1 to 200 agents, for all or for none of them. A name has 1 to 40 characters
+  in one line. Names that differ only in upper and lower case are one group, and the spelling that other agents have stays. No rule
+  uses it. It is not the agent group of guardrails. A phone may make these calls too, except `POST` and `PATCH` of `/agents`.
+- Only an agent with **Create other agents** knows groups, with the tools `agent_options`, `agent_create`, `agent_update` and
+  `agent_group_set` (1 to 50 agents, for all or for none of them). They show and change only the agent itself, the agents that
+  `agent_list` shows to it and the ones that it created. Any other agent does not exist for them, and its group neither. With the key
+  of an agent, `GET /api/v1/agents` and `GET /api/v1/agents/{id}` always say `null`.
 - Most coordination tools accept `project_root`.
 - `session_open` and `shared_md_render` consume a resolved `workspace_id`.
 - An authenticated agent can update only its own profile with
@@ -532,7 +543,7 @@ tools listed below. Nexus MCP stdio is no longer supported.
 | Health | `coordination_health` |
 | Catalog | `tag_list` |
 | Ephemeral monitor tokens | `poll_token_issue`, `poll_token_renew`, `poll_token_revoke` |
-| Creating agents | `agent_options`, `agent_create`, `agent_update`, for an agent with **Create other agents** |
+| Creating agents | `agent_options`, `agent_create`, `agent_update`, `agent_group_set`, for an agent with **Create other agents** |
 | Durable requests | `coordination_request_get` |
 | Optional memory | `memory_put`, `memory_get`, `memory_search` |
 | Optional runtime | `harness_list`, `harness_open`, `harness_send`, `harness_steer`, `harness_interrupt`, `harness_close`, `harness_get`, `harness_event_list`, `runtime_input_list`, `runtime_input_respond` |

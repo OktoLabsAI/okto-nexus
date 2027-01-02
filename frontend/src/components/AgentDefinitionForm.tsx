@@ -6,11 +6,13 @@ import {terminalNote} from '../harnessHistory';
 import {agentNameFor, copyAdvice, sessionTitle} from '../harnessSessions';
 import {freshLook, type Look} from '../agentLook';
 import {harnessId} from '../harnessIdentity';
+import {changedGroup, groupNames, type InGroup} from '../agentGroups';
 import {HarnessIcon} from './AgentAvatar';
 import {AccessButton} from './AgentAccess';
 import {AgentLookFields} from './AgentLookFields';
 import {ComputerChoice} from './ComputerChoice';
 import {FolderChoice} from './FolderChoice';
+import {GroupField} from './GroupField';
 import {HarnessHistoryChoice} from './HarnessHistoryChoice';
 import {ModelChoice} from './ModelChoice';
 
@@ -20,7 +22,7 @@ const FIELD = 'mt-1 w-full rounded-lg border border-surface-300 bg-white px-3 py
 
 /** One form for everything that defines an agent. ``from`` is a session that becomes its first conversation. */
 export function AgentDefinitionForm({agent, from, machine: startOn = null, machines, others, harnesses: here, messageChoice, projects, onClose, onSaved, onAccess, onOtherSession}: {
-  agent: ConsoleAgent | null; from?: ChosenSession; machine?: string | null; machines: ConsoleMachine[]; others: Parameters<typeof freshLook>[0]; harnesses: ConsoleHarness[];
+  agent: ConsoleAgent | null; from?: ChosenSession; machine?: string | null; machines: ConsoleMachine[]; others: (Parameters<typeof freshLook>[0][number] & InGroup)[]; harnesses: ConsoleHarness[];
   /** System settings can show when messages reach the agent. A new one receives them at once. */
   messageChoice: boolean;
   projects: (machine: string | null) => string[];
@@ -29,6 +31,7 @@ export function AgentDefinitionForm({agent, from, machine: startOn = null, machi
   const session = from?.session;
   const [name, setName] = useState(agent?.name ?? (session ? agentNameFor(session) : ''));
   const [look, setLook] = useState<Look>(() => agent ? {color: agent.color, avatar: agent.avatar} : freshLook(others));
+  const [group, setGroup] = useState(agent?.group ?? '');
   const [machine, setMachine] = useState(agent ? agent.machine?.id ?? null : from ? from.machine : startOn);
   const computer = machines.find(item => item.id === machine), harnesses = machine === null ? here : computer?.harnesses ?? [];
   const [wanted, setWanted] = useState(agent?.harness ?? from?.harness ?? '');
@@ -62,7 +65,7 @@ export function AgentDefinitionForm({agent, from, machine: startOn = null, machi
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setBusy(true); setError(null);
-    const definition = {name: name.trim(), ...look, harness, project_root: project, model: model.trim() || null,
+    const definition = {name: name.trim(), ...look, ...changedGroup(agent?.group, group), harness, project_root: project, model: model.trim() || null,
       instructions: instructions.trim() || null, permission_mode: modes.includes(mode) ? mode : null, thinking: thinking || null,
       answers_messages: answers, accepts_calls: calls, nexus_tools: tools, creates_agents: creates && tools, creates_elsewhere: creates && tools && elsewhere, machine_id: machine,
       ...(moves && history ? {history} : {})};
@@ -73,6 +76,7 @@ export function AgentDefinitionForm({agent, from, machine: startOn = null, machi
   return <AgentActionModal title={agent ? `Edit ${agent.name}` : session ? 'Continue a session' : 'New agent'} onClose={onClose} busy={busy} expandable={false} testId="agent-definition">
     <form id="agent-definition-form" onSubmit={submit} className="space-y-4 text-sm">
       <AgentLookFields id={agent?.agent_id ?? 'new'} name={name} look={look} onName={setName} onLook={setLook} autoFocus={!agent}/>
+      <GroupField value={group} groups={groupNames(others)} onChange={setGroup}/>
       {session && advice ? <fieldset className="min-w-0"><legend className="font-medium">Session</legend>
         <div className="mt-1 flex items-center gap-3 rounded-lg border border-surface-300 px-3 py-2 dark:border-surface-600" data-testid="chosen-session">
           <HarnessIcon harness={{id: harnessId(harness), label: selected?.label ?? ''}} size={20}/>

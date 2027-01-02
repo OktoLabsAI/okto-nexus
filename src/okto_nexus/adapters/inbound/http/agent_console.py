@@ -18,7 +18,9 @@ from nexus_connector_core.console.harness import validate_size
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import HTTPConnection
 
+from ....application.list_groups import put_in_group
 from ....domain.agent_console import MAX_INSTRUCTIONS, is_typed
+from ....domain.list_groups import group_name
 from ....domain.phones import is_fresh
 from ....errors import ErrorCode, OktoNexusError
 from .dashboard_access import terminal_allowed
@@ -34,7 +36,7 @@ from .routes import (
 )
 
 _MAX_FRAME = 1024 * 1024
-_IDENTITY = {"name", "color", "avatar"}
+_IDENTITY = {"name", "color", "avatar", "group"}
 _INPUT_TOO_OLD = 4408
 
 
@@ -57,6 +59,8 @@ class ProfileBody(BaseModel):
     machine_id: str | None = Field(default=None, max_length=64)
     color: str | None = Field(default=None, pattern=_COLOR_PATTERN)
     avatar: str | None = Field(default=None, pattern=_AVATAR_PATTERN)
+    #: Only for the lists of the person. Null or an empty text: no group.
+    group: str | None = None
 
 
 class ChangeBody(ProfileBody):
@@ -286,7 +290,7 @@ def build_router() -> APIRouter:
             # The key is not shown: this agent works here, without a client to configure.
             create_agent_in_uow(deps, uow, request.app.state.auth, agent_id=agent_id,
                                 metadata={"display_name": body.name.strip()}, color=body.color, avatar=body.avatar,
-                                permissions=flags, preset_id=preset_id)
+                                group=body.group, permissions=flags, preset_id=preset_id)
             definition = body.model_dump(exclude={*_IDENTITY, "preset_id", "session"})
             profile = service.save(uow, agent_id=agent_id, **definition | {"project_root": folder})
             if session is not None:
@@ -321,10 +325,13 @@ def build_router() -> APIRouter:
                     agents.set_color(uow, agent_id=agent_id, color=body.color)
                 if "avatar" in sent:
                     agents.set_avatar(uow, agent_id=agent_id, avatar=body.avatar)
+                if "group" in sent:
+                    put_in_group(agents, uow, [agent_id], body.group)
             service.save(uow, agent_id=agent_id, **body.model_dump(exclude=_IDENTITY) | {"project_root": folder})
 
         try:
             await _authorize(request)
+            group_name(body.group)  # A wrong name must not end a terminal first.
             folder = await service.project(body.project_root, body.machine_id)
             await service.change(agent_id, lambda: _run(request, partial(save, folder=folder)), harness=body.harness,
                                  machine_id=body.machine_id, history=body.history)

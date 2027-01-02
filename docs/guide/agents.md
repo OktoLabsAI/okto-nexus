@@ -14,6 +14,7 @@ Select **Agents → New agent**, or the pencil on an agent. Only the first three
 | **Harness** | Claude Code, Codex, Antigravity or Pi |
 | **Project folder** | Where it works |
 | **Color and face** | How you recognize it on every page |
+| **Group** | Which agents stand together in your lists. See [Groups](#groups) |
 | **Instructions** | What this agent does and how it should work |
 | **Model** and **Thinking** | The lists come from the installed harness, for your account |
 | **Permissions** | What the harness may do without a question |
@@ -43,6 +44,26 @@ it does not see if the first answer in a terminal failed.
 Saving ends the open terminal of the earlier harness. An answer that runs without a terminal still completes.
 The conversation in the earlier harness stays saved. If you go back to that harness, the agent starts a new
 conversation there too, and **Earlier conversations** in its terminal window still opens the old one.
+
+## Groups
+
+With several teams, give each team a group. A group is only a name. **Agents** and **Conversations** then show its agents
+together, and you can open and close each group. On **Home**, choose between **All agents** and **By group** for the map.
+
+- **Make a group:** write a new name in the field **Group** of an agent, or select **Agents → New group** and choose its agents.
+- **Change it:** select the pencil at the group. You can give it another name, and add or remove agents.
+- **Remove it:** select **Remove group** there. The agents stay, and only the group goes away. A group without agents goes away
+  by itself.
+
+An agent has one group or none. An agent that connects by itself can have one too. `backend` and `Backend` are the same group.
+A name has up to 40 characters.
+
+You can also ask the [Administrator](administrator.md). And an agent that may create other agents keeps the groups of its team
+in order: a new agent starts in its group, and it can put itself, the agents that it created and the agents that it can reach into
+another one. All other agents do not see groups.
+
+A group changes nothing else: every agent can still write to every other one. To keep teams apart, use [rules](rules.md). The
+groups in **Advanced → Rules → Guardrails** are another thing: they say which agents a guardrail examines.
 
 ## What an agent may do with others
 

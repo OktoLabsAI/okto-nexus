@@ -17,7 +17,7 @@ export interface ConsoleConversation {id: string; created_at: string; last_opene
 /** `open`: the terminal runs and its harness reported nothing yet. `tasks` includes the separate sessions. */
 export interface ConsoleActivity {state: 'working' | 'asks' | 'idle' | 'open' | 'off'; since: string | null; tasks: TeamTask[]}
 export interface ConsoleAgent {
-  agent_id: string; workspace_id: string; name: string; active: boolean; color: string | null; avatar: string | null;
+  agent_id: string; workspace_id: string; name: string; active: boolean; color: string | null; avatar: string | null; group?: string | null;
   harness: string; harness_label: string; project: string;
   /** `null` is the computer of Nexus. */
   machine: AgentMachine | null;
@@ -48,7 +48,7 @@ export interface ConsoleDefinition {
   harness: string; project_root: string; model: string | null; instructions: string | null; permission_mode: string | null;
   thinking: string | null; answers_messages: boolean; accepts_calls: boolean; nexus_tools: boolean; creates_agents: boolean; creates_elsewhere: boolean; machine_id: string | null;
   // A field that is not sent does not change.
-  name?: string; color?: string | null; avatar?: string | null;
+  name?: string; color?: string | null; avatar?: string | null; group?: string | null;
   // Only with another harness. Without it, the terminal of the earlier one stays open.
   history?: HarnessHistory;
 }

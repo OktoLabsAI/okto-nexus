@@ -1110,6 +1110,8 @@ def build_app(deps: Deps, *, lock: ServeLock | None = None, runtime_owner_api_ur
     app.include_router(observation_publish_router(), prefix="/v1")
     from .agent_console import build_router as agent_console_router
     app.include_router(agent_console_router(), prefix="/api/v1")
+    from .list_groups import build_router as list_groups_router
+    app.include_router(list_groups_router(), prefix="/api/v1")
     from .phones import build_return_router, build_router as phones_router
     app.include_router(phones_router(), prefix="/api/v1")
     app.include_router(build_return_router())

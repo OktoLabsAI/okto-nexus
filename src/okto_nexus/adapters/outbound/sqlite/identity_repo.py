@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Sequence
 from typing import Any, Optional
 
 from ....application.ports import Clock, UnitOfWork
@@ -304,6 +305,23 @@ class SqliteAgentRepo(_ClockBacked):
         except sqlite3.Error as exc:
             raise _db_error("setting agent color", exc) from exc
         return cur.rowcount > 0
+
+    def set_group(self, uow: UnitOfWork, *, agent_ids: Sequence[str], group: str | None) -> None:
+        """Overwrite the group in the lists (``None`` = no group). The agents must exist."""
+        try:
+            latest, = uow.connection.execute("SELECT COALESCE(MAX(group_order), 0) FROM agents").fetchone()
+            uow.connection.executemany("UPDATE agents SET group_name = ?, group_order = ? WHERE agent_id = ?",
+                                       [(group, latest + 1, agent_id) for agent_id in agent_ids])
+        except sqlite3.Error as exc:
+            raise _db_error("setting agent group", exc) from exc
+
+    def groups(self, uow: UnitOfWork) -> dict[str, str]:
+        """The group of each agent that has one, the earliest change first. It is not a part of ``Agent``, so nothing shows it by accident."""
+        try:
+            return dict(tuple(row) for row in uow.connection.execute(
+                "SELECT agent_id, group_name FROM agents WHERE deleted_at IS NULL AND group_name IS NOT NULL ORDER BY group_order, created_at, agent_id"))
+        except sqlite3.Error as exc:
+            raise _db_error("reading agent groups", exc) from exc
 
     def set_avatar(self, uow: UnitOfWork, *, agent_id: str, avatar: str | None) -> None:
         """Overwrite the face (``None`` = from the id). The agent must exist."""

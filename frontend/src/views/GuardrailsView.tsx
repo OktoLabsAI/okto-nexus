@@ -267,7 +267,7 @@ function GroupsPanel({
       </div>
       <HeaderForm
         label="Group"
-        helpText="Create a reusable roster, then add agents from the list. Assignments made to the group apply to every member."
+        helpText="Create a reusable roster, then add agents from the list. Assignments made to the group apply to every member. These groups are only for guardrails. The groups on the page Agents only put agents together in the lists."
         onCreate={create}
       />
       <div className="mt-4 grid grid-cols-1 lg:grid-cols-[minmax(180px,0.7fr)_minmax(320px,1.3fr)] gap-3">

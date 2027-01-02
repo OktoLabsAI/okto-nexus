@@ -30,7 +30,7 @@ GET /stream | WS /consoles/{agent}/stream
 GET /consoles | GET /agents | GET /conversations/peers | GET /operator/unread-count | GET /messages
 POST /consoles/{agent}/ask | POST /meta-harness/send | POST /messages/group | GET /meta-harness/agents/{agent}/workspaces
 POST /meta-harness/artifacts | GET /artifacts/{artifact} | POST /harness/outbox | GET /artifacts | GET /artifacts/{artifact}/content
-POST /consoles | PUT /consoles/{agent}/profile | GET /consoles/{agent}/history | DELETE /agents/{agent} | POST /consoles/{agent}/open | POST /consoles/{agent}/end
+POST /consoles | PUT /consoles/{agent}/profile | GET /consoles/{agent}/history | DELETE /agents/{agent} | PUT /agents/group | POST /consoles/{agent}/open | POST /consoles/{agent}/end
 GET /consoles/machines | GET /consoles/folders | GET /consoles/harnesses/{harness}/models
 GET /administrator | PUT /administrator | POST /administrator/messages | POST /administrator/decisions | POST /administrator/stop
 POST /administrator/conversation
@@ -168,7 +168,7 @@ def example(path):
 
 
 def test_the_list_is_the_one_of_the_app():
-    assert {(call.method, call.path.removeprefix("/api/v1")) for call in CALLS} == EXPECTED and len(CALLS) == len(EXPECTED) == 40
+    assert {(call.method, call.path.removeprefix("/api/v1")) for call in CALLS} == EXPECTED and len(CALLS) == len(EXPECTED) == 41
 
 
 @pytest.mark.parametrize("method, path", sorted(EXPECTED))

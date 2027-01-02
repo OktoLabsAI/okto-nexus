@@ -4,7 +4,9 @@ All notable changes to Okto Nexus are documented in this file.
 
 ## 0.7.2 - Unreleased
 
-Database migration 203. Core is 0.0.21 and Connector is 0.0.21.
+Database migrations 203 and 204. Core is 0.0.21 and Connector is 0.0.21.
+
+### Another harness
 
 - Choose what happens with the history when you give an agent another harness. Before, the agent forgot everything, and no
   page said so: the chat still showed all messages. Now it can take the last 20, 100 or 500 messages along, and the new
@@ -21,6 +23,19 @@ Database migration 203. Core is 0.0.21 and Connector is 0.0.21.
   with `agent_update` can send `history`; without it, the new harness starts without the history, in a new conversation.
 - `PUT /api/v1/consoles/{agent_id}/profile` takes `history`: `none`, `short`, `medium` or `long`. Without it, nothing
   is different from before. `GET /api/v1/consoles/{agent_id}/history` gives the sizes that the agent has now.
+
+### Groups of agents
+
+- Give agents a group, for example one for each team. A group is only a name that puts them together in the lists. It changes
+  no rule, permission or message. See [Groups](docs/guide/agents.md#groups).
+- Open and close each group on **Agents** and in **Conversations**. On **Home**, choose between **All agents**, which is the map as
+  before, and **By group**.
+- Let agents that may create other agents keep the groups in order. A new agent starts in the group of its creator, and the
+  creator can make, rename and dissolve groups with the new tool `agent_group_set`. It sees only the agents that it can reach or
+  that it created. All other agents do not see groups.
+- Ask the Administrator for groups: "Put Atlas and Nova in the group Backend". It does this without a question.
+- Read and change groups over HTTP: the field `group` of an agent, and `PUT /api/v1/agents/group` for several agents at once.
+  The mobile app may use it too.
 
 ## 0.7.1 - 2027-01-02
 
