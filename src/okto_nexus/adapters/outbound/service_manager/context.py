@@ -18,6 +18,8 @@ CONTEXT_NAME = 'service-context.json'
 ENVIRONMENT_REFERENCES = ('SystemRoot', 'WINDIR', 'USERPROFILE', 'HOMEDRIVE',
     'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'TEMP', 'TMP', 'HOME',
     'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_RUNTIME_DIR', 'LANG', 'LC_ALL')
+# They belong to the login session of the one who starts the service. A saved value becomes old.
+SESSION_REFERENCES = ('SHELL', 'TMPDIR', 'SSH_AUTH_SOCK')
 # A later version can have another default. The saved one would hide it from this service for ever.
 DEFAULT_NOT_SAVED = frozenset({'mobile_sign_in_address'})
 
@@ -102,6 +104,25 @@ def execution_context(config, *, host, port, project_root, log_level, discovery,
             'arguments': arguments, 'environment': environment,
             'settings_pinned_fields': sorted(detect_pinned_fields(config)),
             **({'settings_provenance_legacy': True} if getattr(config, '_legacy_settings_provenance', False) else {})}
+
+
+def server_environment(context: dict) -> dict:
+    """The environment of the server: the saved one and, on POSIX, the user and the login session.
+
+    Claude Code on macOS finds its login in the Keychain by USER. These values are not saved: each
+    start needs the present ones, and an older Nexus refuses a context with a name it does not know.
+    A start at login by launchd or systemd passes on what they give. A missing name stays missing.
+    """
+    environment = dict(context['environment'])
+    if os.name == 'nt':
+        return environment
+    import pwd
+    environment.update({key: os.environ[key] for key in SESSION_REFERENCES if os.environ.get(key)})
+    try:
+        user = pwd.getpwuid(os.geteuid()).pw_name
+    except KeyError:  # A container can run with a user id that has no account.
+        return environment
+    return {**environment, 'USER': user, 'LOGNAME': user}
 
 
 def validate_context(value: dict, *, require_paths=True) -> dict:

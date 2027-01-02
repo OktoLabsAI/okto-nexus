@@ -17,7 +17,7 @@ from time import monotonic, sleep, time as wall_time
 
 from nexus_connector_core.user_service_supervision import RetryState, reserve_attempt, record_exit
 
-from ...outbound.service_manager.context import CONTEXT_NAME, atomic_json, read_json, validate_context
+from ...outbound.service_manager.context import CONTEXT_NAME, atomic_json, read_json, server_environment, validate_context
 from ...outbound.service_manager.installation import CONTROL_NAME, InstallationError, ServerInstallation
 from ...outbound.service_manager.identity import windows_logon_session
 from ...outbound.service_manager.local import launch_exclusion
@@ -159,7 +159,7 @@ def run(home: Path, database: Path, token: str, *, installation=None) -> int:
                         'okto_nexus.adapters.inbound.cli.supervised_service',
                         str(home), str(database), token, '--supervisor-cycle', cycle,
                         '--supervisor-nonce', record['attempt_nonce']]
-                    child = subprocess.Popen(command, cwd=context['cwd'], env=context['environment'],
+                    child = subprocess.Popen(command, cwd=context['cwd'], env=server_environment(context),
                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL, close_fds=True)
                     record['launcher'] = {'pid': child.pid, 'birth': handle_birth(child._handle),

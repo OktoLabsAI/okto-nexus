@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 
-from ...outbound.service_manager.context import CONTEXT_NAME, atomic_json, read_json, validate_context
+from ...outbound.service_manager.context import CONTEXT_NAME, atomic_json, read_json, server_environment, validate_context
 from ...outbound.service_manager.local import LAUNCH_NAME, launch_exclusion
 from ...outbound.service_manager.locking import LockBusy
 
@@ -31,7 +31,7 @@ def run(home: Path, database: Path, token: str) -> int:
             time.sleep(.05)
     try:
         from .serve import run_serve
-        code = run_serve(context['arguments'], context['environment'],
+        code = run_serve(context['arguments'], server_environment(context),
                          acquired_lock=lock, supervisor='detached',
                          settings_pinned_fields=context.get('settings_pinned_fields'),
                          settings_provenance_legacy=context.get('settings_provenance_legacy', False))

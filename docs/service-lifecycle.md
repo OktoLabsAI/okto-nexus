@@ -58,8 +58,11 @@ references in `service-context.json`. Later commands select the same context by
 home without repeating the port or settings. It records only an allowlist of
 environment references and absolute PATH directories. Provider keys and arbitrary
 shell environment are not copied: credentials must be available through the
-existing user login/vault. A deleted interpreter or working directory is an
-explicit configuration failure. Projects still retain their own runtime paths.
+existing user login/vault. On macOS and Linux, each start also gives the server
+`USER` and `LOGNAME` of the effective user, and `SHELL`, `TMPDIR` and
+`SSH_AUTH_SOCK` of the process that starts it. They are never saved. A deleted
+interpreter or working directory is an explicit configuration failure. Projects
+still retain their own runtime paths.
 
 A short-lived launch lock and durable receipt serialize concurrent callers.
 The child validates its launch token and takes Server ownership before entering

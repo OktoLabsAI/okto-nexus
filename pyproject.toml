@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "okto-nexus"
-version = "0.7.0"
+version = "0.7.1"
 description = "Run a team of AI agents on your own computer. Claude Code, Codex, Antigravity and Pi share the work, and you talk to all of them in one place."
 readme = "README.md"
 requires-python = ">=3.11"

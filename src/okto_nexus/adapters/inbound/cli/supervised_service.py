@@ -11,7 +11,7 @@ from pathlib import Path
 import sys
 import time
 
-from ...outbound.service_manager.context import CONTEXT_NAME, atomic_json, read_json, validate_context
+from ...outbound.service_manager.context import CONTEXT_NAME, atomic_json, read_json, server_environment, validate_context
 from ...outbound.service_manager.installation import CONTROL_NAME, ServerInstallation, SUPERVISOR, context_digest
 from ...outbound.service_manager.identity import windows_logon_session
 from ...outbound.service_manager.local import launch_exclusion
@@ -75,11 +75,12 @@ def run(home: Path, database: Path, token: str, *, installation=None, supervisor
                 stream = open(os.devnull, 'r' if name == 'stdin' else 'w', encoding='utf-8')
                 streams.append(stream)
                 setattr(sys, name, stream)
+        environment = server_environment(context)
         os.environ.clear()
-        os.environ.update(context['environment'])
+        os.environ.update(environment)
         os.chdir(context['cwd'])
         from .serve import run_serve
-        code = run_serve(context['arguments'], context['environment'],
+        code = run_serve(context['arguments'], environment,
                          acquired_lock=lock, supervisor=SUPERVISOR,
                          settings_pinned_fields=context.get('settings_pinned_fields'),
                          settings_provenance_legacy=context.get('settings_provenance_legacy', False))

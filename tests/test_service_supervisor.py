@@ -54,6 +54,7 @@ def owned(request, monkeypatch):
         assert value['phase'] == 'running' and value['child'] is None
         assert value['attempts_started'] == len(children) + 1
         assert 'creationflags' not in options and 'start_new_session' not in options
+        assert options['env'] == adapter.context['environment']
         assert command[1:5] == ['-I', '-B', '-X', 'utf8']
         assert command[-4] == '--supervisor-cycle' and command[-3] == value['cycle_id']
         assert command[-2] == '--supervisor-nonce' and command[-1] == value['attempt_nonce']
