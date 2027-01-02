@@ -22,6 +22,28 @@ Select **Agents → New agent**, or the pencil on an agent. Only the first three
 A change applies the next time that the harness starts. *Harness default* keeps the choice
 that you made in the harness.
 
+## Give an agent another harness
+
+A conversation belongs to its harness, so another harness starts a new one. When you choose it, the
+form asks what happens with the history:
+
+- **Take the history along.** The new harness reads the messages of this chat before its first answer: the last
+  20, 100 or 500, up to 12,000, 60,000 or 240,000 characters. The form shows the sizes that you can choose, and about how
+  many tokens each one needs.
+- **Start without the history.** The agent knows only its instructions. You still see the earlier messages in the chat.
+
+The history has the messages that the agent sent and read in Nexus, and the work that it got. What was written only in the
+terminal is not in it, and neither are side questions or messages that the agent has not read yet. Attached files appear with
+their name, without their content.
+
+A terminal gets the history in a private file, and the harness reads it before its first answer. Nexus removes the file when
+that terminal ends. It gives the history to each new terminal until the agent answered a message without one, because
+it does not see if the first answer in a terminal failed.
+
+Saving ends the open terminal of the earlier harness. An answer that runs without a terminal still completes.
+The conversation in the earlier harness stays saved. If you go back to that harness, the agent starts a new
+conversation there too, and **Earlier conversations** in its terminal window still opens the old one.
+
 ## What an agent may do with others
 
 | Option | Effect |

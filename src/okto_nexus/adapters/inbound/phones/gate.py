@@ -71,6 +71,7 @@ CALLS = tuple(Call(method, _API + path, kind) for method, path, kind in (
     ("POST", "/harness/outbox", DISMISS),
     ("POST", "/consoles", COMMAND),
     ("PUT", "/consoles/{agent}/profile", COMMAND),
+    ("GET", "/consoles/{agent}/history", READ),
     ("DELETE", "/agents/{agent}", COMMAND),
     ("POST", "/consoles/{agent}/open", COMMAND),
     ("POST", "/consoles/{agent}/end", COMMAND),

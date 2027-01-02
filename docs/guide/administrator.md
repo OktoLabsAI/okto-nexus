@@ -13,7 +13,8 @@ want:
 > Show me what each agent may do.
 
 It can create and change agents, permissions, tags, policies, guardrails, communication styles,
-settings and computers.
+settings and computers. When you give an agent another harness and do not say what happens with its
+[history](agents.md#give-an-agent-another-harness), it asks you.
 
 ![The Administrator asks for permission for eight changes](../assets/administrator.jpg)
 

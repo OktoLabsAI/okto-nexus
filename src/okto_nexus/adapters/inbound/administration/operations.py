@@ -23,6 +23,7 @@ from ....domain.administrator import Plan
 from ....domain.approvals import OPERATOR_AGENT_ID
 from ....domain.governance import ACTIONS, LIMIT_KINDS, WINDOWS
 from ....domain.guardrails import ENFORCEMENT_MODES, SURFACES
+from ....domain.harness_history import CHOICES, NO_HISTORY, SIZES
 from ....domain.permissions import gained_permissions
 from ....errors import ErrorCode, OktoNexusError
 from .rest import Rest, part
@@ -264,12 +265,15 @@ async def agent_create(nexus, given):
                 _freedom(given))
 
 
-@_operation("Change the definition or the look of an agent. Send only what changes.", required=("agent_id",), agent_id=AGENT, **_AGENT_FIELDS)
+@_operation("Change the definition or the look of an agent. Send only what changes.", required=("agent_id",), agent_id=AGENT, **_AGENT_FIELDS,
+            history=_text("Only with another harness, which starts a new conversation: what it reads of the messages of this agent before its "
+                          "first answer. none: nothing, so it knows only its instructions. short, medium, long: the last 20, 100 or 500 "
+                          "messages. Without it: none. When the person did not say it, ask first.", enum=list(CHOICES)))
 async def agent_update(nexus, given):
     found = await _agent(nexus, given["agent_id"])
     agent, console = found["agent"], found["console"]
     path = part(given["agent_id"])
-    sent = {name: value for name, value in given.items() if name != "agent_id"}
+    sent = {name: value for name, value in given.items() if name not in ("agent_id", "history")}
     if not sent:
         raise _wrong("Send at least one value that changes.")
     if console is None:
@@ -304,6 +308,12 @@ async def agent_update(nexus, given):
         return f"{before[key] or default} → {value or default}" if key in ("model", "thinking", "project_root") else _shown(value)
 
     lines = tuple((_word(key), line(key, value)) for key, value in changed.items())
+    if after["harness"] != before["harness"]:
+        history = body["history"] = given.get("history", NO_HISTORY)
+        lines += (("Conversation", "Starts without the history" if history == NO_HISTORY else
+                   f"Takes the history along, up to the last {SIZES[history].messages} messages"),)
+        if console["open_conversation"]:
+            lines += (("Open terminal", f"The terminal of {HARNESS_LABELS[before['harness']]} ends"),)
     return Plan(f"Change the agent “{_called(found)}”", (("PUT", f"/consoles/{path}/profile", body),), lines,
                 _reasons(_freedom(after, before),
                          "The agent can then work in another folder." if moves or after["project_root"] != before["project_root"] else None))

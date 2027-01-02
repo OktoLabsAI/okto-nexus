@@ -182,6 +182,11 @@ textarea::placeholder {
   border-color: rgba(51, 65, 85, 0.5);
 }
 
+/* The chosen size breaks into two lines where it does not fit, because its end is what it costs. Older browsers cut it. */
+@supports (field-sizing: content) {
+  [data-testid="history-choice"] select { field-sizing: content; white-space: normal; }
+}
+
 @keyframes fadeIn {
   from { opacity: 0; }
   to { opacity: 1; }

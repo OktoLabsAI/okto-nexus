@@ -3,21 +3,26 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 from ....domain.agent_console import ConsoleProfile, ConsoleTurn, NativeSession
-from ....domain.handoff import TERMINAL_STATUSES
+from ....domain.handoff import STATUS_REJECTED, TERMINAL_STATUSES
+from ....domain.harness_history import HistoryEntry
+from ....domain.message_files import request_words, work_files
 from ....domain.messages import LIFECYCLE_NOTICE_KIND_PREFIX, READ_RECEIPT_KIND
 
 # Nexus writes read receipts and handoff notices in the name of an agent.
-_WRITTEN = ("COALESCE(CASE WHEN json_valid(m.body) THEN json_extract(m.body, '$.kind') END, '') <> "
-            f"'{READ_RECEIPT_KIND}' AND COALESCE(CASE WHEN json_valid(m.body) THEN json_extract(m.body, '$.kind') END, '') "
-            f"NOT GLOB '{LIFECYCLE_NOTICE_KIND_PREFIX}*'")
+_KIND = "COALESCE(CASE WHEN json_valid(m.body) THEN json_extract(m.body, '$.kind') END, '')"
+_WRITTEN = f"{_KIND} <> '{READ_RECEIPT_KIND}' AND {_KIND} NOT GLOB '{LIFECYCLE_NOTICE_KIND_PREFIX}*'"
+#: The work that a notice brought to this agent. An agent can write such a text too, so the handoff must name it.
+_WORK = ("h.handoff_id = CASE WHEN json_valid(m.body) AND json_extract(m.body, '$.kind') = 'handoff.directed' "
+         "THEN json_extract(m.body, '$.handoff_id') END AND json_valid(h.target) AND json_extract(h.target, '$.agent_id') = :agent")
 _PROFILE = "agent_id, workspace_id, harness, model, instructions, permission_mode, answers_messages, nexus_tools, thinking, accepts_calls, machine_id, folder, creates_agents, created_by, creates_elsewhere"
-_SESSION = "native_session_id, agent_id, workspace_id, harness, created_at, last_opened_at, copied_from"
+_SESSION = "native_session_id, agent_id, workspace_id, harness, created_at, last_opened_at, copied_from, history"
 _SESSION_LIMIT = 50
 _TURN = ("t.turn_id, t.agent_id, t.stateless, m.message_id, m.workspace_id, m.from_agent_id, m.subject, m.body, t.final, "
          "COALESCE(CASE WHEN json_valid(m.target) THEN json_extract(m.target, '$.strategy') END, '') = 'direct', "
-         "t.handoff_id, m.artifacts")
+         "t.handoff_id, m.artifacts, t.started_at")
 #: Another session of the agent can take over a message, but never a call.
 _UNREAD = ("EXISTS (SELECT 1 FROM message_deliveries d WHERE d.message_id = t.message_id "
            "AND d.recipient_agent_id = t.agent_id AND d.status = 'unread')")
@@ -31,9 +36,9 @@ def _profile(row) -> ConsoleProfile:
 
 
 def _turn(row) -> ConsoleTurn:
-    turn_id, agent_id, stateless, *message, final, direct, handoff_id, artifacts = row
+    turn_id, agent_id, stateless, *message, final, direct, handoff_id, artifacts, started_at = row
     return ConsoleTurn(turn_id, agent_id, bool(stateless), *message, final=bool(final), direct=bool(direct),
-                       handoff_id=handoff_id, artifacts=tuple(json.loads(artifacts or "[]")))
+                       handoff_id=handoff_id, artifacts=tuple(json.loads(artifacts or "[]")), started_at=started_at)
 
 
 class SqliteAgentConsoleRepository:
@@ -134,7 +139,7 @@ class SqliteAgentConsoleRepository:
                 taken.add(turn.agent_id)
             uow.connection.execute("UPDATE agent_console_turns SET state = 'running', started_at = ? WHERE turn_id = ?",
                                    (now, turn.turn_id))
-            claimed.append(turn)
+            claimed.append(replace(turn, started_at=now))
         return claimed
 
     def interrupted_turns(self, uow):
@@ -191,6 +196,48 @@ class SqliteAgentConsoleRepository:
         row = uow.connection.execute("SELECT payload FROM handoffs WHERE handoff_id = ?", (handoff_id,)).fetchone()
         return row[0] if row is not None else None
 
+    def history(self, uow, agent_id, *, limit):
+        """The newest messages of the chat of this agent, the newest first. Separate sessions never were in it."""
+        separate = ("EXISTS (SELECT 1 FROM agent_console_turns t WHERE t.agent_id = :agent AND t.message_id = m.{} "
+                    "AND t.stateless = 1)")
+        # An index gives each part in its order, so a long chat costs no more than a short one. No index has the time of a
+        # received message, but the last ones that the agent read are also the last ones of the chat.
+        rows = uow.connection.execute(
+            "SELECT m.message_id, m.workspace_id, m.from_agent_id, m.subject, m.body, m.artifacts, m.created_at, h.status, "
+            "h.payload, CASE WHEN h.status = :rejected THEN h.rejected_reason ELSE h.result END, n.sent "
+            "FROM (SELECT * FROM (SELECT m.rowid AS n, 1 AS sent FROM messages m WHERE m.from_agent_id = :agent "
+            f"AND {_WRITTEN} AND NOT {separate.format('parent_message_id')} ORDER BY m.created_at DESC, m.rowid DESC LIMIT :limit) "
+            "UNION ALL SELECT * FROM (SELECT m.rowid AS n, 0 AS sent FROM message_deliveries d CROSS JOIN messages m "
+            "ON m.message_id = d.message_id WHERE d.recipient_agent_id = :agent AND d.status = 'read' AND m.from_agent_id <> :agent "
+            f"AND (({_WRITTEN}) OR EXISTS (SELECT 1 FROM handoffs h WHERE {_WORK})) AND NOT {separate.format('message_id')} "
+            "ORDER BY d.read_at DESC LIMIT :limit)) n CROSS JOIN messages m ON m.rowid = n.n "
+            f"LEFT JOIN handoffs h ON n.sent = 0 AND {_WORK} ORDER BY m.created_at DESC, m.rowid DESC LIMIT :limit",
+            {"agent": agent_id, "limit": limit, "rejected": STATUS_REJECTED}).fetchall()
+        to, files = {}, {}
+        for message_id, recipient in uow.connection.execute(
+                "SELECT message_id, recipient_agent_id FROM message_deliveries WHERE message_id IN (SELECT value FROM json_each(?)) "
+                "ORDER BY rowid", (json.dumps([row[0] for row in rows if row[-1]]),)):
+            to.setdefault(message_id, []).append(recipient)
+        attached = {row[0]: work_files(row[8]) if row[7] else [item for item in json.loads(row[5] or "[]") if isinstance(item, str)]
+                    for row in rows}
+        for workspace_id, artifact_id, name in uow.connection.execute(
+                "SELECT workspace_id, artifact_id, COALESCE(name, filename, artifact_id) FROM artifacts WHERE artifact_id IN "
+                "(SELECT value FROM json_each(?))", (json.dumps(sorted({item for found in attached.values() for item in found})),)):
+            files[workspace_id, artifact_id] = name
+        known = {row[2] for row in rows}.union(*to.values())
+        names = dict(uow.connection.execute(
+            "SELECT agent_id, CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.display_name') END FROM agents "
+            "WHERE agent_id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(known)),)).fetchall())
+
+        def who(identity):
+            return identity, str(names.get(identity) or identity)
+
+        return [HistoryEntry(
+            at=at, sender=None if sent else who(sender), recipients=tuple(who(item) for item in to.get(message_id, ())),
+            subject=None if state else subject, body=request_words(payload) if state else body, state=state, result=result,
+            files=tuple(files[workspace_id, item] for item in attached[message_id] if (workspace_id, item) in files))
+            for message_id, workspace_id, sender, subject, body, _, at, state, payload, result, sent in rows]
+
     def confirm_version(self, uow, *, harness, version, now):
         uow.connection.execute("INSERT OR IGNORE INTO agent_console_versions (harness, version, confirmed_at) "
                                "VALUES (?,?,?)", (harness, version, now))
@@ -217,10 +264,14 @@ class SqliteAgentConsoleRepository:
     def session_owners(self, uow):
         return dict(uow.connection.execute("SELECT native_session_id, agent_id FROM agent_native_sessions").fetchall())
 
-    def add_session(self, uow, *, native_session_id, profile, now, copied_from=None):
+    def add_session(self, uow, *, native_session_id, profile, now, copied_from=None, history=None):
         uow.connection.execute(
-            f"INSERT INTO agent_native_sessions ({_SESSION}) VALUES (?,?,?,?,?,?,?)",
-            (native_session_id, profile.agent_id, profile.workspace_id, profile.harness, now, now, copied_from))
+            f"INSERT INTO agent_native_sessions ({_SESSION}) VALUES (?,?,?,?,?,?,?,?)",
+            (native_session_id, profile.agent_id, profile.workspace_id, profile.harness, now, now, copied_from, history))
+
+    def drop_history(self, uow, native_session_id):
+        uow.connection.execute("UPDATE agent_native_sessions SET history = NULL WHERE native_session_id = ? AND history IS NOT NULL",
+                               (native_session_id,))
 
     def renew_session(self, uow, native_session_id, *, identity):
         """Only the name changes. The person can already be in a later conversation."""
@@ -231,7 +282,7 @@ class SqliteAgentConsoleRepository:
         """Record a conversation that the person chose inside the harness. A
         conversation of another agent stays with that agent."""
         uow.connection.execute(
-            f"INSERT INTO agent_native_sessions ({_SESSION}) VALUES (?,?,?,?,?,?,NULL) "
+            f"INSERT INTO agent_native_sessions ({_SESSION}) VALUES (?,?,?,?,?,?,NULL,NULL) "
             "ON CONFLICT(native_session_id) DO UPDATE SET last_opened_at = excluded.last_opened_at "
             "WHERE agent_id = excluded.agent_id AND last_opened_at < excluded.last_opened_at",
             (native_session_id, profile.agent_id, profile.workspace_id, profile.harness, at, at))

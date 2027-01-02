@@ -13,7 +13,11 @@ from fastapi.testclient import TestClient
 
 from okto_nexus.adapters.inbound.administration.operations import OPERATIONS
 from okto_nexus.adapters.inbound.http.app import build_app
+from okto_nexus.adapters.outbound.sqlite.agent_console import (
+    SqliteAgentConsoleRepository,
+)
 from okto_nexus.bootstrap.dependencies import bootstrap
+from okto_nexus.domain.administrator import SYSTEM
 from okto_nexus.errors import OktoNexusError
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="Consoles use POSIX processes.")
@@ -277,6 +281,42 @@ def test_a_change_to_more_freedom_waits(world, before, changes, waits):
     assert (action["state"] == "waiting") is waits, action
     if "harness" in changes:
         assert action["details"][0]["value"] == f"Claude Code → {'Pi' if waits else 'Codex'}"
+
+
+def conversations(world, agent="shop"):
+    """``(harness, history)`` of each one, the last one first."""
+    with world.deps.connection_factory.unit_of_work(write=False) as uow:
+        return [(found.harness, found.history) for found in SqliteAgentConsoleRepository().sessions(uow, agent)]
+
+
+def test_another_harness_says_what_happens_with_the_history(world):
+    def update(**changes):
+        [action] = world.ask(("agent_update", {"agent_id": "shop"} | changes))["actions"]
+        assert action["state"] == "done", action
+        return {line["name"]: line["value"] for line in action["details"]}
+
+    world.ask(shop(world))
+    assert update(harness="codex", history="medium") == {
+        "Harness": "Claude Code → Codex", "Conversation": "Takes the history along, up to the last 100 messages"}
+    assert conversations(world) == [("codex", "medium")]
+    # It counts only with another harness, and it is no change by itself.
+    assert update(harness="codex", history="long", color="#22c55e") == {"Color": "#22c55e"}
+    assert world.ask(("agent_update", {"agent_id": "shop", "history": "long"}))["actions"] == []
+    assert conversations(world) == [("codex", "medium")]
+    # Without it, the new harness starts empty. An open terminal ends, and the person reads that too.
+    with open(os.path.join(os.environ["PATH"].split(":")[0], "codex"), "w") as program:
+        program.write("#!/bin/sh\n[ \"$1\" = --version ] && echo 1.0.0 && exit\nexec sleep 60\n")
+    world.go("POST", "/consoles/shop/open", {})
+    assert world.agents()["shop"]["open_conversation"]
+    assert update(harness="claude_code") == {
+        "Harness": "Codex → Claude Code", "Conversation": "Starts without the history", "Open terminal": "The terminal of Codex ends"}
+    assert conversations(world)[0] == ("claude_code", None) and world.agents()["shop"]["open_conversation"] is None
+
+
+def test_the_administrator_knows_that_the_history_is_a_choice_of_the_person():
+    assert "its history is one too: ask" in SYSTEM
+    assert OPERATIONS["agent_update"].schema["properties"]["history"]["enum"] == ["none", "short", "medium", "long"]
+    assert "history" not in OPERATIONS["agent_create"].schema["properties"]
 
 
 def test_a_change_of_a_stopped_turn_does_not_enter_the_next_one(world):

@@ -25,7 +25,7 @@ from ..domain.message_files import notice_with_work, work_files
 from ..domain.messages import is_no_reply, is_server_notice, parse_target
 from ..domain.targets import is_direct_target
 from ..errors import ErrorCode, OktoNexusError
-from .agent_console import AgentConsoleService, Entry
+from .agent_console import AgentConsoleService, Entry, Moved
 from .console_errors import is_offline
 from .ports import AgentConsoleRepository, Clock
 
@@ -215,7 +215,7 @@ class AgentConsoleAnswers:
         sender = await asyncio.to_thread(self._name, turn.sender_id)
         files, missing = await asyncio.to_thread(self._files, turn)
         try:
-            files = await self._console.place(turn.agent_id, turn.workspace_id, files)
+            files, _ = await self._console.place(turn.agent_id, turn.workspace_id, files)
             delivered = await self._console.deliver(turn, live_prompt(turn, sender=sender, files=files, missing=missing))
         except OktoNexusError as error:
             if not is_offline(error):
@@ -304,13 +304,16 @@ class AgentConsoleAnswers:
         while True:
             try:
                 files, missing = await asyncio.to_thread(self._files, turn)
-                files = await self._console.place(turn.agent_id, turn.workspace_id, files)
+                files, place = await self._console.place(turn.agent_id, turn.workspace_id, files)
+                self._places[turn.turn_id] = place
                 prompt = (turn_prompt(turn, sender=sender, files=files, missing=missing) if turn.handoff_id is None
                           else handoff_prompt(payload[0], sender=sender, files=files, missing=missing))
-                result = await self._console.answer_turn(turn, prompt, files=tuple(item.path for item in files), again=again)
+                result = await self._console.answer_turn(turn, prompt, place=place, files=tuple(item.path for item in files), again=again)
                 if result is None:
                     await asyncio.to_thread(self._set, turn, "waiting")
                 return result
+            except Moved:
+                continue
             except OktoNexusError as error:
                 if not is_offline(error):
                     raise

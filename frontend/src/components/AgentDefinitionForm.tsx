@@ -1,7 +1,8 @@
 import {useState, type FormEvent} from 'react';
 import {AgentActionModal, AgentModalFooter, ModalCancelButton} from './AgentActionModal';
-import {agentConsoleApi, type ConsoleAgent, type ConsoleHarness, type ConsoleMachine, type HarnessSession} from '../agentConsoleApi';
+import {agentConsoleApi, type ConsoleAgent, type ConsoleHarness, type ConsoleMachine, type HarnessHistory, type HarnessSession} from '../agentConsoleApi';
 import {conversationLabel, permissionLabel} from '../agentConsolePresentation';
+import {terminalNote} from '../harnessHistory';
 import {agentNameFor, copyAdvice, sessionTitle} from '../harnessSessions';
 import {freshLook, type Look} from '../agentLook';
 import {harnessId} from '../harnessIdentity';
@@ -10,6 +11,7 @@ import {AccessButton} from './AgentAccess';
 import {AgentLookFields} from './AgentLookFields';
 import {ComputerChoice} from './ComputerChoice';
 import {FolderChoice} from './FolderChoice';
+import {HarnessHistoryChoice} from './HarnessHistoryChoice';
 import {ModelChoice} from './ModelChoice';
 
 /** ``machine``: `null` is the computer of Nexus. */
@@ -46,6 +48,9 @@ export function AgentDefinitionForm({agent, from, machine: startOn = null, machi
   const [error, setError] = useState<string | null>(null);
   const selected = harnesses.find(item => item.id === harness);
   const modes = selected?.permission_modes ?? [];
+  const moves = !!agent && !!selected && harness !== agent.harness;
+  const [history, setHistory] = useState<HarnessHistory | null>();
+  const ends = moves && !!history, note = terminalNote(agent, ends);
   const advice = session ? copyAdvice(session, selected?.label ?? 'The harness') : null;
   const [copy, setCopy] = useState(advice?.start ?? false);
   const chooseHarness = (next: string) => {setWanted(next); setModel(''); setThinking('');};
@@ -59,7 +64,8 @@ export function AgentDefinitionForm({agent, from, machine: startOn = null, machi
     setBusy(true); setError(null);
     const definition = {name: name.trim(), ...look, harness, project_root: project, model: model.trim() || null,
       instructions: instructions.trim() || null, permission_mode: modes.includes(mode) ? mode : null, thinking: thinking || null,
-      answers_messages: answers, accepts_calls: calls, nexus_tools: tools, creates_agents: creates && tools, creates_elsewhere: creates && tools && elsewhere, machine_id: machine};
+      answers_messages: answers, accepts_calls: calls, nexus_tools: tools, creates_agents: creates && tools, creates_elsewhere: creates && tools && elsewhere, machine_id: machine,
+      ...(moves && history ? {history} : {})};
     (agent ? agentConsoleApi.save(agent.agent_id, definition) : agentConsoleApi.create({...definition, ...(session ? {session: {id: session.id, copy}} : {})}))
       .then(result => onSaved(result.agent_id))
       .catch(reason => {setError((reason as Error).message); setBusy(false);});
@@ -85,6 +91,7 @@ export function AgentDefinitionForm({agent, from, machine: startOn = null, machi
             onChange={() => chooseHarness(item.id)}/><HarnessIcon harness={{id: harnessId(item.id), label: item.label}} size={18}/>{item.label}{!item.available && <span className="text-xs text-surface-500">Not installed</span>}
         </label>)}</div>
         {computer?.online && harnesses.length > 0 && !harnesses.some(item => item.available) && <p className="mt-1 text-xs text-surface-500">Install a harness on {computer.name} and sign in to it there.</p>}</fieldset>
+      {moves && <HarnessHistoryChoice agent={agent} history={history} onChoose={setHistory}/>}
       {(machine === null || computer?.online) ? <FolderChoice key={machine ?? 'here'} machine={machine} folder={project} recent={projects(machine)} onChoose={setProject}/>
         : <p className="text-surface-500">Project folder: {project}</p>}</>}
       {machine !== null && !computer?.online && <p role="status" className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-900/30 dark:text-amber-100">
@@ -114,11 +121,13 @@ export function AgentDefinitionForm({agent, from, machine: startOn = null, machi
       {creates && tools && <label className="ml-6 flex items-start gap-2"><input type="checkbox" className="mt-1" checked={elsewhere} onChange={event => setElsewhere(event.target.checked)}/>
         <span><span className="font-medium">Also in other projects</span>
           <span className="block text-xs text-surface-500">Without this option, the new agents work in the folder of this agent or inside it. With it, they can also work in the folder of every agent that this one reaches, on all your computers.</span></span></label>}
-      {agent?.open_conversation && <p className="text-xs text-surface-500">The harness is running now. Stop it and open it again to use the changes.</p>}
-      {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}</p>}
+      {note && !ends && <p className="text-xs text-surface-500">{note}</p>}
     </form>
-    <AgentModalFooter>{agent && <AccessButton onClick={() => onAccess(agent.agent_id)}/>}<ModalCancelButton onClose={onClose}/>
-      <button type="submit" form="agent-definition-form" className="btn btn-primary" disabled={busy || !name.trim() || !project || !selected?.available || (machine !== null && !computer?.online)}>
+    {/* The error and the note are here and not in the form, because the end of the form is often out of view. */}
+    <AgentModalFooter>{error && <p role="alert" className="order-first basis-full break-words rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-900/30 dark:text-red-200">{error}</p>}
+      {agent && <AccessButton onClick={() => onAccess(agent.agent_id)}/>}
+      <span role="status" className={note && ends ? 'max-sm:order-first max-sm:basis-full' : ''}>{ends && note}</span><ModalCancelButton onClose={onClose}/>
+      <button type="submit" form="agent-definition-form" className="btn btn-primary" disabled={busy || !name.trim() || !project || !selected?.available || (machine !== null && !computer?.online) || (moves && history === undefined)}>
         {agent ? 'Save' : 'Create and open'}</button></AgentModalFooter>
   </AgentActionModal>;
 }
