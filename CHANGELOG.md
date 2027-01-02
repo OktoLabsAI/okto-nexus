@@ -2,6 +2,16 @@
 
 All notable changes to Okto Nexus are documented in this file.
 
+## 0.7.1 - 2027-01-02
+
+No database migration. Core is 0.0.21 and Connector is 0.0.21.
+
+- Find the login of Claude Code when Nexus runs as the background service on a Mac (`okto-nexus service start`).
+  Agents that use Claude Code, and the Administrator, said that they were not logged in, while `okto-nexus serve`
+  worked. The service did not pass on the name of the user, and Claude Code needs it to find its login. The
+  service now also passes on the shell, the folder for temporary files and the SSH agent of your login session.
+  After the update, a restart of the service is enough: `okto-nexus service restart`. You do not have to log in again.
+
 ## 0.7.0 - 2027-01-01
 
 Database migration 202. Core is 0.0.21 and Connector is 0.0.21. Update the Connector on your other computers too.

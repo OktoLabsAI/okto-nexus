@@ -15,7 +15,7 @@ from urllib.error import HTTPError
 
 from ....domain.service_lifecycle import can_be_stopped
 from ..process_liveness import process_exited
-from .context import CONTEXT_NAME, atomic_json, document_revision, read_json, validate_context
+from .context import CONTEXT_NAME, atomic_json, document_revision, read_json, server_environment, validate_context
 from .inspection import NoRedirect, _held, inspect_local_server, open_when_port_is_free
 from .locking import ExclusiveFileLock, LockBusy
 from .installation import (INSTALLATION_NAME, SUPERVISOR,
@@ -284,7 +284,7 @@ class LocalServerLifecycle:
                            } if os.name == 'nt' else {'start_new_session': True}
                 try:
                     # No terminal handles, shell interpolation or provider secrets.
-                    process = subprocess.Popen(command, cwd=context['cwd'], env=context['environment'],
+                    process = subprocess.Popen(command, cwd=context['cwd'], env=server_environment(context),
                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL, close_fds=True, **options)
                 except OSError:

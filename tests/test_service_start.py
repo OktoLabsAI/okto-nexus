@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 from unittest.mock import Mock
 import threading
 import time
@@ -14,7 +15,8 @@ from urllib.error import URLError
 import pytest
 
 from okto_nexus.adapters.inbound.cli.service import run_service
-from okto_nexus.adapters.outbound.service_manager.context import atomic_json, execution_context, read_json
+from okto_nexus.adapters.outbound.service_manager import context as context_module
+from okto_nexus.adapters.outbound.service_manager.context import atomic_json, document_revision, execution_context, read_json
 from okto_nexus.adapters.outbound.service_manager.inspection import inspect_local_server
 from okto_nexus.adapters.outbound.service_manager.local import LocalServerLifecycle, launch_exclusion
 from okto_nexus.application.service_lifecycle import ServiceLifecycle
@@ -63,6 +65,88 @@ def test_pending_launch_is_not_repeated_and_uses_detached_non_shell_entrypoint(t
     assert not options.get('shell') and options['close_fds']
     assert options['stdin'] == options['stdout'] == options['stderr'] == -3
     assert options['creationflags'] if os.name == 'nt' else options['start_new_session']
+
+
+SESSION = {'SHELL': '/bin/present-shell', 'TMPDIR': '/present/tmp', 'SSH_AUTH_SOCK': '/present/agent'}
+# Every name that Nexus 0.7.0 accepts in a saved context. It refuses each other one.
+ACCEPTED_BY_0_7_0 = {'SystemRoot', 'WINDIR', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA',
+    'PROGRAMDATA', 'TEMP', 'TMP', 'HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_RUNTIME_DIR', 'LANG', 'LC_ALL',
+    'PATH', 'PYTHONUNBUFFERED', 'OKTO_NEXUS_NO_BANNER'}
+
+
+@pytest.fixture
+def caller(monkeypatch):
+    """A terminal with a wrong user name, the present session and values that nobody may pass on."""
+    for key, value in {**SESSION, 'USER': 'somebody-else', 'LOGNAME': 'somebody-else', 'ANTHROPIC_API_KEY': 'secret-sentinel',
+            'PYTHONPATH': 'injected', 'CLAUDE_CONFIG_DIR': '/foreign', 'CLAUDECODE': '1', 'BASH_ENV': '/hook', 'ENV': '/hook'}.items():
+        monkeypatch.setenv(key, value)
+
+
+def account():
+    import pwd
+    name = pwd.getpwuid(os.geteuid()).pw_name
+    return {'USER': name, 'LOGNAME': name}
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Windows has no account name or login session in these variables')
+@pytest.mark.parametrize('saved_by_0_7_0', [True, False])
+def test_each_start_gives_the_user_and_the_session_and_saves_neither(tmp_path, monkeypatch, caller, saved_by_0_7_0):
+    from okto_nexus.adapters.inbound.cli.service import resolve_local_service
+    adapter = make_adapter(tmp_path)
+    path, old = adapter.home / 'service-context.json', adapter.context
+    if saved_by_0_7_0:
+        adapter.home.mkdir()
+        old['environment'] = {'HOME': '/saved/home', 'PATH': '/usr/bin', 'PYTHONUNBUFFERED': '1', 'OKTO_NEXUS_NO_BANNER': '1'}
+        atomic_json(path, old)
+        adapter = resolve_local_service(['--home', str(adapter.home)], action='start').adapter
+    spawn = Mock(return_value=Mock(pid=os.getpid()))
+    monkeypatch.setattr('okto_nexus.adapters.outbound.service_manager.local.subprocess.Popen', spawn)
+    assert adapter.start()['reason'] == 'STARTUP_PENDING'
+    assert spawn.call_args.kwargs['env'] == {**old['environment'], **SESSION, **account()}
+    saved = read_json(path)
+    assert document_revision(saved) == document_revision(old)
+    assert set(saved['environment']) <= ACCEPTED_BY_0_7_0
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Windows has no account name or login session in these variables')
+def test_a_session_value_or_an_account_that_is_missing_does_not_stop_a_start(caller, monkeypatch):
+    saved = {'environment': {'PATH': '/usr/bin'}}
+    monkeypatch.delenv('SHELL')
+    monkeypatch.setenv('TMPDIR', '')
+    monkeypatch.delenv('SSH_AUTH_SOCK')
+    assert context_module.server_environment(saved) == {'PATH': '/usr/bin', **account()}
+    monkeypatch.setattr('pwd.getpwuid', Mock(side_effect=KeyError('no account')))
+    assert context_module.server_environment(saved) == saved['environment'] == {'PATH': '/usr/bin'}
+
+
+def test_windows_gives_the_server_only_the_saved_environment(caller, monkeypatch):
+    monkeypatch.setattr(context_module, 'os', SimpleNamespace(name='nt'))
+    assert context_module.server_environment({'environment': {'PATH': 'C:\\'}}) == {'PATH': 'C:\\'}
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Windows has no account name or login session in these variables')
+@pytest.mark.parametrize('entry', ['detached', 'installed'])
+def test_both_entries_of_the_server_use_the_same_environment(tmp_path, monkeypatch, caller, entry):
+    from okto_nexus.adapters.inbound.cli import service_process, supervised_service
+    from okto_nexus.adapters.outbound.service_manager.installation import context_digest
+    adapter = make_adapter(tmp_path)
+    adapter.home.mkdir()
+    atomic_json(adapter.home / 'service-context.json', adapter.context)
+    atomic_json(adapter.home / 'service-launch.json', {'token': 'one', 'state': 'pending'})
+    before, seen = dict(os.environ), []
+    monkeypatch.setattr('okto_nexus.adapters.inbound.cli.serve.run_serve',
+                        lambda arguments, environment, **_: seen.append((environment, dict(os.environ))) or 0)
+    if entry == 'detached':
+        assert service_process.run(adapter.home, adapter.database, 'one') == 0
+    else:
+        receipt = {'token': 'one', 'state': 'installed', 'context_digest': context_digest(adapter.context)}
+        installation = Mock(**{'receipt.return_value': receipt, 'control.return_value': {'desired': 'running'},
+                               'observe.return_value': (receipt, Mock(enabled=True))})
+        monkeypatch.setattr(supervised_service, 'windows_logon_session', lambda: 'login')
+        assert supervised_service.run(adapter.home, adapter.database, 'one', installation=installation) == 0
+        assert seen[0][1] == seen[0][0]
+    assert seen[0][0] == {**adapter.context['environment'], **SESSION, **account()}
+    assert dict(os.environ) == before
 
 
 def test_saved_context_distinguishes_frozen_defaults_from_explicit_policy(tmp_path, monkeypatch):

@@ -10,6 +10,8 @@ import time
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
+import pytest
+
 
 def test_concurrent_detached_start_survives_cli_exit_reuses_and_drains(tmp_path, detached_processes):
     with socket.socket() as listener:
@@ -105,3 +107,54 @@ def test_concurrent_detached_start_survives_cli_exit_reuses_and_drains(tmp_path,
             # metadata or touch an existing personal service.
             subprocess.run([*base, 'stop', *selection, '--timeout', '40', '--json'],
                 cwd=tmp_path, env=env, capture_output=True, timeout=55)
+
+
+def _environment_of(pid):
+    """Ask the system. Return only the names of this test, so that a failure shows nothing else."""
+    try:
+        with open(f'/proc/{pid}/environ', encoding='utf-8') as stream:
+            items = stream.read().split('\0')
+    except FileNotFoundError:  # macOS
+        items = subprocess.run(['ps', '-E', '-ww', '-o', 'command=', '-p', str(pid)],
+                               capture_output=True, text=True, timeout=10, check=False).stdout.split()
+    found = dict(item.split('=', 1) for item in items if '=' in item)
+    return {key: found.get(key) for key in ('USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'SSH_AUTH_SOCK', 'ANTHROPIC_API_KEY', 'BASH_ENV')}
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Windows has no account name or login session in these variables')
+def test_a_started_service_has_the_user_and_the_session_of_its_start(tmp_path):
+    import pwd
+    user = pwd.getpwuid(os.geteuid()).pw_name
+    with socket.socket() as listener:
+        listener.bind(('127.0.0.1', 0))
+        port = listener.getsockname()[1]
+    home, context = tmp_path / 'home', tmp_path / 'home' / 'service-context.json'
+    caller = {**{key: os.environ[key] for key in ('PATH', 'HOME', 'LANG') if key in os.environ}, 'USER': 'somebody-else',
+              'SHELL': '/bin/sh', 'ANTHROPIC_API_KEY': 'test-only', 'BASH_ENV': '/hook'}
+
+    def service(action, session, *options):
+        folder = tmp_path / session
+        folder.mkdir(exist_ok=True)
+        completed = subprocess.run([sys.executable, '-m', 'okto_nexus.adapters.inbound.cli.main', 'service', action,
+            '--home', str(home), '--json', '--timeout', '40', *options], cwd=tmp_path, timeout=65, capture_output=True, text=True, check=False,
+            env={**caller, 'TMPDIR': str(folder), 'SSH_AUTH_SOCK': str(folder / 'agent')})
+        assert completed.returncode == 0, (completed.stdout, completed.stderr)
+        return json.loads(completed.stdout)
+
+    def expected(session):
+        return {'USER': user, 'LOGNAME': user, 'SHELL': '/bin/sh', 'TMPDIR': str(tmp_path / session),
+                'SSH_AUTH_SOCK': str(tmp_path / session / 'agent'), 'ANTHROPIC_API_KEY': None, 'BASH_ENV': None}
+
+    try:
+        started = service('start', 'first', '--host', '127.0.0.1', '--port', str(port), '--project-root', str(tmp_path),
+                          '--embedding-mode', 'off')
+        assert _environment_of(started['pid']) == expected('first')
+        saved = context.read_bytes()
+        assert not {*expected('first')} & json.loads(saved)['environment'].keys()
+        restarted = service('restart', 'second')
+        assert restarted['pid'] != started['pid']
+        assert _environment_of(restarted['pid']) == expected('second')
+        assert context.read_bytes() == saved
+    finally:
+        if context.exists():
+            service('stop', 'second')
