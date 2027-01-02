@@ -59,6 +59,11 @@ class ProfileBody(BaseModel):
     avatar: str | None = Field(default=None, pattern=_AVATAR_PATTERN)
 
 
+class ChangeBody(ProfileBody):
+    #: Only with another harness: what it reads of the chat before its first answer, none, short, medium or long.
+    history: str | None = Field(default=None, max_length=40)
+
+
 class SessionBody(BaseModel):
     id: str = Field(min_length=8, max_length=128)
     #: Leave the original as it is, and continue with a copy of its history.
@@ -299,7 +304,7 @@ def build_router() -> APIRouter:
         return _ok({"agent_id": agent_id})
 
     @router.put("/consoles/{agent_id}/profile")
-    async def save_profile(request: Request, agent_id: str, body: ProfileBody):
+    async def save_profile(request: Request, agent_id: str, body: ChangeBody):
         from ....application.agent_guard_carry import agent_edit
         deps, service = request.app.state.deps, request.app.state.agent_console
 
@@ -321,12 +326,21 @@ def build_router() -> APIRouter:
         try:
             await _authorize(request)
             folder = await service.project(body.project_root, body.machine_id)
-            if await anyio.to_thread.run_sync(service.on_another_machine, agent_id) != body.machine_id:
-                await service.retire(agent_id)  # Its terminal is on the computer that it leaves.
-            await _run(request, partial(save, folder=folder))
+            await service.change(agent_id, lambda: _run(request, partial(save, folder=folder)), harness=body.harness,
+                                 machine_id=body.machine_id, history=body.history)
         except OktoNexusError as error:
             return _map_error(error)
         return _ok({"agent_id": agent_id})
+
+    @router.get("/consoles/{agent_id}/history")
+    async def list_history_sizes(request: Request, agent_id: str):
+        """What another harness can take along of the chat of this agent."""
+        try:
+            await _authorize(request)
+            sizes = await anyio.to_thread.run_sync(request.app.state.agent_console.history_sizes, agent_id)
+        except OktoNexusError as error:
+            return _map_error(error)
+        return _ok({"sizes": sizes})
 
     @router.post("/consoles/{agent_id}/open")
     async def open_console(request: Request, agent_id: str, body: OpenBody):

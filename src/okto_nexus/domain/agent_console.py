@@ -15,6 +15,7 @@ from nexus_connector_core.console.harness import MCP_SERVER
 
 from ..errors import ErrorCode, OktoNexusError
 from .approvals import OPERATOR_AGENT_ID
+from .harness_history import record_notice
 from .message_files import files_text, request_words
 from .messages import is_lifecycle_notice
 
@@ -62,6 +63,8 @@ class NativeSession:
     last_opened_at: str
     #: The harness copies this session when it opens the conversation first.
     copied_from: str | None = None
+    #: How much of the chat the harness gets, after the agent had another one. It stays until an answer came with it.
+    history: str | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +87,7 @@ class ConsoleTurn:
     handoff_id: str | None = None
     #: The files that the sender attached, by their identity in Nexus.
     artifacts: tuple[str, ...] = ()
+    started_at: str | None = None
 
 
 def _invalid(message: str, **details) -> OktoNexusError:
@@ -110,8 +114,9 @@ def agent_id_from_name(name) -> str:
     return slug
 
 
-def system_text(profile: ConsoleProfile, *, stateless: bool, turn: bool, tools: bool) -> str:
-    """What the harness must know about Nexus, and the instructions of the person."""
+def system_text(profile: ConsoleProfile, *, stateless: bool, turn: bool, tools: bool, record: str | None = None) -> str:
+    """What the harness must know about Nexus, and the instructions of the person. ``record`` is the file with the
+    earlier conversation."""
     # The headings keep text such as "-x" or "notes.md" from being read as an
     # option or as a file name.
     system = [f"You are the agent {profile.agent_id} in Okto Nexus. The {MCP_SERVER} tools exchange messages, "
@@ -159,6 +164,8 @@ def system_text(profile: ConsoleProfile, *, stateless: bool, turn: bool, tools: 
             # Claude Code shows only "hook feedback" in the terminal. Pi shows the text.
             + (" The person at this terminal does not see the message, so first write one line that says who sent it "
                "and what it asks." if profile.harness == "claude_code" else ""))
+    if record:
+        system.append(record_notice(record))
     if profile.instructions:
         system.append("Agent instructions:\n" + profile.instructions)
     return "\n\n".join(system)

@@ -64,16 +64,19 @@ def register(server: Any, deps: Any, *, auth: Any, console: Any, repository: Any
         agent_id: Annotated[str, Field(description="An agent from you_created in agent_options.")],
         name: Annotated[str | None, Field(description="The name that everybody sees.", min_length=1, max_length=100)] = None,
         instructions: Annotated[str | None, Field(description="All its instructions, not only the new part.", min_length=1)] = None,
-        harness: Annotated[str | None, Field(description=_HARNESS + " Another harness starts a new conversation.")] = None,
+        harness: Annotated[str | None, Field(description=_HARNESS + " Another harness starts a new conversation and ends the open terminal.")] = None,
         model: Annotated[str | None, Field(description="The id of a model from agent_options. An empty text: the default.")] = None,
         thinking: Annotated[str | None, Field(description="A thinking level of that model. An empty text: the default.")] = None,
         project_root: Annotated[str | None, Field(description=_FOLDER)] = None,
         computer_id: Annotated[str | None, Field(description="From agent_options, together with project_root.")] = None,
+        history: Annotated[str | None, Field(description="Only with another harness: what it reads of the messages of this agent before its "
+                                             "first answer. none: nothing, so it knows only its instructions. short, medium, long: the last "
+                                             "20, 100 or 500 messages. Without it: none.")] = None,
     ) -> dict[str, Any]:
         """Change an agent that you created. Send only what changes. You cannot change other agents or the access of an agent."""
         saved = await creation.change(caller(), agent_id, name=name, instructions=instructions, harness=harness, model=model,
-                                      thinking=thinking, project_root=project_root, computer_id=computer_id)
-        return saved | {"next_step": "It works in this way from its next start. An open terminal keeps the earlier definition until then."}
+                                      thinking=thinking, project_root=project_root, computer_id=computer_id, history=history)
+        return saved | {"next_step": "It works in this way from its next start. An open terminal of the same harness keeps the earlier definition until then."}
 
     handlers = server._mcp_server.request_handlers
     earlier = handlers[types.ListToolsRequest]

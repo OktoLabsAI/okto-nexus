@@ -55,6 +55,8 @@ export function ConsolesView({projects, open, create, onOpened, onMessage}: {
     return () => window.clearInterval(timer);
   }, [learning, load]);
   const active = panel && 'agentId' in panel ? data?.items.find(item => item.agent_id === panel.agentId) : undefined;
+  // The form stays open for a while, and it says what the agent does now.
+  const edited = panel?.kind === 'form' ? data?.items.find(item => item.agent_id === panel.agent?.agent_id) ?? panel.agent : null;
   const items = data?.items ?? [], everyone = [...items, ...connected], machines = computers?.machines ?? [];
   // The same path on two computers is not the same folder.
   const projectsOn = (machine: string | null) => [...new Set([...items.filter(item => (item.machine?.id ?? null) === machine).map(item => item.project), ...(machine ? [] : projects)])];
@@ -116,7 +118,7 @@ export function ConsolesView({projects, open, create, onOpened, onMessage}: {
       onSession={(machine, harness, session) => setPanel({kind: 'form', agent: null, from: {machine, harness, session}})} onClose={() => {setPanel(null); void load();}} onChanged={load}/>}
     {panel?.kind === 'computer' && <ConnectComputer onClose={() => {setPanel(null); void load();}} onChanged={() => void load()}
       onNewAgent={machine => void load().then(() => setPanel({kind: 'form', agent: null, machine}))}/>}
-    {panel?.kind === 'form' && data?.allowed && <AgentDefinitionForm agent={panel.agent} from={panel.from} machine={panel.machine} machines={machines} others={everyone} harnesses={data.harnesses} messageChoice={data.message_choice}
+    {panel?.kind === 'form' && data?.allowed && <AgentDefinitionForm agent={edited} from={panel.from} machine={panel.machine} machines={machines} others={everyone} harnesses={data.harnesses} messageChoice={data.message_choice}
       projects={projectsOn} onClose={() => setPanel(null)} onAccess={agentId => setPanel({kind: 'access', agentId})}
       onOtherSession={() => setPanel({kind: 'connect', startOn: panel.from?.machine, startWith: MCP_CLIENTS.find(item => item.harness === panel.from?.harness)?.id})}
       onSaved={agentId => {const created = !panel.agent; void load().then(() => setPanel(created ? {kind: 'console', agentId} : null));}}/>}

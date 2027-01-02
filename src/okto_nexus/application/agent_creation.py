@@ -9,6 +9,7 @@ from .agent_guard_carry import agent_edit
 from .capabilities import CapabilityCatalogService
 from ..domain.agent_console import agent_id_from_name
 from ..domain.approvals import OPERATOR_AGENT_ID, is_reserved_agent_id
+from ..domain.harness_history import NO_HISTORY, validate_history
 from ..domain.permissions import validate_permission_flags
 from ..domain.routing import normalize_capabilities
 from ..domain.tag_selector import reachable
@@ -246,8 +247,10 @@ class AgentCreation:
 
     async def change(self, creator_id: str | None, agent_id: str, *, name: str | None = None, instructions: str | None = None,
                      harness: str | None = None, model: str | None = None, thinking: str | None = None,
-                     project_root: str | None = None, computer_id: str | None = None) -> dict[str, Any]:
-        """``None`` keeps a value, and an empty model or thinking level is the default of the harness."""
+                     project_root: str | None = None, computer_id: str | None = None, history: str | None = None) -> dict[str, Any]:
+        """``None`` keeps a value, and an empty model or thinking level is the default of the harness. ``history`` counts
+        only with another harness."""
+        history = validate_history(history) or NO_HISTORY
         if all(item is None for item in (name, instructions, harness, model, thinking, project_root, computer_id)):
             raise OktoNexusError(ErrorCode.VALIDATION_ERROR, "Send at least one value that changes.", {})
         creator, _, profile, folder = await asyncio.to_thread(self._read, lambda uow: self._created(uow, creator_id, agent_id))
@@ -261,10 +264,10 @@ class AgentCreation:
             await self._console.check_choice(harness, machine_id, model=model, thinking=thinking, chosen=not same)
         if same and thinking is None:
             thinking = profile.thinking
-        if moves:
-            await self._console.retire(agent_id)  # Its terminal is on the computer that it leaves.
-        return await asyncio.to_thread(self._change, creator_id, agent_id, name, instructions, folder, dict(
-            harness=harness, machine_id=machine_id, model=model or None, thinking=thinking or None))
+        return await self._console.change(agent_id, lambda: asyncio.to_thread(
+            self._change, creator_id, agent_id, name, instructions, folder, dict(
+                harness=harness, machine_id=machine_id, model=model or None, thinking=thinking or None, history=history)),
+            harness=harness, machine_id=machine_id, history=history)
 
     def _change(self, creator_id: str, agent_id: str, name, instructions, folder: str, definition: dict[str, Any]) -> dict[str, Any]:
         with self._deps.connection_factory.unit_of_work() as uow:

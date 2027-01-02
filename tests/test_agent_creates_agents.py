@@ -5,7 +5,7 @@ import os
 from types import SimpleNamespace
 
 import pytest
-from test_administrator import World, _json, rpc, world  # noqa: F401  (fixture)
+from test_administrator import World, _json, conversations, rpc, world  # noqa: F401  (fixture)
 
 from okto_nexus.application.agent_creation import _inside
 from okto_nexus.application.agent_options import MAX_MODELS, agent_options
@@ -218,6 +218,18 @@ def test_it_changes_what_it_created_and_nothing_else(world, tmp_path):  # noqa: 
     assert change(model="", thinking="")["data"]["model"] is None
     assert change(harness="pi")["error"]["code"] == "PERMISSION_DENIED"
     assert change(project_root=str(tmp_path))["error"]["code"] == "PERMISSION_DENIED"
+
+
+def test_another_harness_starts_without_the_history_unless_the_agent_says_it(world):  # noqa: F811
+    key = agent(world, creates_agents=True, permission_mode="manual")
+    create(world, key)
+    change = lambda **more: use(world, key, "agent_update", agent_id="helper", **more)  # noqa: E731
+    assert change(harness="codex", history="all")["error"]["code"] == "VALIDATION_ERROR"
+    assert change(history="long")["error"]["code"] == "VALIDATION_ERROR"  # It changes nothing by itself.
+    assert change(instructions="Help more.", history="long")["ok"] and conversations(world, "helper") == []
+    assert change(harness="codex")["ok"] and conversations(world, "helper") == [("codex", None)]
+    assert change(harness="claude_code", history="short")["ok"]
+    assert conversations(world, "helper") == [("claude_code", "short"), ("codex", None)]
 
 
 def test_what_the_person_changed_later_stays_with_the_person(world, tmp_path):  # noqa: F811
